@@ -72,10 +72,10 @@
         <!-- Base game crops -->
         <crop name="wheat"      stages="3,4,5"   criticalMoisture="0.35" stressRatePerHour="0.003"/>
         <crop name="barley"     stages="3,4,5"   criticalMoisture="0.30" stressRatePerHour="0.003"/>
-        <crop name="corn"       stages="4,5"     criticalMoisture="0.40" stressRatePerHour="0.006"/>
+        <crop name="maize"      stages="4,5"     criticalMoisture="0.40" stressRatePerHour="0.006"/>
         <crop name="canola"     stages="2,3"     criticalMoisture="0.45" stressRatePerHour="0.005"/>
         <crop name="sunflower"  stages="3,4,5"   criticalMoisture="0.30" stressRatePerHour="0.002"/>
-        <crop name="soybeans"   stages="4,5"     criticalMoisture="0.40" stressRatePerHour="0.004"/>
+        <crop name="soybean"    stages="4,5"     criticalMoisture="0.40" stressRatePerHour="0.004"/>
         <crop name="sugarbeet"  stages="2,3,4"   criticalMoisture="0.50" stressRatePerHour="0.005"/>
         <crop name="potato"     stages="2,3,4"   criticalMoisture="0.55" stressRatePerHour="0.006"/>
         <!-- Small grains -->
@@ -88,6 +88,7 @@
         <crop name="millet"     stages="3,4,5"   criticalMoisture="0.25" stressRatePerHour="0.002"/>
         <!-- High-water row crops -->
         <crop name="rice"       stages="3,4,5"   criticalMoisture="0.70" stressRatePerHour="0.008"/>
+        <crop name="ricelonggrain" stages="3,4,5" criticalMoisture="0.70" stressRatePerHour="0.008"/>
         <crop name="sugarcane"  stages="3,4,5"   criticalMoisture="0.55" stressRatePerHour="0.006"/>
         <crop name="cotton"     stages="3,4,5"   criticalMoisture="0.45" stressRatePerHour="0.005"/>
         <!-- Legumes -->

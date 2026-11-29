@@ -39,15 +39,19 @@ CropStressModifier.EXTREME_WATERLOG     = 0.90
 CropStressModifier.WATERLOG_STRESS_RATE = 0.001
 
 -- Crop stress configuration (matches cropStressDefaults.xml)
--- key = lowercase fruit type name as returned by FS25 field:getFruitType().name
+-- key = lowercase FS25 fruit type name (g_fruitTypeManager:getFruitTypeByIndex(i).name,
+-- e.g. "MAIZE" -> maize). Look windows up through CropStressModifier.getCropWindow,
+-- never by indexing this table directly: it lowercases and resolves aliases.
+-- SCS-T1: FS25 names these MAIZE / SOYBEAN / RICELONGGRAIN (MoreRealistic_FS25 and
+-- FS25_CombineXP data/fruitTypes.xml). The old corn / soybeans keys never matched.
 CropStressModifier.CROP_WINDOWS = {
     -- Base game crops
     wheat        = { stages = {3,4,5},   criticalMoisture = 0.35, stressRatePerHour = 0.003 },
     barley       = { stages = {3,4,5},   criticalMoisture = 0.30, stressRatePerHour = 0.003 },
-    corn         = { stages = {4,5},     criticalMoisture = 0.40, stressRatePerHour = 0.006 },
+    maize        = { stages = {4,5},     criticalMoisture = 0.40, stressRatePerHour = 0.006 },
     canola       = { stages = {2,3},     criticalMoisture = 0.45, stressRatePerHour = 0.005 },
     sunflower    = { stages = {3,4,5},   criticalMoisture = 0.30, stressRatePerHour = 0.002 },
-    soybeans     = { stages = {4,5},     criticalMoisture = 0.40, stressRatePerHour = 0.004 },
+    soybean      = { stages = {4,5},     criticalMoisture = 0.40, stressRatePerHour = 0.004 },
     sugarbeet    = { stages = {2,3,4},   criticalMoisture = 0.50, stressRatePerHour = 0.005 },
     potato       = { stages = {2,3,4},   criticalMoisture = 0.55, stressRatePerHour = 0.006 },
     -- Small grains
@@ -60,6 +64,7 @@ CropStressModifier.CROP_WINDOWS = {
     millet       = { stages = {3,4,5},   criticalMoisture = 0.25, stressRatePerHour = 0.002 },
     -- High-water row crops
     rice         = { stages = {3,4,5},   criticalMoisture = 0.70, stressRatePerHour = 0.008 },
+    ricelonggrain = { stages = {3,4,5},  criticalMoisture = 0.70, stressRatePerHour = 0.008 },
     sugarcane    = { stages = {3,4,5},   criticalMoisture = 0.55, stressRatePerHour = 0.006 },
     cotton       = { stages = {3,4,5},   criticalMoisture = 0.45, stressRatePerHour = 0.005 },
     -- Legumes
@@ -85,6 +90,44 @@ CropStressModifier.CROP_WINDOWS = {
     spinach      = { stages = {1,2,3},   criticalMoisture = 0.50, stressRatePerHour = 0.005 },
     greenbean    = { stages = {2,3,4},   criticalMoisture = 0.45, stressRatePerHour = 0.004 },
 }
+
+-- Other names a map or mod may use for a crop above -> its canonical key. An alias
+-- must never also be a CROP_WINDOWS key, or it would shadow the canonical entry.
+-- silagemaize / winterwheat / winterbarley are separate fruit types in some mods
+-- (FS25_CombineXP data/fruitTypes.xml) for the same species as the base crop.
+CropStressModifier.CROP_WINDOW_ALIASES = {
+    corn         = "maize",
+    soybeans     = "soybean",
+    silagemaize  = "maize",
+    winterwheat  = "wheat",
+    winterbarley = "barley",
+}
+
+-- Fruit names already reported as having no window: name -> true. Module-level so a
+-- savegame reload in the same session does not report them again.
+CropStressModifier._unknownFruitLogged = CropStressModifier._unknownFruitLogged or {}
+
+--- The stress window for a fruit name, or nil. Case-insensitive ("MAIZE", "Maize",
+--- "maize") and alias-aware ("corn"). Every reader of CROP_WINDOWS goes through here.
+---@param name string|nil
+---@return table|nil
+function CropStressModifier.getCropWindow(name)
+    if type(name) ~= "string" then return nil end
+    local key = name:lower()
+    local windows = CropStressModifier.CROP_WINDOWS
+    return windows[key] or windows[CropStressModifier.CROP_WINDOW_ALIASES[key] or ""]
+end
+
+--- Whether growthState is one of the crop's critical stages.
+---@return boolean inWindow, table|nil window
+function CropStressModifier.isInCriticalWindow(name, growthState)
+    local window = CropStressModifier.getCropWindow(name)
+    if window == nil or growthState == nil then return false, window end
+    for _, s in ipairs(window.stages) do
+        if growthState == s then return true, window end
+    end
+    return false, window
+end
 
 -- Whether the harvest hook has been installed (static flag, module-level)
 CropStressModifier.harvestHookInstalled = false
@@ -210,23 +253,25 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     local fruitType = g_fruitTypeManager ~= nil and g_fruitTypeManager:getFruitTypeByIndex(fruitTypeIndex)
     if fruitType == nil then return end
 
-    -- FS25 fruit names are uppercase ("WHEAT", "BARLEY"). CROP_WINDOWS keys are lowercase.
+    -- FS25 fruit names are uppercase ("WHEAT", "MAIZE"); getCropWindow lowercases.
+    if type(fruitType.name) ~= "string" then return end
     local cropName = fruitType.name:lower()
-    local window = CropStressModifier.CROP_WINDOWS[cropName]
-    if window == nil then return end
+    local window = CropStressModifier.getCropWindow(cropName)
+    if window == nil then
+        -- SCS-T1: a planted crop with no window takes no drought stress. Say so once
+        -- per name, so the next naming mismatch shows up in log.txt instead of silently.
+        if not CropStressModifier._unknownFruitLogged[cropName] then
+            CropStressModifier._unknownFruitLogged[cropName] = true
+            csLog(string.format("Fruit type %s has no stress window; it will not take drought stress", fruitType.name))
+        end
+        return
+    end
 
     local growthState = fieldState.growthState or 0
     if growthState == 0 then return end
 
     -- Check if in a critical growth window
-    local inCriticalWindow = false
-    for _, s in ipairs(window.stages) do
-        if growthState == s then
-            inCriticalWindow = true
-            break
-        end
-    end
-    if not inCriticalWindow then return end
+    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end
 
     -- Below critical moisture threshold → accumulate stress
     if moisture < window.criticalMoisture then

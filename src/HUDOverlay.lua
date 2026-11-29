@@ -1528,12 +1528,8 @@ function HUDOverlay:rebuildDisplayRows()
         -- only drives the "!" stress-window indicator — it no longer gates row visibility.
         local inStressWindow = false
         if cropName ~= nil then
-            local win = CropStressModifier.CROP_WINDOWS[cropName:lower()]
-            if win ~= nil and growthStage ~= nil then
-                for _, s in ipairs(win.stages) do
-                    if growthStage == s then inStressWindow = true; break end
-                end
-            end
+            -- SCS-T1: the shared resolver, so Maize / Soybean match their windows
+            inStressWindow = CropStressModifier.isInCriticalWindow(cropName, growthStage)
         end
 
         -- BUILD 19:23: the other members of a block fold in here: max stress, Mixed when a
@@ -1552,11 +1548,8 @@ function HUDOverlay:rebuildDisplayRows()
                             cropName = "Mixed"
                         end
                         local mg = mf.fieldState and mf.fieldState.growthState
-                        local mwin = mc ~= nil and CropStressModifier.CROP_WINDOWS[mc:lower()] or nil
-                        if mwin ~= nil and mg ~= nil then
-                            for _, s in ipairs(mwin.stages) do
-                                if mg == s then inStressWindow = true; break end
-                            end
+                        if mc ~= nil and CropStressModifier.isInCriticalWindow(mc, mg) then
+                            inStressWindow = true
                         end
                     end
                 end
@@ -1667,12 +1660,7 @@ function HUDOverlay:toggle()
                 local gs = field.fieldState and field.fieldState.growthState
                 local inSW = false
                 if cn ~= nil then
-                    local win = CropStressModifier.CROP_WINDOWS[cn:lower()]
-                    if win ~= nil and gs ~= nil then
-                        for _, s in ipairs(win.stages) do
-                            if gs == s then inSW = true; break end
-                        end
-                    end
+                    inSW = CropStressModifier.isInCriticalWindow(cn, gs)
                 end
                 table.insert(self.displayRows, {
                     fieldId        = fid,

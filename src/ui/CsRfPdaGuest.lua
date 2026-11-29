@@ -283,11 +283,10 @@ local function getSensitiveWindowInfo(fieldId)
     if ft == nil or ft.name == nil then
         return false, nil, true, 0
     end
-    local windows = CropStressModifier and CropStressModifier.CROP_WINDOWS
-    if windows == nil then
+    if CropStressModifier == nil or CropStressModifier.getCropWindow == nil then
         return false, nil, true, 0
     end
-    local window = windows[ft.name:lower()]
+    local window = CropStressModifier.getCropWindow(ft.name)
     if window == nil then
         return false, nil, true, 0
     end
@@ -295,15 +294,7 @@ local function getSensitiveWindowInfo(fieldId)
     if growthState == 0 then
         return false, window.criticalMoisture, true, growthState
     end
-    local inWindow = false
-    if window.stages ~= nil then
-        for _, s in ipairs(window.stages) do
-            if growthState == s then
-                inWindow = true
-                break
-            end
-        end
-    end
+    local inWindow = CropStressModifier.isInCriticalWindow(ft.name, growthState)
     return inWindow, window.criticalMoisture, true, growthState
 end
 
