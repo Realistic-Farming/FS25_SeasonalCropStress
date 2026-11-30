@@ -15,6 +15,7 @@ the repo's git history and README.
 
 ### Fixed
 - Give Crop Stress's verbose-log console toggle its own `csDebugLog` name so it does not collide with Cultivator Settings' `csDebug` command or remove that command on mission unload.
+- **Maize, soybean and long-grain rice now take drought stress.** Their stress windows were keyed `corn` and `soybeans`, names FS25 does not use, so these crops never built stress, never lost yield, and never showed the HUD "!" or the PDA's sensitive-window tip. Existing saves start building stress for these crops after updating, including mid-season. Crops that have no stress window now log one `[CropStress]` line each per session.
 
 ## [1.2.6.1] - 2026-10-14
 
