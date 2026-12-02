@@ -1082,7 +1082,9 @@ function CropStressManager:sendInitialClientState(connection)
     end
     local moistureEvent = CropStressMoistureInitEvent.new(
         self.soilSystem.fieldData,
-        self.stressModifier.fieldStress
+        self.stressModifier.fieldStress,
+        self.stressModifier.heatStress,
+        self.stressModifier.frostStress
     )
     connection:sendEvent(moistureEvent)
 
@@ -1146,8 +1148,24 @@ function CropStressManager:getStress(fieldId)
     return self.stressModifier:getStress(fieldId)
 end
 
+-- #248: heat and frost stress (0.0-1.0), read-only, separate from getStress.
+-- Each builds up only in its own growth-stage span and only from a measured
+-- temperature. nil while SCS is switched off, like getStress.
+function CropStressManager:getHeatStress(fieldId)
+    if self:isSwitchedOff() then return nil end
+    if self.stressModifier == nil then return 0.0 end
+    return self.stressModifier:getHeatStress(fieldId)
+end
+
+function CropStressManager:getFrostStress(fieldId)
+    if self:isSwitchedOff() then return nil end
+    if self.stressModifier == nil then return 0.0 end
+    return self.stressModifier:getFrostStress(fieldId)
+end
+
 -- Yield KEEP-factor (0.0-1.0) that our harvest hook actually applies to a field's
--- grain: 1.0 = no drought reduction, 0.75 = a quarter of the crop lost to stress.
+-- grain: 1.0 = no reduction, 0.75 = a quarter of the crop lost to stress. #248: it
+-- folds drought, heat and frost (CropStressModifier:getYieldKeepFactor).
 -- This is the single number a cross-mod consumer needs to reason about SCS's share
 -- of the final yield, and it is derived from the same stress + maxYieldLoss the
 -- CropStressModifier harvest hook uses, so the two can never disagree.
@@ -1164,10 +1182,8 @@ function CropStressManager:getYieldKeepFactor(fieldId)
     local sm = self.stressModifier
     if sm == nil then return 1.0 end
     if sm.rwModeActive then return 1.0 end
-    local keep = 1.0 - (sm:getStress(fieldId) * sm:getMaxYieldLoss())
-    if keep < 0.0 then return 0.0 end
-    if keep > 1.0 then return 1.0 end
-    return keep
+    -- #248: drought x heat x frost, the same factor the harvest hook applies.
+    return sm:getYieldKeepFactor(fieldId)
 end
 
 -- The drilling-window outlook over the next N in-game days. A THIN published
@@ -1794,7 +1810,9 @@ function CropStressManager:pushMoistureToClients()
         self.soilSystem:refreshForPublication()
         g_server:broadcastEvent(CropStressMoistureInitEvent.new(
             self.soilSystem.fieldData,
-            self.stressModifier.fieldStress
+            self.stressModifier.fieldStress,
+            self.stressModifier.heatStress,
+            self.stressModifier.frostStress
         ), false)
     end
 end

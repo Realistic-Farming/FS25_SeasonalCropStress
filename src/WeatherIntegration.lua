@@ -74,6 +74,9 @@ function WeatherIntegration.new(manager)
 
     -- Cached state (updated each hourly poll)
     self.currentTemp     = 15.0   -- degrees Celsius
+    -- #248: true while currentTemp is the 15.0 placeholder, not a read. Heat and
+    -- frost stress read getMeasuredTemp, which is nil in that case.
+    self.currentTempDefaulted = true
     self.currentSeason   = WeatherIntegration.SEASON_SPRING
     self.currentHumidity = 0.5    -- 0.0-1.0
     self.currentHumidityDefaulted = true  -- [SCS-021] until a real read proves otherwise
@@ -190,7 +193,14 @@ function WeatherIntegration:update()
     self.currentSeason = rawSeason
 
     -- Temperature - check RealisticWeather first, then fall back to vanilla
-    self.currentTemp = self:getTemperatureFromWeather()
+    local temp, tempDefaulted = self:getTemperatureFromWeather()
+    if type(temp) == "number" and temp == temp then
+        self.currentTemp = temp
+        self.currentTempDefaulted = (tempDefaulted == true)
+    else
+        self.currentTemp = 15.0
+        self.currentTempDefaulted = true
+    end
 
     -- Humidity (optional — used for extended forecast; fall back gracefully)
     -- [SCS-021] unpacks both returns: the fraction and whether it was defaulted.
@@ -282,7 +292,8 @@ function WeatherIntegration:getTemperatureFromWeather()
         end
     end
 
-    return 15.0
+    -- #248: the second value says this is a placeholder, not a reading.
+    return 15.0, true
 end
 
 function WeatherIntegration:getHumidity()
@@ -524,6 +535,17 @@ end
 
 function WeatherIntegration:getCurrentTemp()
     return self.currentTemp
+end
+
+--- #248: the current temperature in degrees C, or nil when no weather route gave
+--- a reading (currentTemp then holds the 15.0 placeholder). Heat and frost stress
+--- read this, so no reading means no heat or frost stress, never a guess.
+---@return number|nil
+function WeatherIntegration:getMeasuredTemp()
+    if self.currentTempDefaulted == true then return nil end
+    local t = self.currentTemp
+    if type(t) ~= "number" or t ~= t then return nil end
+    return t
 end
 
 function WeatherIntegration:delete()
