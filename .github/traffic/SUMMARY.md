@@ -1,7 +1,7 @@
 # Repository Traffic Dashboard
 
-**Last updated:** 2026-11-29T18:26:35Z
-**Days tracked:** 182 | **Download snapshots:** 1085 (hourly)
+**Last updated:** 2026-12-02T12:09:47Z
+**Days tracked:** 183 | **Download snapshots:** 1090 (hourly)
 
 ---
 
@@ -11,10 +11,10 @@
 
 | Metric | 14-Day Total | Unique |
 |--------|-------------|--------|
-| Page Views | 277 | 124 |
-| Git Clones | 401 | 128 |
+| Page Views | 250 | 114 |
+| Git Clones | 424 | 140 |
 
-> **Engagement:** 2.2 pages per visitor (14-day avg)
+> **Engagement:** 2.1 pages per visitor (14-day avg)
 
 ---
 
@@ -30,9 +30,9 @@
 
 ![Conversion](charts/conversion.png)
 
-> **14-day conversion:** 1781 of 124 visitors cloned or downloaded (**1436.2%**)
+> **14-day conversion:** 1806 of 114 visitors cloned or downloaded (**1584.2%**)
 >
-> Unique cloners: 128 | Release downloads: 1653
+> Unique cloners: 140 | Release downloads: 1666
 
 ---
 
@@ -42,9 +42,9 @@
 
 | Channel | Count |
 |---------|-------|
-| Zip Downloads | 1653 |
-| Git Clones (14-day) | 401 |
-| **Total Acquisitions** | **2054** |
+| Zip Downloads | 1666 |
+| Git Clones (14-day) | 424 |
+| **Total Acquisitions** | **2090** |
 
 ---
 
@@ -54,13 +54,12 @@
 
 | Source | Views | Unique |
 |--------|-------|--------|
-| github.com | 81 | 56 |
-| Google | 35 | 29 |
-| realisticfarming.com | 9 | 9 |
-| Bing | 4 | 3 |
+| github.com | 68 | 49 |
+| Google | 27 | 22 |
+| realisticfarming.com | 8 | 8 |
+| Bing | 3 | 3 |
 | kingmods.net | 3 | 3 |
-| search.brave.com | 2 | 2 |
-| patreon.com | 1 | 1 |
+| search.brave.com | 3 | 3 |
 | yandex.ru | 1 | 1 |
 | youtube.com | 1 | 1 |
 
@@ -72,7 +71,7 @@
 
 | Metric | Current |
 |--------|---------|
-| Stars | 30 |
+| Stars | 29 |
 | Forks | 5 |
 | Watchers | 3 |
 
@@ -82,16 +81,16 @@
 
 | Page | Views | Unique |
 |------|-------|--------|
-| `/Realistic-Farming/FS25_SeasonalCropStress` | 159 | 104 |
-| `/Realistic-Farming/FS25_SeasonalCropStress/releases/tag/v1.2.6.1` | 34 | 26 |
-| `/Realistic-Farming/FS25_SeasonalCropStress/releases` | 32 | 29 |
-| `/Realistic-Farming/FS25_SeasonalCropStress/issues` | 15 | 8 |
-| `/Realistic-Farming/FS25_SeasonalCropStress/issues/246` | 6 | 3 |
-| `/Realistic-Farming/FS25_SeasonalCropStress/tree/main` | 4 | 2 |
+| `/Realistic-Farming/FS25_SeasonalCropStress` | 132 | 87 |
+| `/Realistic-Farming/FS25_SeasonalCropStress/releases/tag/v1.2.6.1` | 33 | 22 |
+| `/Realistic-Farming/FS25_SeasonalCropStress/releases` | 27 | 26 |
+| `/Realistic-Farming/FS25_SeasonalCropStress/issues` | 13 | 7 |
+| `/Realistic-Farming/FS25_SeasonalCropStress/issues/246` | 6 | 2 |
+| `/Realistic-Farming/FS25_SeasonalCropStress/issues/248` | 4 | 1 |
 | `/Realistic-Farming/FS25_SeasonalCropStress/issues/234` | 3 | 3 |
-| `/Realistic-Farming/FS25_SeasonalCropStress/issues/244` | 3 | 3 |
-| `/Realistic-Farming/FS25_SeasonalCropStress/issues/56` | 2 | 2 |
-| `/Realistic-Farming/FS25_SeasonalCropStress/issues/201` | 2 | 1 |
+| `/Realistic-Farming/FS25_SeasonalCropStress/pull/250` | 3 | 2 |
+| `/Realistic-Farming/FS25_SeasonalCropStress/issues/244` | 2 | 2 |
+| `/Realistic-Farming/FS25_SeasonalCropStress/issues/251` | 2 | 2 |
 
 ---
 
