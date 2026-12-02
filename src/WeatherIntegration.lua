@@ -678,6 +678,16 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
 
     local forecastWg = g_currentMission and g_currentMission.weatherGuard
 
+    -- SCS-249: the same crop water use as SoilMoistureSystem:hourlyUpdate. Only
+    -- the transpiration share follows Kcb; the crop and stage of today are used
+    -- for the whole projection. No Kcb (or no CropCoefficient) keeps factor 1.0.
+    local cropWaterFactor = 1.0
+    if CropCoefficient ~= nil then
+        local kcb = CropCoefficient.forField(self.manager and self.manager.fieldById, fieldId)
+        local share = SoilMoistureSystem.TRANSPIRATION_SHARE or 0.5
+        cropWaterFactor = (1 - share) + share * kcb
+    end
+
     -- ── Rain duration heuristic for near-term signal (day 1-2).
     -- If it has been raining for a while AND cloud coverage is high, persistence
     -- is more likely than immediate clearing. This is a heuristic only.
@@ -732,6 +742,7 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
         local evapPerHour = SoilMoistureSystem.BASE_EVAP_RATE
             * projEvapMult
             * soilParams.evapMod
+            * cropWaterFactor
 
         local rainGain  = rainPerHour * soilParams.rainAbsorb
         local netHourly = rainGain + irrigPerHour - evapPerHour
