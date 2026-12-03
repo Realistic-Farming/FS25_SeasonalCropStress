@@ -17,9 +17,9 @@
   M20  the forecast scales the soil share too (factor = Kcb)    a fallow forecast must keep (1 - SHARE) * E
   M21  the late season falls toward ini                         soybean 6 and sugar beet 7 fall toward finish
   M22  the LAST harvest-ready state is the ripe state           spinach (6 and 7 harvest-ready)
-  M23  winterwheat alias dropped                                CombineXP winterWheat misses the table
+  M23  winterwheat alias dropped                                a winterWheat fruit type misses the table
   M24  sugar beet finish 0.90 (irrigated late season)           the table value 0.50
-  M25  rice ini 0.15 (the dry field-crop value)                 the flooded value 1.00
+  M25  rice ini 0.15 (the dry field-crop value)                 the Table 17 rice value 1.00
   M8  states after ripe give finish, not 0                      dead and stubble still transpire
   M9  progress divides by ripe, not ripe - 1                    every curve point moves
   M10  development rises from p = 0                             development values change
@@ -31,16 +31,16 @@
   M16  maize finish 0.50 (harvested wet)                        the table value for field-dried grain
 
 M1 to M3 change the wiring in SoilMoistureSystem:hourlyUpdate, M19 and M20 the wiring in
-the forecast. M4 to M16 change CropCoefficient: the no-crop rule, the fallback to 1.0,
-the ripe state, the FAO-56 curve, the names and one table value. The bar drives
+the forecast. M4 to M18 and M21 to M25 change CropCoefficient: the no-crop rule, the fallback to 1.0,
+the ripe state, the FAO-56 curve, the names and three table values. The bar drives
 hourlyUpdate end to end for the wiring, and CropCoefficient.forState for the curve.
 
 Selection: run-tests.mjs (the whole suite). A stale .bak next to a source means an earlier run was
 killed mid-mutant; the script refuses to start until it is restored by hand.
 
 Every edit asserts it LANDED by exact occurrence count. Restore is proved by sha256.
-A mutation that fails to apply aborts rather than reporting a survivor. A bar that
-crashes (a Lua error) counts as red, and its line is printed.
+A mutation that fails to apply is listed as unapplied (never as a survivor) and the
+run goes on. A bar that crashes (a Lua error) counts as red, and its line is printed.
 
 Run from tools/test:  python3 mutate_scs249_kcb.py   (--list prints the ids; --only M1,M3 runs some)
 """

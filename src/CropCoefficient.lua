@@ -21,9 +21,10 @@ CropCoefficient = CropCoefficient or {}
 --     rainfed stands, Table 17 note 9);
 --   * wheat uses the low finish value (the high value is for hand harvest, note 10);
 --   * maize uses 0.15 at the finish (field-dried grain);
---   * sorghum, cotton and rice use a value near the middle of the range.
--- Rye, spelt and triticale use the Table 17 cereals group row. Parsnip is not
--- in Table 17; it uses the carrot row (the same roots group values).
+--   * sorghum (mid), cotton (finish) and rice (finish) use a value near the middle
+--     of the range; cotton mid uses the low value 1.10.
+-- Rye, spelt and triticale use the Table 17 cereals group row. Parsnip uses its
+-- own Table 17 row (roots and tubers group).
 -- A crop that is not in this table keeps factor 1.0. Forage and perennial crops
 -- (grass, alfalfa, clover, mint, poplar, miscanthus) regrow after each cut, so a
 -- one-season curve does not fit them.
@@ -58,8 +59,8 @@ CropCoefficient.TABLE = {
 }
 
 -- Other fruit names for a crop above. An alias must never be a TABLE key.
--- These names are separate fruit types in FS25_CombineXP data/fruitTypes.xml
--- (silagemaize, winterWheat, winterBarley) for the same species as the base crop.
+-- Some maps or mods add silagemaize, winterWheat or winterBarley as separate fruit
+-- types for the same species as the base crop.
 CropCoefficient.ALIASES = {
     silagemaize  = "maize",
     winterwheat  = "wheat",
@@ -69,7 +70,8 @@ CropCoefficient.ALIASES = {
 -- Where each FAO-56 stage ends, as a fraction of the growth from the first
 -- growth state to the ripe state. These are typical FAO-56 Table 11 stage
 -- lengths for field crops, for example maize 30/40/50/30 days (ends at 0.20,
--- 0.47, 0.80) and small grains 20/25/60/30 days (0.15, 0.33, 0.78).
+-- 0.47, 0.80) and barley/oats/wheat 20/25/60/30 days, sown March/April at
+-- 35-45 degrees latitude (0.15, 0.33, 0.78).
 CropCoefficient.INI_END = 0.15   -- the initial stage ends, development starts
 CropCoefficient.DEV_END = 0.40   -- development ends, mid-season starts
 CropCoefficient.MID_END = 0.80   -- mid-season ends, the late season starts
@@ -150,10 +152,10 @@ function CropCoefficient.forState(name, desc, growthState)
     return row.mid + (row.finish - row.mid) * (p - midEnd) / (1 - midEnd)
 end
 
---- Kcb for a field now. Reads field.fieldState the same way as
---- CropStressModifier:processFieldStress. No crop (FruitType.UNKNOWN, 0) gives 0.
---- A field state that the engine has not read yet (isValid false), or a read
---- that fails, gives 1.0 (the behaviour before SCS-249), never an error.
+--- Kcb for a field now. Reads field.fieldState.fruitTypeIndex and growthState, as
+--- CropStressModifier:processFieldStress does. No crop (FruitType.UNKNOWN, 0) gives 0.
+--- Unlike processFieldStress, a nil index or a field state that the engine has not
+--- read yet (isValid false) is not "no crop": it, or a read that fails, gives 1.0 (the behaviour before SCS-249), never an error.
 ---@param fieldById table|nil fieldId -> FS25 Field (CropStressManager.fieldById)
 ---@param fieldId number
 ---@return number kcb

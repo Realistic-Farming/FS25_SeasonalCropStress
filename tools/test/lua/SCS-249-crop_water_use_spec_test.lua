@@ -8,7 +8,7 @@
 -- scaled (the SCS-020 pinned rule).
 --
 -- The fruit descriptions below copy the foliage-state order of the FS25 foliage
--- XML files (maps/foliage/<crop>/<crop>.xml) and the fields that
+-- XML files (data/foliage/<crop>/<crop>.xml) and the fields that
 -- FruitTypeDesc:loadFromFoliageXMLFile sets from them: minHarvestingGrowthState
 -- and maxHarvestingGrowthState from isHarvestReady, minPreparingGrowthState and
 -- maxPreparingGrowthState from isPreparable (default -1).
@@ -229,8 +229,8 @@ do
 end
 
 do
-    -- A crop that skips states: barley visits only 2, 4, 6 and 8. Each visited
-    -- state still gets its own value; flowering (6) is mid-season.
+    -- A crop that skips states: base-game barley skips greenMiddle2 (5), going from
+    -- 4 straight to 6. Each visited state gets its own value; state 6 is mid-season.
     local b2, b4, b6, b8 = kcb("BARLEY", BARLEY, 2), kcb("BARLEY", BARLEY, 4),
                            kcb("BARLEY", BARLEY, 6), kcb("BARLEY", BARLEY, 8)
     T.eq("curve.barley2.ini", b2, 0.15)
@@ -275,7 +275,7 @@ do
            1.15 + (0.50 - 1.15) * (6/7 - 0.80) / 0.20, 1e-12)
     T.eq("curve.sugarbeet8.preparableFinish", kcb("SUGARBEET", SUGARBEET, 8), 0.50)
     T.eq("curve.sugarbeet11.toppedZero", kcb("SUGARBEET", SUGARBEET, 11), 0.0)
-    -- Rice starts at the FAO-56 flooded value, Kcb ini 1.00.
+    -- Rice starts at the FAO-56 Table 17 rice value, Kcb ini 1.00.
     T.eq("curve.rice1.ini", kcb("RICE", RICE, 1), 1.00)
     T.eq("curve.rice5.ripe", kcb("RICE", RICE, 5), 0.55)
 end
@@ -283,7 +283,7 @@ end
 do
     -- Names: case-insensitive, aliases share the canonical row.
     T.eq("names.lower", kcb("maize", MAIZE, 4), 1.15)
-    -- FS25_CombineXP registers these as separate fruit types (data/fruitTypes.xml).
+    -- Names that some maps or mods use for separate fruit types of the same species.
     T.eq("names.silagemaize", kcb("SILAGEMAIZE", MAIZE, 4), 1.15)
     T.eq("names.winterWheat", kcb("winterWheat", WHEAT, 6), 1.10)
     T.eq("names.winterBarley", kcb("winterBarley", BARLEY, 8), 0.15)
@@ -297,7 +297,7 @@ do
         T.ok("table.aliasTargetExists." .. alias,
              CropCoefficient.TABLE[CropCoefficient.ALIASES[alias]] ~= nil)
     end
-    -- Every row stays inside the FAO-56 Table 17 field-crop span.
+    -- Every row stays inside the span of the Table 17 values used here.
     for name, row in pairs(CropCoefficient.TABLE) do
         T.ok("table.inRange." .. name,
              row.ini >= 0.15 and row.ini <= 1.00 and row.mid >= 0.90 and row.mid <= 1.20
