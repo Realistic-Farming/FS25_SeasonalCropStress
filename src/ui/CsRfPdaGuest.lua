@@ -275,7 +275,9 @@ local function getSensitiveWindowInfo(fieldId)
     end
     local fieldById = mgr.fieldById or {}
     local field = fieldById[fieldId]
-    local fti = field and field.fieldState and field.fieldState.fruitTypeIndex or 0
+    -- #256: the crop and the stage on the ground now, not the stale field.fieldState
+    local fti, liveGrowthState = nil, nil
+    if field ~= nil then fti, liveGrowthState = CropStressModifier.readFieldCrop(field) end
     if fti == nil or fti == 0 then
         return false, nil, false, 0
     end
@@ -290,7 +292,7 @@ local function getSensitiveWindowInfo(fieldId)
     if window == nil then
         return false, nil, true, 0
     end
-    local growthState = field.fieldState and field.fieldState.growthState or 0
+    local growthState = liveGrowthState or 0
     if growthState == 0 then
         return false, window.criticalMoisture, true, growthState
     end
@@ -569,7 +571,7 @@ function CsRfPdaGuest.buildFieldRows()
                 anyIrrigated = true
             end
             local field = fieldById[fid]
-            local fti = field and field.fieldState and field.fieldState.fruitTypeIndex or 0
+            local fti = field and CropStressModifier.readFieldCrop(field) or 0
             local cn = getCropName(fti)
             if cropName == nil then
                 cropName = cn
