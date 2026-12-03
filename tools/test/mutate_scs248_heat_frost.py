@@ -16,7 +16,7 @@
   M10  getMeasuredTemp ignores the placeholder flag               15 C is read as a measurement
   M11  the 15.0 fallback is not flagged                           no reading looks like a reading
   M12  update never clears the placeholder flag                   real readings are dropped
-  M13  hourlyUpdate does not run the temperature path             heat and frost never build in play
+  M13  hourlyUpdate does not run the temperature path             the temperature path never runs (see also #254)
   M14  an hour with no reading keeps the cold run                 two readings around a gap join
   M15  a crop change keeps heat and frost                         the last crop's heat carries over
   M16  career XML does not write heat                             heat is lost on save
@@ -63,8 +63,8 @@ Selection: run-tests.mjs (the whole suite). A stale .bak next to a source means 
 killed mid-mutant; the script refuses to start until it is restored by hand.
 
 Every edit asserts it LANDED by exact occurrence count. Restore is proved by sha256.
-A mutation that fails to apply aborts rather than reporting a survivor. A bar that
-crashes (a Lua error) counts as red, and its line is printed.
+A mutation that fails to apply is reported as unapplied (never as a survivor) and the
+run goes on. A bar that crashes (a Lua error) counts as red, and its line is printed.
 
 Run from tools/test:  python3 mutate_scs248_heat_frost.py   (--list prints the ids; --only M1,M3 runs some)
 """

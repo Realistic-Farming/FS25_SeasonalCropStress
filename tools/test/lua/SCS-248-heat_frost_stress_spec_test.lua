@@ -6,7 +6,8 @@
 --   F  frost builds up after 2 cold hours in a row, at the current stage's threshold
 --   N  no temperature reading means no heat or frost, never a guess
 --   R  span names resolve per fruit type; an unknown name gives no heat or frost
---   K  the harvest keeps yield x (1 - drought) x (1 - heat) x (1 - frost)
+--   K  the harvest keeps yield x (1 - drought) x (1 - heat) x (1 - frost), never below
+--      1 - Max Yield Loss
 --   S  heat and frost survive save and load; an old save loads 0
 --   G  getStress stays moisture-only
 --   M  the manager's read API: getHeatStress, getFrostStress, getYieldKeepFactor
@@ -15,8 +16,9 @@
 -- The fake FruitTypeDesc copies the engine contract: getGrowthStateByName returns
 -- the state number for a name the fruit type defines, nil for any other name
 -- (Community LUADOC Fruits/FruitTypeDesc.md; every engine caller nil-checks it).
--- The state names and their order (invisible = 1) are the same in the base-game
--- foliage (data/foliage/<crop>/<crop>.xml) and in FS25_SalemSD_Beta3.
+-- The state names from invisible (1) to harvested have the same order in the
+-- base-game foliage (data/foliage/<crop>/<crop>.xml) and in FS25_SalemSD_Beta3,
+-- which adds tireTracks states after harvested for wheat and maize.
 
 local function group(name, fn)
     local ok, err = pcall(fn)

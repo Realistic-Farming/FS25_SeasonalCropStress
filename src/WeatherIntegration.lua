@@ -74,7 +74,8 @@ function WeatherIntegration.new(manager)
 
     -- Cached state (updated each hourly poll)
     self.currentTemp     = 15.0   -- degrees Celsius
-    -- #248: true while currentTemp is the 15.0 placeholder, not a read. Heat and
+    -- #248: true when the last poll had no reading (currentTemp then holds 15.0;
+    -- csSimulateHeat can override currentTemp without changing this flag). Heat and
     -- frost stress read getMeasuredTemp, which is nil in that case.
     self.currentTempDefaulted = true
     self.currentSeason   = WeatherIntegration.SEASON_SPRING
@@ -538,8 +539,9 @@ function WeatherIntegration:getCurrentTemp()
 end
 
 --- #248: the current temperature in degrees C, or nil when no weather route gave
---- a reading (currentTemp then holds the 15.0 placeholder). Heat and frost stress
---- read this, so no reading means no heat or frost stress, never a guess.
+--- a reading. Heat and frost stress read this, so no reading means no heat or frost
+--- stress, never a guess. (The csSimulateHeat console command overrides currentTemp
+--- after a real reading, and this then returns the override.)
 ---@return number|nil
 function WeatherIntegration:getMeasuredTemp()
     if self.currentTempDefaulted == true then return nil end

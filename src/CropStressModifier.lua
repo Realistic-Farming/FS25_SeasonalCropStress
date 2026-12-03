@@ -193,11 +193,14 @@ end
 -- Two more stresses next to drought. Each builds up hourly inside its own
 -- growth-stage spans and is applied at harvest. getStress stays moisture-only.
 -- The harvest keeps yield x (1 - drought loss) x (1 - heat loss) x (1 - frost
--- loss), so the three together can never take more than 100%.
+-- loss), never below 1 - Max Yield Loss, so the combined loss stays within that
+-- setting. Note: hourlyUpdate returns early while g_currentMission.fieldManager is
+-- nil, which it is in FS25 (issue #254), so no stress builds in game until that is
+-- fixed.
 --
--- The spans are NOT CROP_WINDOWS. The drought window (stem extension to grain
--- fill) is wider than the heat window (flowering), and the frost threshold
--- changes at each stage. Spans are state-name ranges, resolved per fruit type
+-- The spans are NOT CROP_WINDOWS. A drought window can miss the heat window (wheat
+-- drought {3,4,5} is tillering to jointing; wheat heat is greenBig2, state 7), and the
+-- frost threshold changes at each stage. Spans are state-name ranges, resolved per fruit type
 -- through GrowthStageSpans; a name the fruit type does not define gives that
 -- crop no heat or frost stress.
 --
@@ -228,7 +231,7 @@ end
 -- ============================================================
 
 -- Maximum yield loss at heatStress = 1.0 and at frostStress = 1.0. Gentle
--- defaults, the same value MAX_YIELD_LOSS started at.
+-- defaults, the same as the MAX_YIELD_LOSS default (0.30).
 CropStressModifier.HEAT_MAX_YIELD_LOSS  = 0.30
 CropStressModifier.FROST_MAX_YIELD_LOSS = 0.30
 -- Heat stress per hour at or above the severe temperature, on dry ground.

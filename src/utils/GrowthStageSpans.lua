@@ -4,7 +4,8 @@
 -- the loaded fruit type.
 --
 -- Why names, not numbers: a map can change the growth table of a crop, and
--- some crops skip states (base-game barley visits only states 2, 4, 6 and 8).
+-- some crops skip states (base-game barley skips greenMiddle2; barley in the
+-- map FS25_SalemSD_Beta3 visits only states 2, 4, 6 and 8).
 -- A span from a first name to a last name matches whichever state the crop
 -- visits inside it. A list of numbers can lose a full window when one state is
 -- skipped.
@@ -14,7 +15,7 @@
 -- Fruits/FruitTypeDesc.md, and its callers in PlaceableHusbandryMeadow and
 -- FruitTypeDesc.loadFromFoliageXMLFile, which all nil-check the result).
 --
--- A span that does not resolve is dropped. A caller that needs all of its
+-- A span that does not resolve gives nil. A caller that needs all of its
 -- spans (one stage table for one crop) uses resolveAll, which returns nil when
 -- any span fails, so the crop gets no effect rather than a partial one.
 -- ============================================================

@@ -1149,8 +1149,8 @@ function CropStressManager:getStress(fieldId)
 end
 
 -- #248: heat and frost stress (0.0-1.0), read-only, separate from getStress.
--- Each builds up only in its own growth-stage span and only from a measured
--- temperature. nil while SCS is switched off, like getStress.
+-- Each builds up only in its own growth-stage span, from getMeasuredTemp (a weather
+-- reading, or the csSimulateHeat override after a real reading). nil while SCS is switched off, like getStress.
 function CropStressManager:getHeatStress(fieldId)
     if self:isSwitchedOff() then return nil end
     if self.stressModifier == nil then return 0.0 end
