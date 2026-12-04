@@ -45,20 +45,20 @@ Every field independently tracks its moisture level (0–100%) driven by real in
 
 ### 🌾 Crop Stress & Yield
 
-Eight crops have critical growth windows where water is essential. Let them dry out and pay at harvest.
+Each crop in the table has a critical growth window where water is essential. For most crops it runs from stem extension (or bud, or tuber start) to the end of grain, seed or tuber fill. Let them dry out and pay at harvest.
 
-| Crop | Critical Window | Moisture Threshold |
+| Crop | Critical Window (growth stages) | Moisture Threshold |
 |---|---|---|
-| 🌾 Wheat | Heading (Stage 3–4) | 35% |
-| 🌾 Barley | Heading (Stage 3–4) | 30% |
-| 🌽 Corn | Pollination (Stage 4–5) | 40% |
-| 🌼 Canola | Flowering (Stage 2–3) | 45% |
-| 🌻 Sunflower | Head fill (Stage 3–4) | 30% |
-| 🫘 Soybeans | Pod fill (Stage 3–4) | 40% |
-| 🟣 Sugar Beet | Bulking (Stage 2–4) | 50% |
-| 🥔 Potato | Tuber fill (Stage 2–4) | 55% |
+| 🌾 Wheat | Stem extension to grain fill (green middle 2 to green big 2) | 35% |
+| 🌾 Barley | Stem extension to grain fill (green middle 2 to green big 2) | 30% |
+| 🌽 Maize | Tasselling and silking (green big to harvest-ready green) | 40% |
+| 🌼 Canola | Bolting to flowering and pod fill (green middle 2 to green big 2) | 45% |
+| 🌻 Sunflower | Bud to seed fill (green middle 2 to green big 2) | 30% |
+| 🫘 Soybean | Flowering to seed fill (green middle 2 to green big 2) | 40% |
+| 🟣 Sugar Beet | Early growth (stages 2 to 4) | 50% |
+| 🥔 Potato | Tuber start and bulking (green middle to green big) | 55% |
 
-Stress accumulates each in-game hour when moisture is below the threshold during a critical window. At harvest, yield is reduced proportionally — up to **60% loss** at maximum stress. Fields with no stress harvest at full yield.
+For the crops above, a crop in its winter state or its ripe (harvest-ready) state takes no drought stress. Maize can be chopped for silage at harvest-ready green, which is still inside its window (silking). Stress accumulates each in-game hour when moisture is below the threshold during a critical window. At harvest, yield is reduced proportionally: by default up to **30% loss** at maximum stress (the Max Yield Loss setting goes up to 75%). Fields with no stress harvest at full yield.
 
 ### 💦 Irrigation Infrastructure
 

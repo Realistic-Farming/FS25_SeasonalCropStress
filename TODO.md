@@ -188,3 +188,10 @@
 - [x] Bar 42 of 42, battery 23 of 23, in game 19 of 19 (one live read costs approximately 4 microseconds).
 - [~] Owed: multiplayer client check; a contract field in game.
 - [ ] Maintainer rulings: stress on NPC and contract fields; stress carried over when the same crop is resown or regrows; rates per hour with no scaling for days per period. Not in this change: #255 (no field data saved without StateLedger).
+
+## 2026-12-03: drought windows (#251)
+
+- [x] `src/CropStressModifier.lua`: `CROP_WINDOWS` spans (wheat, barley, rye, spelt, triticale, canola, sunflower, soybean: greenMiddle2 to greenBig2; oat, sorghum, potato: greenMiddle to greenBig; maize: greenBig to harvestReadyGreen), numeric fallback; `isInCriticalWindow` resolves the span per fruit name (cache cleared in `initialize`); `src/utils/GrowthStageSpans.lua` (the same file as #253), sourced in `main.lua`; README crop table; `config/cropStressDefaults.xml` (documentation).
+- [x] Bar 40 of 40, battery 13 of 13, in game 10 of 10 (control 4 of 10).
+- [~] Owed: multiplayer client check.
+- [ ] Follow-ups: rice, long-grain rice, millet and sugarcane windows (rice and its ripe state 5; paddy water); spinach window holds state 1 (invisible); the Crop Consultant and the FarmTablet irrigation app do not read the window.
