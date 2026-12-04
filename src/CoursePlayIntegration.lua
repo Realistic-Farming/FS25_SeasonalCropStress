@@ -18,7 +18,7 @@
 --   vehicle:hasCourse()        → bool: vehicle has an assigned course
 --
 -- Vehicle position: getWorldTranslation(vehicle.rootNode) → x, y, z
--- Field position matching uses g_currentMission.fieldManager:getFields()
+-- Field position matching uses g_fieldManager.fields
 -- and compares against each field's boundary with a radius fallback.
 -- ============================================================
 
@@ -94,13 +94,8 @@ function CoursePlayIntegration:hourlyRefresh()
     if vehicles == nil then return end
 
     -- Pre-fetch field list once (not every vehicle iteration)
-    local fields = nil
-    if g_currentMission.fieldManager ~= nil then
-        local ok, result = pcall(function()
-            return g_currentMission.fieldManager:getFields()
-        end)
-        if ok then fields = result end
-    end
+    -- #254: g_currentMission.fieldManager is nil in FS25; the list is g_fieldManager.fields.
+    local fields = g_fieldManager ~= nil and g_fieldManager.fields or nil
 
     for _, vehicle in pairs(vehicles) do
         if vehicle == nil then

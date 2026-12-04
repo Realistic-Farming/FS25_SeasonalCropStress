@@ -58,7 +58,7 @@ Eight crops have critical growth windows where water is essential. Let them dry 
 | 🟣 Sugar Beet | Bulking (Stage 2–4) | 50% |
 | 🥔 Potato | Tuber fill (Stage 2–4) | 55% |
 
-Stress accumulates each in-game hour when moisture is below the threshold during a critical window. At harvest, yield is reduced proportionally — up to **60% loss** at maximum stress. Fields with no stress harvest at full yield.
+Stress accumulates each in-game hour when moisture is below the threshold during a critical window. Each hour's share is scaled by the month length, so one growth stage at the same soil moisture costs the same at 1 day per month as at 28. No drought stress builds while crop growth is paused. At harvest, yield is reduced proportionally: by default up to **30% loss** at maximum stress (the Max Yield Loss setting goes up to 75%). Fields with no stress harvest at full yield.
 
 ### 💦 Irrigation Infrastructure
 

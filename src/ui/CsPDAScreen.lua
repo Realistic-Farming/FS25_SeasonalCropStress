@@ -451,7 +451,8 @@ function CsPDAScreen:_rebuildData()
         end
 
         if include then
-            local ftiIndex   = field and field.fieldState and field.fieldState.fruitTypeIndex or 0
+            -- #256: the crop on the ground now, not the stale field.fieldState
+            local ftiIndex   = field and CropStressModifier.readFieldCrop(field) or 0
             local cropName   = getCropName(ftiIndex)
             -- RSF-F245: the row stays; its moisture is nil when there is no reading.
             local moisture   = (entry.aggregateState ~= "UNAVAILABLE" and type(entry.moisture) == "number")
