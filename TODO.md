@@ -243,3 +243,16 @@
 - [ ] Asleep (time scale 5000), one Rainstar tick asks for 51,500 L and empties the tank: for the water model spec.
 - [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
 - [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
+
+- [x] `src/CropStressModifier.lua`: the `g_currentMission.fieldManager` check left `hourlyUpdate`; new `CropStressModifier.readFieldCrop(field)` (one `FieldState` per field, updated at `field.posX/posZ`, weak-keyed cache, nil on a failed or invalid read, the held state when the field has no point); `processFieldStress` reads it and changes nothing on a nil read.
+- [x] `src/HUDOverlay.lua` `resolveCrop`; `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/ui/CsPDAScreen.lua`, `src/ui/CsRfPdaGuest.lua` read `readFieldCrop`; the three field lookups and `src/CoursePlayIntegration.lua` use `g_fieldManager.fields`; `CLAUDE.md` rows corrected.
+- [x] Bar 42 of 42, battery 23 of 23, in game 19 of 19 (one live read costs approximately 4 microseconds).
+- [~] Owed: multiplayer client check; a contract field in game.
+- [ ] Maintainer rulings: stress on NPC and contract fields; stress carried over when the same crop is resown or regrows; rates per hour with no scaling for days per period. Not in this change: #255 (no field data saved without StateLedger).
+
+## 2026-12-04: drought stress per crop stage (#259, draft)
+
+- [x] `src/CropStressModifier.lua`: `DROUGHT_ANCHOR_DAYS` = 15, `getSeasonScale` (15 / live `daysPerPeriod`; 0 while growth is paused; 1 for a bad month length); `getPeriodHours`; `processFieldStress` multiplies the hourly increment and charges at most one period per tick. README lines (the month-length rule; the 30% default cap).
+- [x] Tests 33, battery 12 of 12, in game 10 of 10.
+- [~] Owed: multiplayer client check.
+- [ ] Follow-ups: the soil drying rate; irrigation billed per m3; heat and frost hours (#253) have the same month-length problem; per-crop rates from FAO Ky.

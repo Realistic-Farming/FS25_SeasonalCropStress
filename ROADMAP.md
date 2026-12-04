@@ -248,3 +248,18 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, 2 km map, 10 m cells and the 2 m map), this change against development: written / litres 1.0000 on cells and on the map (development 1.7540 and 0.0702), no cell written twice in a tick, the same cells on every tick while the gun turns 109 degrees, the jet and the work area on the sector axis within 1 degree. Two Rainstars cost 0.12 ms (cells) and 1.19 ms (map) for each 500 ms tick.
 - [~] Not proved: multiplayer, a dedicated server (the gun is found by its i3d mapping, which the server loads; offline test only), an 8 km map (20 m cells; offline test only).
 - [ ] Known, not in this change: the field value is the mean of the cells that exist, not of the field's ground, so the cells under one Rainstar set the value of a flat field. While the player sleeps, one Rainstar tick empties the tank.
+
+- [x] Drought stress now builds up in the game. Before, the hourly stress stopped at its first line, because the game has no mission field manager, so no field ever took stress and no harvest was cut. Now a dry crop in its critical window gains stress each hour, and the harvest cut follows it up to the yield cap.
+- [x] Stress, the moisture HUD, the crop consultant, the PDA screens and the two dialogs read the crop and the growth stage that are on the field now. On the player's own fields the game keeps an old copy of the crop; the mod now reads the ground at the field's own point and never touches that copy.
+- [x] Tests: new bar `SCS-256-live_field_state_entry_test.lua`, 42 of 42 (development fails 28); battery `tools/test/mutate_scs256_live_field_state.py`, 23 of 23 killed; full suite 3439 assertions, 0 failed.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on): 19 of 19 checks pass on this build; development fails the 10 stress and screen rows.
+- [~] Not proved: multiplayer, a contract (mission) field (the test save offered none), a field with two crops.
+
+## 2026-12-04: drought stress per crop stage, the same at every month length (#259, draft)
+
+- [x] One growth stage at the same soil moisture now costs the same yield at every month length. Before, it cost 10 times more at 10 days per month than at 1. The size is what the hourly numbers give at 15 days per month. No setting. A catch-up tick charges at most one month of stress. No drought stress builds while crop growth is paused.
+- [x] Tests: `SCS-T2-drought_season_scale_spec_test.lua` (33), battery `tools/test/mutate_scst2_drought_season_scale.py` 12 of 12 killed; full suite 3472 assertions, 0 failed.
+- [x] In game (FS25 1.25.1.0, single player, moisture of the watched fields held at 0.15 for the test): 10 of 10 checks pass on this build: scale 15 at 1 day per month, 5 after the game applied 3 days per month at a season start, 0 while growth was paused, 5 after a save and a reload; with daily growth set, no crop changed state over two day steps inside a period.
+- [~] Not proved: multiplayer; a save created with daily growth.
+- [~] Finding (#257 alone, no forced moisture, one map): the soil runs almost empty without irrigation within about a year and stays there, so unirrigated crops often reach the cap.
+- [ ] Waits for: #257, the time contract (TimeGuard #11), #257 decision 1 (contract fields), the #251 windows (the size is calibrated on them), and a decision on the soil drying rate.
