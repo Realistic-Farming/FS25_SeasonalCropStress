@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """#248 heat and frost stress: does the bar catch the wrong fixes?
 
-48 mutants, each a plausible wrong version, and each must send SCS-248-heat_frost_stress_spec_test.lua RED:
+51 mutants, each a plausible wrong version, and each must send SCS-248-heat_frost_stress_spec_test.lua RED:
 
   M1  heat wet factor inverted                                    heat on wet ground is not halved
   M2  heat ignores the flowering span                             heat builds at any stage
@@ -52,6 +52,9 @@
   M46  hourly push event omits heat and frost                     the broadcast carries drought only
   M47  join event omits heat and frost                            a joining client starts with drought only
   M48  a host 0 does not clear the client value                   a stale client heat stays
+  M49  heat and frost read the held field.fieldState (#256)       a player's field keeps the stage of the load
+  M50  an unreadable point reads as the held state               a failed live read falls back to the stale crop
+  M51  the temperature path reads the stage from the held state  crop live, stage stale
 
 Each mutant is a plausible wrong version of the feature: a gate dropped, a threshold off
 by one comparison, a catch-up tick that guesses, a save or sync path that drops a value,
@@ -194,6 +197,12 @@ MUTATIONS = [
      [('    local moistureEvent = CropStressMoistureInitEvent.new(\n        self.soilSystem.fieldData,\n        self.stressModifier.fieldStress,\n        self.stressModifier.heatStress,\n        self.stressModifier.frostStress\n', '    local moistureEvent = CropStressMoistureInitEvent.new(\n        self.soilSystem.fieldData,\n        self.stressModifier.fieldStress\n', 1)]),
     ('M48', 'a host 0 does not clear the client value', 'CM',
      [('        self.heatStress[fieldId] = heat > 0 and math.min(1.0, heat) or nil\n', '        if heat > 0 then self.heatStress[fieldId] = math.min(1.0, heat) end\n', 1)]),
+    ('M49', 'heat and frost read the held field.fieldState (#256)', 'CM',
+     [('    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', '    local fs = field.fieldState or {}\n    local fruitTypeIndex, growthState = fs.fruitTypeIndex, fs.growthState\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', 1)]),
+    ('M50', 'an unreadable point reads as the held state', 'CM',
+     [('    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', '    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)\n    if fruitTypeIndex == nil and field.fieldState then fruitTypeIndex, growthState = field.fieldState.fruitTypeIndex, field.fieldState.growthState end\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', 1)]),
+    ('M51', 'the temperature path reads the stage from the held state', 'CM',
+     [('    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', '    local fruitTypeIndex = CropStressModifier.readFieldCrop(field)\n    local growthState = field.fieldState and field.fieldState.growthState\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', 1)]),
 ]
 
 

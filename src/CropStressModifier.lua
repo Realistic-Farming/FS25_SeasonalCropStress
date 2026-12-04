@@ -194,9 +194,7 @@ end
 -- growth-stage spans and is applied at harvest. getStress stays moisture-only.
 -- The harvest keeps yield x (1 - drought loss) x (1 - heat loss) x (1 - frost
 -- loss), never below 1 - Max Yield Loss, so the combined loss stays within that
--- setting. Note: hourlyUpdate returns early while g_currentMission.fieldManager is
--- nil, which it is in FS25 (issue #254), so no stress builds in game until that is
--- fixed.
+-- setting.
 --
 -- The spans are NOT CROP_WINDOWS. A drought window can miss the heat window (wheat
 -- drought {3,4,5} is tillering to jointing; wheat heat is greenBig2, state 7), and the
@@ -553,11 +551,11 @@ function CropStressModifier:processFieldTemperature(field, fieldId, moisture, te
         self.frostHours[fieldId] = nil
         return
     end
-    local fieldState = field ~= nil and field.fieldState or nil
-    if fieldState == nil then return end
-    local fruitTypeIndex = fieldState.fruitTypeIndex
+    -- #256: the crop and the stage on the ground now (the same read as
+    -- processFieldStress), not the stale field.fieldState. An unreadable point
+    -- changes nothing this hour.
+    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)
     if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end
-    local growthState = fieldState.growthState
     if type(growthState) ~= "number" or growthState == 0 then return end
     local fruitType = nil
     if g_fruitTypeManager ~= nil then fruitType = g_fruitTypeManager:getFruitTypeByIndex(fruitTypeIndex) end

@@ -655,3 +655,71 @@ group("P multiplayer", function()
 
     g_server, g_cropStressManager = savedServer, savedMgr
 end)
+
+-- =========================================================
+-- L. Heat and frost read the crop on the ground now (#256)
+-- =========================================================
+-- In game the engine does not refresh field.fieldState on a player's own field: it
+-- keeps the crop and the stage of the load (#256). Heat and frost must take the same
+-- live read as drought (CropStressModifier.readFieldCrop), never the held state.
+-- The fake FieldState reads a ground table at the point it gets; the held
+-- field.fieldState says something else.
+group("L live crop read", function()
+    local savedFS = FieldState
+    local GROUND = {}
+    local heldCalls = 0
+    FieldState = {}
+    FieldState.__index = FieldState
+    function FieldState.new() return setmetatable({ isValid = false, fruitTypeIndex = 0, growthState = 0 }, FieldState) end
+    function FieldState:update(x, z)
+        local g = GROUND[x .. "," .. z]
+        self.isValid = g ~= nil
+        self.fruitTypeIndex = g and g.fti or 0
+        self.growthState = g and g.stage or 0
+    end
+    local function liveField(x, heldFti, heldStage)
+        local held = setmetatable({}, { __index = function(_, k)
+            heldCalls = heldCalls + 1
+            if k == "fruitTypeIndex" then return heldFti end
+            if k == "growthState" then return heldStage end
+        end })
+        return { posX = x, posZ = 0, fieldState = held }
+    end
+    useFruit(1, fruitDesc("WHEAT"))
+    useFruit(2, fruitDesc("MAIZE"))
+
+    -- Held: wheat greenBig (6, outside the heat span). Ground: wheat flowering (7).
+    GROUND["10,0"] = { fti = 1, stage = 7 }
+    local mod = newModifier()
+    local f = liveField(10, 1, 6)
+    tempHour(mod, f, 1, DRY, 36)
+    T.near("L1 heat follows the ground (wheat flowering), not the held boot stage",
+        heat(mod, 1) or -1, CropStressModifier.HEAT_STRESS_RATE or 0, 1e-12)
+
+    -- Held: wheat flowering (7). Ground: no crop. No heat.
+    GROUND["20,0"] = { fti = 0, stage = 0 }
+    mod = newModifier()
+    tempHour(mod, liveField(20, 1, 7), 2, DRY, 40)
+    T.near("L2 no crop on the ground: no heat, even with a held flowering crop", heat(mod, 2) or -1, 0, 1e-12)
+
+    -- Frost: held maize harvestReady3 (7, no frost span), ground maize greenBig (4,
+    -- -2 C, severe). Two cold hours in a row: frost builds from the ground stage.
+    GROUND["30,0"] = { fti = 2, stage = 4 }
+    mod = newModifier()
+    local mf = liveField(30, 2, 7)
+    tempHour(mod, mf, 3, WET, -5); tempHour(mod, mf, 3, WET, -5)
+    T.ok("L3 frost follows the ground (maize greenBig), not the held ripe stage", (frost(mod, 3) or 0) > 0,
+        "frost " .. tostring(frost(mod, 3)))
+
+    -- An unreadable point (isValid false) changes nothing: no heat, no reset.
+    mod = newModifier()
+    local fu = liveField(10, 1, 7)
+    tempHour(mod, fu, 4, DRY, 36)
+    local before = heat(mod, 4) or -1
+    fu.posX = 99   -- no ground at x = 99
+    tempHour(mod, fu, 4, DRY, 36)
+    T.near("L4 an unreadable point keeps the heat as it was", heat(mod, 4) or -1, before, 1e-12)
+
+    T.ok("L5 heat and frost never read the held field.fieldState", heldCalls == 0, heldCalls .. " reads of the held state")
+    FieldState = savedFS
+end)
