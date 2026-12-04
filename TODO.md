@@ -188,3 +188,12 @@
 - [x] Bar 42 of 42, battery 23 of 23, in game 19 of 19 (one live read costs approximately 4 microseconds).
 - [~] Owed: multiplayer client check; a contract field in game.
 - [ ] Maintainer rulings: stress on NPC and contract fields; stress carried over when the same crop is resown or regrows; rates per hour with no scaling for days per period. Not in this change: #255 (no field data saved without StateLedger).
+
+## 2026-12-03: heat and frost stress (#248)
+
+- [x] `src/utils/GrowthStageSpans.lua` (new, sourced in `main.lua` before `CropStressModifier.lua`): resolves the stage spans by state name with `FruitTypeDesc:getGrowthStateByName`.
+- [x] `src/CropStressModifier.lua`: the stage tables, `processFieldTemperature` (reads the crop through `CropStressModifier.readFieldCrop`), `getHeatStress`, `getFrostStress`, `getYieldKeepFactor`; the harvest hook applies the combined keep. `src/WeatherIntegration.lua`: `getMeasuredTemp` (nil for the 15.0 placeholder). Save, StateLedger mirror, the init event and the NetworkSync payload carry heat and frost.
+- [x] Bar 134 of 134, battery 51 of 51, full suite 3573 of 3573.
+- [x] In game, one season on owned field 43 (real planter, real growth): 11 of 11 checks for this build pass.
+- [~] Owed: a multiplayer client check; a combine harvest in game.
+- [ ] Maintainer rulings: the stage mapping from the #248 thread; the values with no source (caps 0.30, heat rate 0.01 per hour, wet factor 0.5, frost rates). Not in this change: other crops' stage tables.
