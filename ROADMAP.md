@@ -188,3 +188,20 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-03: drought stress builds up in the game, and every screen reads the crop on the field now (#254, #256)
+
+- [x] Drought stress now builds up in the game. Before, the hourly stress stopped at its first line, because the game has no mission field manager, so no field ever took stress and no harvest was cut. Now a dry crop in its critical window gains stress each hour, and the harvest cut follows it up to the yield cap.
+- [x] Stress, the moisture HUD, the crop consultant, the PDA screens and the two dialogs read the crop and the growth stage that are on the field now. On the player's own fields the game keeps an old copy of the crop; the mod now reads the ground at the field's own point and never touches that copy.
+- [x] Tests: new bar `SCS-256-live_field_state_entry_test.lua`, 42 of 42 (development fails 28); battery `tools/test/mutate_scs256_live_field_state.py`, 23 of 23 killed; full suite 3439 assertions, 0 failed.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on): 19 of 19 checks pass on this build; development fails the 10 stress and screen rows.
+- [~] Not proved: multiplayer, a contract (mission) field (the test save offered none), a field with two crops.
+
+## 2026-12-03: heat and frost stress at sensitive growth stages (#248)
+
+- [x] Heat and frost now cost yield next to drought. Heat builds up at flowering from the measured temperature, at half rate on wet ground. Frost builds up after 2 hours in a row at or below the threshold of the current stage. The harvest keeps `max(1 - Max Yield Loss, drought keep x heat keep x frost keep)`, so Max Yield Loss stays the maximum combined loss. No temperature reading gives no heat or frost stress.
+- [x] Wheat, barley and maize have stage tables (state-name ranges, resolved per fruit type). Other crops get no heat or frost stress.
+- [x] Heat and frost read the crop and the stage on the ground now, through the same live read as drought stress (#256).
+- [x] Tests: new bar `SCS-248-heat_frost_stress_spec_test.lua`, 134 assertions; battery `tools/test/mutate_scs248_heat_frost.py`, 51 of 51 killed; full suite 3573 assertions, 0 failed.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on, the same source files as this branch): maize sown by a real planter on an owned field and grown by the game from period 2 to period 8. The crop reached its frost span (period 3) and its heat span (period 6) on the live read, and took frost and heat under a test-only temperature pin. No heat on a crop outside its heat span.
+- [~] Not proved: multiplayer; a harvest with a combine; wheat and barley in their spans in game (the wheat did not grow past state 2 in the test).
