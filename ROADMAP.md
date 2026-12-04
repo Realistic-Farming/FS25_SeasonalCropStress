@@ -196,3 +196,10 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-256-live_field_state_entry_test.lua`, 42 of 42 (development fails 28); battery `tools/test/mutate_scs256_live_field_state.py`, 23 of 23 killed; full suite 3439 assertions, 0 failed.
 - [x] In game (FS25 1.25.1.0, single player, StateLedger on): 19 of 19 checks pass on this build; development fails the 10 stress and screen rows.
 - [~] Not proved: multiplayer, a contract (mission) field (the test save offered none), a field with two crops.
+
+## 2026-12-03: crop water use follows the crop and its growth stage (#249)
+
+- [x] The transpiration half of each hour's water loss now follows the crop and its growth stage (FAO-56 basal crop coefficient, Kcb). A fallow or harvested field loses only soil evaporation. A freshly sown crop uses little water, a crop at full cover slightly more than before, a ripe crop less again. Crops with no listed Kcb (grass, alfalfa, clover and the other forage and perennial crops) keep the old rate. The moisture forecast uses the same split.
+- [x] Kcb reads the crop and the stage on the ground now, through the same live read as drought stress (#256). On the player's own fields the game keeps an old copy of the crop; Kcb never reads that copy.
+- [x] Tests: new bar `SCS-249-crop_water_use_spec_test.lua`, 109 assertions (7 of them for the live read; the held-state read fails those 7); battery `tools/test/mutate_scs249_kcb.py`, 29 of 29 killed; full suite 3548 assertions, 0 failed.
+- [~] Not proved: in game; multiplayer.

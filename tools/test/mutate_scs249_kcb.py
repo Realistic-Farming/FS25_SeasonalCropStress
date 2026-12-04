@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """SCS-249 crop water use: FAO-56 Kcb scales only the transpiration share: does the bar catch the wrong fixes?
 
-25 mutants, each a plausible wrong version, and each must send SCS-249-crop_water_use_spec_test.lua RED:
+29 mutants, each a plausible wrong version, and each must send SCS-249-crop_water_use_spec_test.lua RED:
 
   M1  transpiration share without Kcb (the old line)            fallow and maize lose the same water
   M2  Kcb scales the soil-evaporation share too                 stubble loses less than the full soil share
@@ -29,10 +29,14 @@
   M14  a throwing fruit manager is not caught                   the hourly tick errors
   M15  growth state 0 is not refused                            state 0 gives ini, not 1.0
   M16  maize finish 0.50 (harvested wet)                        the table value for field-dried grain
+  M26  Kcb reads the held field.fieldState (#256)               a player's field keeps the stage of the load
+  M27  an unreadable live point falls back to the held state    a failed read takes the stale crop
+  M28  the stage comes from the held state                      crop live, stage stale
+  M29  the live read is used only without a FieldState class    in game the held state is read
 
 M1 to M3 change the wiring in SoilMoistureSystem:hourlyUpdate, M19 and M20 the wiring in
-the forecast. M4 to M18 and M21 to M25 change CropCoefficient: the no-crop rule, the fallback to 1.0,
-the ripe state, the FAO-56 curve, the names and three table values. The bar drives
+the forecast. M4 to M18 and M21 to M29 change CropCoefficient: the no-crop rule, the fallback to 1.0,
+the ripe state, the FAO-56 curve, the names, three table values and the live crop read (#256). The bar drives
 hourlyUpdate end to end for the wiring, and CropCoefficient.forState for the curve.
 
 Selection: run-tests.mjs (the whole suite). A stale .bak next to a source means an earlier run was
@@ -79,7 +83,7 @@ MUTATIONS = [
     ('M4', 'no crop gives 1.0, not 0', 'KCB',
      [('    if fti == 0 then return 0.0 end\n', '    if fti == 0 then return 1.0 end\n', 1)]),
     ('M5', 'an unreadable index counts as fallow', 'KCB',
-     [('    if type(fti) ~= "number" or g_fruitTypeManager == nil then return 1.0 end\n', '    if fti == nil then return 0.0 end\n    if type(fti) ~= "number" or g_fruitTypeManager == nil then return 1.0 end\n', 1)]),
+     [('    if not okRead or fti == nil then return 1.0 end\n', '    if not okRead then return 1.0 end\n    if fti == nil then return 0.0 end\n', 1)]),
     ('M6', 'the preparable state is not the ripe state', 'KCB',
      [('    if type(prep) == "number" and prep >= 2 and prep < ripe then ripe = prep end\n', '', 1)]),
     ('M7', 'harvest-ready and preparable states not given finish', 'KCB',
@@ -87,7 +91,7 @@ MUTATIONS = [
     ('M17', 'the topped crop is ripe too (harvest range always ripe)', 'KCB',
      [('    if ripe ~= ripeLo then\n', '    if false then\n', 1)]),
     ('M18', 'an unread field state counts as fallow', 'KCB',
-     [('    if fs.isValid == false then return 1.0 end\n', '', 1)]),
+     [('    if type(fs) ~= "table" or fs.isValid == false then return nil end\n', '    if type(fs) ~= "table" then return nil end\n', 1)]),
     ('M19', 'the forecast ignores Kcb', 'WI',
      [('            * cropWaterFactor\n', '', 1)]),
     ('M20', 'the forecast scales the soil share too (factor = Kcb)', 'WI',
@@ -120,6 +124,14 @@ MUTATIONS = [
      [('    if ripe == nil or type(growthState) ~= "number" or growthState < 1 then return 1.0 end\n', '    if ripe == nil or type(growthState) ~= "number" then return 1.0 end\n', 1)]),
     ('M16', 'maize finish 0.50 (harvested wet)', 'KCB',
      [('    maize         = { ini = 0.15, mid = 1.15, finish = 0.15 },\n', '    maize         = { ini = 0.15, mid = 1.15, finish = 0.50 },\n', 1)]),
+    ('M26', 'Kcb reads the held field.fieldState (#256)', 'KCB',
+     [('        return reader(field)\n', '        local held = field.fieldState or {}\n        return held.fruitTypeIndex, held.growthState\n', 1)]),
+    ('M27', 'an unreadable live point falls back to the held state', 'KCB',
+     [('        return reader(field)\n', '        local a, b = reader(field)\n        if a == nil and field.fieldState then return field.fieldState.fruitTypeIndex, field.fieldState.growthState end\n        return a, b\n', 1)]),
+    ('M28', 'the stage comes from the held state', 'KCB',
+     [('return CropCoefficient.forState(desc.name, desc, growthState)', 'return CropCoefficient.forState(desc.name, desc, field.fieldState and field.fieldState.growthState)', 1)]),
+    ('M29', 'the live read is used only without a FieldState class', 'KCB',
+     [('if type(reader) == "function" and FieldState ~= nil\n', 'if type(reader) == "function" and FieldState == nil\n', 1)]),
 ]
 
 

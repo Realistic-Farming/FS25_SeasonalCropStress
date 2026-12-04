@@ -13,9 +13,6 @@ the repo's git history and README.
 
 ## [Unreleased]
 
-### Changed
-- **Crop water use now follows the crop and its growth stage (FAO-56 crop coefficients).** The transpiration half of each hour's water loss is multiplied by the crop's basal crop coefficient (Kcb) for its growth state. The soil-evaporation half does not change. Maize at full cover dries a field approximately 8% faster than before. A freshly sown field dries approximately 40% slower. A fallow or harvested field loses only soil evaporation, so it dries at half the old rate. Crops with no listed coefficient (grass, alfalfa, clover and other forage or perennial crops) keep the old rate. The moisture forecast uses the same split. As before, it does not use the settings multiplier or the Soil Fertilizer growth feedback. In their drought windows, many crops now dry more slowly in the early states (for example wheat, barley and sunflower at state 3) and faster in the full-cover states (the same crops at states 4 and 5). Oat, sorghum and rice dry more slowly at their harvest-ready state (state 5). Carrot, parsnip, beetroot, onion and spinach dry more slowly through their whole windows. Maize, soybean and long-grain rice dry faster through their whole windows, so they can take more drought stress.
-
 ### Fixed
 - Give Crop Stress's verbose-log console toggle its own `csDebugLog` name so it does not collide with Cultivator Settings' `csDebug` command or remove that command on mission unload.
 - **Maize, soybean and long-grain rice now take drought stress.** Their stress windows were keyed `corn` and `soybeans`, names FS25 does not use, so these crops never built stress, never lost yield, and never showed the HUD "!" or the PDA's sensitive-window tip. Existing saves start building stress for these crops after updating, including mid-season. Crops that have no stress window now log one `[CropStress]` line each per session.

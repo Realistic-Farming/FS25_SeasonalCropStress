@@ -152,28 +152,44 @@ function CropCoefficient.forState(name, desc, growthState)
     return row.mid + (row.finish - row.mid) * (p - midEnd) / (1 - midEnd)
 end
 
---- Kcb for a field now. Reads field.fieldState.fruitTypeIndex and growthState, as
---- CropStressModifier:processFieldStress does. No crop (FruitType.UNKNOWN, 0) gives 0.
---- Unlike processFieldStress, a nil index or a field state that the engine has not
---- read yet (isValid false) is not "no crop": it, or a read that fails, gives 1.0 (the behaviour before SCS-249), never an error.
+--- The crop and the growth stage on a field now. In game this is the live read
+--- CropStressModifier.readFieldCrop (#256): the engine does not refresh
+--- field.fieldState on a player's own field, so the held state keeps the crop and
+--- the stage of the load. nil means the point cannot be read this time.
+--- With no FieldState class (the offline bench), no read point, or no reader, it
+--- reads the held field.fieldState, and an unread held state (isValid false) is nil.
+---@return number|nil fruitTypeIndex, number|nil growthState
+local function readCrop(field)
+    local reader = CropStressModifier ~= nil and CropStressModifier.readFieldCrop or nil
+    if type(reader) == "function" and FieldState ~= nil
+        and type(field.posX) == "number" and type(field.posZ) == "number" then
+        return reader(field)
+    end
+    local fs = field.fieldState
+    if type(fs) ~= "table" or fs.isValid == false then return nil end
+    return fs.fruitTypeIndex, fs.growthState
+end
+
+--- Kcb for a field now, from the crop and the stage on the ground (readCrop, the
+--- same read as CropStressModifier:processFieldStress). No crop (FruitType.UNKNOWN,
+--- 0) gives 0. Unlike processFieldStress, a point that cannot be read is not "no
+--- crop": it, or a read that fails, gives 1.0 (the behaviour before SCS-249), never
+--- an error.
 ---@param fieldById table|nil fieldId -> FS25 Field (CropStressManager.fieldById)
 ---@param fieldId number
 ---@return number kcb
 function CropCoefficient.forField(fieldById, fieldId)
     if type(fieldById) ~= "table" then return 1.0 end
     local field = fieldById[fieldId]
-    if type(field) ~= "table" or type(field.fieldState) ~= "table" then return 1.0 end
-    local fs = field.fieldState
-    -- FieldState.new() starts with isValid = false and fruitTypeIndex = 0 until
-    -- the engine reads the field. Do not take that default for a fallow field.
-    if fs.isValid == false then return 1.0 end
-    local fti = fs.fruitTypeIndex
+    if type(field) ~= "table" then return 1.0 end
+    local okRead, fti, growthState = pcall(readCrop, field)
+    if not okRead or fti == nil then return 1.0 end
     if fti == 0 then return 0.0 end
     if type(fti) ~= "number" or g_fruitTypeManager == nil then return 1.0 end
     local ok, kcb = pcall(function()
         local desc = g_fruitTypeManager:getFruitTypeByIndex(fti)
         if desc == nil then return 1.0 end
-        return CropCoefficient.forState(desc.name, desc, fs.growthState)
+        return CropCoefficient.forState(desc.name, desc, growthState)
     end)
     if not ok or type(kcb) ~= "number" or kcb ~= kcb then return 1.0 end
     return kcb

@@ -1,4 +1,4 @@
---!load: src/CropCoefficient.lua, src/SoilMoistureSystem.lua, src/WeatherIntegration.lua
+--!load: src/CropCoefficient.lua, src/SoilMoistureSystem.lua, src/WeatherIntegration.lua, src/CropStressModifier.lua
 -- SCS-249 CROP WATER USE (FAO-56 basal crop coefficient, Kcb).
 --
 -- Before SCS-249 the transpiration share of each hour's water loss was a fixed
@@ -349,4 +349,58 @@ do
     T.near("forecast.oldIsFullLoss", old, 0.6 - E, 1e-9)
     T.near("forecast.fallowIsSoilShareOnly", fallow, 0.6 - (1 - SHARE) * E, 1e-9)
     T.near("forecast.maizeIsKcbSplit", maize, 0.6 - ((1 - SHARE) + SHARE * 1.15) * E, 1e-9)
+end
+
+-- =========================================================
+-- LIVE READ (#256): Kcb follows the crop on the ground now.
+-- =========================================================
+-- In game the engine does not refresh field.fieldState on a player's own field: it
+-- keeps the crop and the stage of the load (#256). Kcb must take the live read
+-- (CropStressModifier.readFieldCrop), never the held state. The fake FieldState
+-- reads a ground table at the point it gets; the held field.fieldState says
+-- something else, and counts every read of it.
+do
+    local savedFS = FieldState
+    local GROUND = {}
+    local heldReads = 0
+    FieldState = {}
+    FieldState.__index = FieldState
+    function FieldState.new() return setmetatable({ isValid = false, fruitTypeIndex = 0, growthState = 0 }, FieldState) end
+    function FieldState:update(x, z)
+        local g = GROUND[x .. "," .. z]
+        self.isValid = g ~= nil
+        self.fruitTypeIndex = g and g.fti or 0
+        self.growthState = g and g.stage or 0
+    end
+    local function liveField(x, heldFti, heldStage)
+        local held = setmetatable({}, { __index = function(_, k)
+            heldReads = heldReads + 1
+            if k == "isValid" then return true end
+            if k == "fruitTypeIndex" then return heldFti end
+            if k == "growthState" then return heldStage end
+        end })
+        return { posX = x, posZ = 0, fieldState = held }
+    end
+
+    -- Held: maize sown (state 1, Kcb ini 0.15). Ground: maize silking (5, Kcb mid 1.15).
+    GROUND["10,0"] = { fti = 1, stage = 5 }
+    T.eq("live.kcbFollowsGroundStage", CropCoefficient.forField({ [1] = liveField(10, 1, 1) }, 1), 1.15)
+    -- Held: maize silking. Ground: no crop (harvested and cultivated).
+    GROUND["20,0"] = { fti = 0, stage = 0 }
+    T.eq("live.groundFallowIsZero", CropCoefficient.forField({ [1] = liveField(20, 1, 5) }, 1), 0.0)
+    -- Held: no crop (the load). Ground: maize silking (sown and grown since).
+    T.eq("live.groundCropAfterHeldFallow", CropCoefficient.forField({ [1] = liveField(10, 0, 0) }, 1), 1.15)
+    -- A point that cannot be read (isValid false) keeps 1.0, never the held crop.
+    T.eq("live.unreadablePointKeepsOne", CropCoefficient.forField({ [1] = liveField(99, 1, 5) }, 1), 1.0)
+
+    -- The hourly loss follows the ground: held fallow, ground maize silking.
+    local s = newSoil({ [1] = liveField(10, 0, 0), [2] = liveField(20, 1, 5) })
+    s.fieldData[1] = { fieldId = 1, moisture = 0.6, soilType = "loamy" }
+    s.fieldData[2] = { fieldId = 2, moisture = 0.6, soilType = "loamy" }
+    s:hourlyUpdate(weather(1.0))
+    T.near("live.hourGroundMaize", 0.6 - s.fieldData[1].moisture,
+           BASE * LOAM * (1 - SHARE) + BASE * LOAM * SHARE * 1.15, 1e-12)
+    T.near("live.hourGroundFallow", 0.6 - s.fieldData[2].moisture, BASE * LOAM * (1 - SHARE), 1e-12)
+    T.ok("live.noHeldReads", heldReads == 0, heldReads .. " reads of the held field.fieldState")
+    FieldState = savedFS
 end
