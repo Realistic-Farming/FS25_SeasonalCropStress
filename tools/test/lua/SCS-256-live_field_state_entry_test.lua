@@ -127,6 +127,10 @@ group("E0 entry", function()
     T.ok("E0 the engine double: no mission field manager", g_currentMission.fieldManager == nil)
 end)
 
+-- SCS-T2: the rows below pin per-hour numbers. At the anchor month length the season
+-- scale is 1, so the mission runs at that length here.
+mission.environment.daysPerPeriod = CropStressModifier.DROUGHT_ANCHOR_DAYS
+
 -- #254: the hour runs with g_currentMission.fieldManager nil.
 group("A254 the hourly stress runs in FS25", function()
     setGround(100, 100, MAIZE, 4)        -- maize stage 4: inside its {4,5} window

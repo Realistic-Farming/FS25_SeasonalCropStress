@@ -644,9 +644,11 @@ function CropStressManager:update(dt)
 end
 
 --- SCS-037: `elapsedHours` is how many in-game hours this one tick stands for.
---- It defaults to 1, which is arithmetically identical to what shipped, so every
---- caller that does not care (the console heat simulator, any future direct call)
---- keeps exactly today's behaviour.
+--- It defaults to 1: one hour, which is what a caller that does not care (the heat
+--- simulator, any future direct call) passes. SCS-T2: drought stress for that hour is
+--- scaled by the month length (CropStressModifier:getSeasonScale), so a simulated heat day
+--- weighs as a game day does (at 1 day per month, as a month of stress; none while growth
+--- is paused).
 ---
 --- WHAT MULTIPLIES AND WHAT DOES NOT. The three PER-HOUR consumers multiply:
 --- evaporation/rain/irrigation gain (SoilMoistureSystem), stress accrual

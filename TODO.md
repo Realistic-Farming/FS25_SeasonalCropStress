@@ -188,3 +188,10 @@
 - [x] Bar 42 of 42, battery 23 of 23, in game 19 of 19 (one live read costs approximately 4 microseconds).
 - [~] Owed: multiplayer client check; a contract field in game.
 - [ ] Maintainer rulings: stress on NPC and contract fields; stress carried over when the same crop is resown or regrows; rates per hour with no scaling for days per period. Not in this change: #255 (no field data saved without StateLedger).
+
+## 2026-12-04: drought stress per crop stage (#259, draft)
+
+- [x] `src/CropStressModifier.lua`: `DROUGHT_ANCHOR_DAYS` = 15, `getSeasonScale` (15 / live `daysPerPeriod`; 0 while growth is paused; 1 for a bad month length); `getPeriodHours`; `processFieldStress` multiplies the hourly increment and charges at most one period per tick. README lines (the month-length rule; the 30% default cap).
+- [x] Tests 33, battery 12 of 12, in game 10 of 10.
+- [~] Owed: multiplayer client check.
+- [ ] Follow-ups: the soil drying rate; irrigation billed per m3; heat and frost hours (#253) have the same month-length problem; per-crop rates from FAO Ky.

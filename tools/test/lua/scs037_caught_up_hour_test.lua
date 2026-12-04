@@ -263,6 +263,10 @@ do
   }
 
   local stage = wheat.stages[1]
+  -- SCS-T2: at the anchor month length the season scale is 1, so these rows keep
+  -- pinning the per-hour arithmetic they were written for.
+  local savedDpp = g_currentMission.environment.daysPerPeriod
+  g_currentMission.environment.daysPerPeriod = CropStressModifier.DROUGHT_ANCHOR_DAYS
   -- Just under the threshold (0.9 x) and above the soil-moisture coupling's
   -- drought band (0.30), so this bar pins the elapsed-hour arithmetic with the
   -- coupling neutral rather than entangled with it.
@@ -292,6 +296,7 @@ do
   T.eq("stress.noDeficitNoStress", none.fieldStress[1], nil)
 
   g_fruitTypeManager = nil
+  g_currentMission.environment.daysPerPeriod = savedDpp
 end
 
 -- =========================================================
