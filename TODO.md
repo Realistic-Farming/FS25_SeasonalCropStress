@@ -180,3 +180,18 @@
 - [x] `build.py`: keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - [x] Built with build.py from a worktree before and after this change: development's zip had 184 entries, ten of them the worktree `.git` file and `.github/`; this branch's has 174, with exactly those ten removed, every other entry byte-identical (CRC), nothing added.
 - Build tooling only, no in-game check (TESTING row 572).
+
+## 2026-12-03: live field state and the hourly stress (#254, #256)
+
+- [x] `src/CropStressModifier.lua`: the `g_currentMission.fieldManager` check left `hourlyUpdate`; new `CropStressModifier.readFieldCrop(field)` (one `FieldState` per field, updated at `field.posX/posZ`, weak-keyed cache, nil on a failed or invalid read, the held state when the field has no point); `processFieldStress` reads it and changes nothing on a nil read.
+- [x] `src/HUDOverlay.lua` `resolveCrop`; `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/ui/CsPDAScreen.lua`, `src/ui/CsRfPdaGuest.lua` read `readFieldCrop`; the three field lookups and `src/CoursePlayIntegration.lua` use `g_fieldManager.fields`; `CLAUDE.md` rows corrected.
+- [x] Bar 42 of 42, battery 23 of 23, in game 19 of 19 (one live read costs approximately 4 microseconds).
+- [~] Owed: multiplayer client check; a contract field in game.
+- [ ] Maintainer rulings: stress on NPC and contract fields; stress carried over when the same crop is resown or regrows; rates per hour with no scaling for days per period. Not in this change: #255 (no field data saved without StateLedger).
+
+## 2026-12-03: drought windows (#251)
+
+- [x] `src/CropStressModifier.lua`: `CROP_WINDOWS` spans (wheat, barley, rye, spelt, triticale, canola, sunflower, soybean: greenMiddle2 to greenBig2; oat, sorghum, potato: greenMiddle to greenBig; maize: greenBig to harvestReadyGreen), numeric fallback; `isInCriticalWindow` resolves the span per fruit name (cache cleared in `initialize`); `src/utils/GrowthStageSpans.lua` (the same file as #253), sourced in `main.lua`; README crop table; `config/cropStressDefaults.xml` (documentation).
+- [x] Bar 40 of 40, battery 13 of 13, in game 10 of 10 (control 4 of 10).
+- [~] Owed: multiplayer client check.
+- [ ] Follow-ups: rice, long-grain rice, millet and sugarcane windows (rice and its ripe state 5; paddy water); spinach window holds state 1 (invisible); the Crop Consultant and the FarmTablet irrigation app do not read the window.

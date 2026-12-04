@@ -510,11 +510,9 @@ function IrrigationScheduleDialog:getFieldObject(fieldId)
         local f = mgr.fieldById[fieldId]
         if f ~= nil then return f end
     end
-    if g_currentMission == nil or g_currentMission.fieldManager == nil then return nil end
-    local ok, fields = pcall(function()
-        return g_currentMission.fieldManager:getFields()
-    end)
-    if ok and fields ~= nil then
+    -- #254: g_currentMission.fieldManager is nil in FS25; the list is g_fieldManager.fields.
+    local fields = g_fieldManager ~= nil and g_fieldManager.fields or nil
+    if fields ~= nil then
         for _, f in pairs(fields) do
             if f ~= nil and f.farmland ~= nil and f.farmland.id == fieldId then return f end
         end
@@ -526,8 +524,8 @@ function IrrigationScheduleDialog:getCropName(fieldId)
     local field = self:getFieldObject(fieldId)
     if field == nil then return "?" end
 
-    -- FS25 confirmed API: field.fieldState.fruitTypeIndex (no getter method exists)
-    local fti = field.fieldState and field.fieldState.fruitTypeIndex
+    -- #256: the crop on the ground now, not the stale field.fieldState
+    local fti = CropStressModifier.readFieldCrop(field)
     if fti ~= nil and fti > 0 and g_fruitTypeManager ~= nil then
         local ft = g_fruitTypeManager:getFruitTypeByIndex(fti)
         if ft ~= nil and ft.name ~= nil then

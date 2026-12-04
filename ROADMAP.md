@@ -188,3 +188,20 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-03: drought stress builds up in the game, and every screen reads the crop on the field now (#254, #256)
+
+- [x] Drought stress now builds up in the game. Before, the hourly stress stopped at its first line, because the game has no mission field manager, so no field ever took stress and no harvest was cut. Now a dry crop in its critical window gains stress each hour, and the harvest cut follows it up to the yield cap.
+- [x] Stress, the moisture HUD, the crop consultant, the PDA screens and the two dialogs read the crop and the growth stage that are on the field now. On the player's own fields the game keeps an old copy of the crop; the mod now reads the ground at the field's own point and never touches that copy.
+- [x] Tests: new bar `SCS-256-live_field_state_entry_test.lua`, 42 of 42 (development fails 28); battery `tools/test/mutate_scs256_live_field_state.py`, 23 of 23 killed; full suite 3439 assertions, 0 failed.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on): 19 of 19 checks pass on this build; development fails the 10 stress and screen rows.
+- [~] Not proved: multiplayer, a contract (mission) field (the test save offered none), a field with two crops.
+
+## 2026-12-03: drought windows on stem extension to grain fill (#251)
+
+- [x] A drought in late spring and early summer now costs cereal yield, and a drought in July and August costs soybean and sunflower yield. Autumn wheat, barley and canola no longer take drought stress in winter, and oat and sorghum no longer take it when ripe.
+- [x] The changed windows are spans of growth-state names, resolved to the numbers of the loaded fruit type, so a map that renumbers or skips states still meets them. A fruit type without the names uses the base-game numbers, with one log line.
+- [x] Tests: new bar `SCS-251-drought_windows_spec_test.lua`, 40 of 40; battery `tools/test/mutate_scs251_drought_windows.py`, 13 of 13 killed; full suite 3479 assertions, 0 failed.
+- [x] In game (FS25 1.25.1.0, single player, real growth from a direct-seeding call in early autumn to mid summer, moisture held at 0.10 for the test): 10 of 10 checks pass on this build; the build with #257 alone fails the 6 window checks.
+- [~] Not proved: multiplayer; a map with other state names (the fallback is tested offline only).
+- [~] Not changed: rice (its paddy water is the engine's own; its window still holds its ripe state), sugar beet, pea, the vegetables, grass, forage crops, poplar, long-grain rice.
