@@ -9,6 +9,8 @@
 --   • Irrigation (Phase 2 — IrrigationManager sets irrigationGainRate)
 -- Moisture falls from:
 --   • Evapotranspiration: base rate × temp modifier × season modifier × soil modifier
+--     The transpiration half also follows the crop and its growth stage
+--     (SCS-249, FAO-56 Kcb, CropCoefficient.lua).
 -- ============================================================
 
 SoilMoistureSystem = SoilMoistureSystem or {}
@@ -1131,8 +1133,16 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
                 growthEvapMod = SoilMoistureSystem.GROWTH_EVAP_MAX
             end
         end
+        -- SCS-249 CROP WATER USE: the transpiration share follows the crop and its
+        -- growth stage (FAO-56 Kcb, CropCoefficient.lua). No crop gives 0, so a
+        -- fallow field loses only soil evaporation. A crop with no Kcb, or a read
+        -- that fails, gives 1.0. The soil-evaporation share is not scaled.
+        local kcb = 1.0
+        if CropCoefficient ~= nil then
+            kcb = CropCoefficient.forField(self.manager and self.manager.fieldById, fieldId)
+        end
         local soilEvapShare = evapPerHour * (1 - SoilMoistureSystem.TRANSPIRATION_SHARE) * hours
-        local transpShare   = evapPerHour * SoilMoistureSystem.TRANSPIRATION_SHARE * hours
+        local transpShare   = evapPerHour * SoilMoistureSystem.TRANSPIRATION_SHARE * kcb * hours
         local evapLoss = soilEvapShare + transpShare * growthEvapMod
 
         -- Rain gain (modulated by soil absorption). Charged over `wetHours`, which
@@ -1250,9 +1260,9 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
 
         if self.manager ~= nil and self.manager.debugMode and prevMoisture ~= nil and agg ~= nil then
             csLog(string.format(
-                "Field %d: %.1f%% → %.1f%% (evap=%.4f rain=%.4f irr=%.4f cells=%d)",
+                "Field %d: %.1f%% → %.1f%% (evap=%.4f kcb=%.2f rain=%.4f irr=%.4f cells=%d)",
                 fieldId, prevMoisture * 100, agg * 100,
-                evapLoss, rainGain, irrigGain,
+                evapLoss, kcb, rainGain, irrigGain,
                 data.cellCount or 0
             ))
         end

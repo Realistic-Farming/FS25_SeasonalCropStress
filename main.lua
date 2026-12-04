@@ -55,6 +55,8 @@ source(modDir .. "src/maps/CropStressValueMap.lua")
 source(modDir .. "src/SoilFineSnapshot.lua")
 
 -- Core simulation
+-- SCS-249: the FAO-56 crop coefficient. SoilMoistureSystem reads it each hour.
+source(modDir .. "src/CropCoefficient.lua")
 source(modDir .. "src/SoilMoistureSystem.lua")
 -- RSF-F247: the parcel probe, fill, ground check and member anchor (adds methods
 -- to SoilMoistureSystem, so it loads right after it).

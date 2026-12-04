@@ -188,3 +188,19 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-03: drought stress builds up in the game, and every screen reads the crop on the field now (#254, #256)
+
+- [x] Drought stress now builds up in the game. Before, the hourly stress stopped at its first line, because the game has no mission field manager, so no field ever took stress and no harvest was cut. Now a dry crop in its critical window gains stress each hour, and the harvest cut follows it up to the yield cap.
+- [x] Stress, the moisture HUD, the crop consultant, the PDA screens and the two dialogs read the crop and the growth stage that are on the field now. On the player's own fields the game keeps an old copy of the crop; the mod now reads the ground at the field's own point and never touches that copy.
+- [x] Tests: new bar `SCS-256-live_field_state_entry_test.lua`, 42 of 42 (development fails 28); battery `tools/test/mutate_scs256_live_field_state.py`, 23 of 23 killed; full suite 3439 assertions, 0 failed.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on): 19 of 19 checks pass on this build; development fails the 10 stress and screen rows.
+- [~] Not proved: multiplayer, a contract (mission) field (the test save offered none), a field with two crops.
+
+## 2026-12-03: crop water use follows the crop and its growth stage (#249)
+
+- [x] The transpiration half of each hour's water loss now follows the crop and its growth stage (FAO-56 basal crop coefficient, Kcb). A fallow or harvested field loses only soil evaporation. A freshly sown crop uses little water, a crop at full cover slightly more than before, a ripe crop less again. Crops with no listed Kcb (grass, alfalfa, clover and the other forage and perennial crops) keep the old rate. The moisture forecast uses the same split.
+- [x] Kcb reads the crop and the stage on the ground now, through the same live read as drought stress (#256). On the player's own fields the game keeps an old copy of the crop; Kcb never reads that copy.
+- [x] Tests: new bar `SCS-249-crop_water_use_spec_test.lua`, 109 assertions (7 of them for the live read; the held-state read fails those 7); battery `tools/test/mutate_scs249_kcb.py`, 29 of 29 killed; full suite 3548 assertions, 0 failed.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on, this branch at 7b3734b): maize sown by a real planter on an owned field and grown by the game from period 2 to period 8. Kcb followed the ground stage at all 14 reads and in all 302 moisture hours on the two watched fields; the maize field took 5 Kcb values (0.15 to 1.15). The held field state stayed at the load (no crop), so it would have given another Kcb at all 14 reads.
+- [~] Not proved: multiplayer; the forecast in game.
