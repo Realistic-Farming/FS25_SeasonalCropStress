@@ -156,9 +156,10 @@ function CropStressModifier.new(manager)
     -- accumulated stress from the previous crop does not bleed into the new one.
     self.lastFruitTypeIndex = {}
 
-    -- Per-field last seen growth state. A harvest or a new cut takes the crop
-    -- back to an earlier state; the stress of the previous crop must not carry
-    -- into the regrowth (R-88).
+    -- Per-field last seen growth state. The engine's cut states sit above the
+    -- growing states, so a growth state LOWER than the last one means the next
+    -- crop was sown or the regrowth started; the stress of the previous crop
+    -- must not carry into it (R-88).
     self.lastGrowthState = {}
 
     -- When FS25_RealisticWeather is present, its getHarvestScaleMultiplier hook
@@ -276,8 +277,11 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     local growthState = fieldState.growthState or 0
     if growthState == 0 then return end
 
-    -- A harvest or a later cut takes the crop back to an earlier growth state.
-    -- Clear the stress of the crop that was cut, and do it here rather than in
+    -- A harvest RAISES the growth state (maize 7 to cut state 10, grass 4 to cut
+    -- state 5), so the stress is kept while the cut crop stands: the accrual reads
+    -- one point of the field, and every cutter pass of one harvest must see the
+    -- same stress. It is cleared when the state goes back down, which is the next
+    -- crop sown on the stubble or the regrowth starting. Do it here rather than in
     -- the cutter hook, which fires on every pass of the same harvest (R-88).
     local lastGrowth = self.lastGrowthState[fieldId]
     if lastGrowth ~= nil and growthState < lastGrowth then
@@ -286,7 +290,7 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
         self.lastFruitTypeIndex[fieldId] = fruitTypeIndex
         if self.manager ~= nil and self.manager.debugMode then
             csLog(string.format(
-                "Field %d: crop cut back from stage %d to %d — stress reset from %.3f to 0",
+                "Field %d: growth restarted from stage %d to %d, stress reset from %.3f to 0",
                 fieldId, lastGrowth, growthState, prevStress
             ))
         end

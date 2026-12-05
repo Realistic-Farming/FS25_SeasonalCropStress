@@ -1,8 +1,12 @@
 --!load: src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsPDAScreen.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
--- SCS #257 carryover rule (R-88): a harvest or a later cut takes the crop back
--- to an earlier growth state, and the stress of the cut crop must not carry into
--- the regrowth. The reset happens in the hourly accrual, not in the cutter hook,
--- because one harvest makes many cutter passes and only the first would be cut.
+-- SCS #257 carryover rule (R-88). The engine's cut states sit ABOVE the growing
+-- states (maize: growing 1 to 7, withered 8, cut 9 and 10; grass: growing 1 to 4,
+-- cut 5), so a harvest raises the growth state and never lowers it. The stress of
+-- the cut crop therefore has to stay through the harvest: the hourly accrual reads
+-- one point of the field, and every cutter pass of one harvest must see the same
+-- stress. It clears when the next crop is sown or the regrowth starts, which IS a
+-- lower growth state, and when the field goes bare. The reset lives in the hourly
+-- accrual, not in the cutter hook, because one harvest makes many cutter passes.
 
 local function group(name, fn)
     local ok, err = pcall(fn)
@@ -22,9 +26,10 @@ Utils.overwrittenFunction = Utils.overwrittenFunction or function(old, fn)
     return function(self, ...) return fn(self, old, ...) end
 end
 
-local MAIZE = 5
+local MAIZE, GRASS = 5, 6
 g_fruitTypeManager = { getFruitTypeByIndex = function(_, i)
     if i == MAIZE then return { name = "MAIZE" } end
+    if i == GRASS then return { name = "GRASS" } end
     return nil
 end }
 
@@ -69,26 +74,46 @@ group("A stress keeps building within one crop", function()
     T.ok("A a second hour at the same stage adds more, no reset", stress() > first)
 end)
 
-group("B harvest cutback resets the stress", function()
-    local before = stress()
-    T.ok("B the field carried stress before the cut", before > 0)
-    STATE.growthState = 2
+group("B arable harvest keeps the stress until the stubble is sown again", function()
+    mgr.stressModifier:resetStress(7)
+    STATE.fruitTypeIndex, STATE.growthState = MAIZE, 5
     hour(0.15)
-    T.eq("B stage went back from 5 to 2: stress is zero", stress(), 0)
-    T.eq("B the current growth state is remembered", mgr.stressModifier.lastGrowthState[7], 2)
+    hour(0.15)
+    local carried = stress()
+    T.ok("B the field carries stress at harvest time", carried > 0)
+    STATE.growthState = 7
+    hour(0.15)
+    STATE.growthState = 10
+    hour(0.15)
+    T.eq("B the cut state (10, above the growing states) keeps the stress for the rest of the harvest",
+        stress(), carried)
+    STATE.growthState = 1
+    hour(0.15)
+    T.eq("B the same crop sown again on the stubble starts from zero", stress(), 0)
+    T.eq("B the new growth state is remembered", mgr.stressModifier.lastGrowthState[7], 1)
 end)
 
-group("C later cuts reset again", function()
+group("C forage cut keeps the stress until the regrowth starts", function()
+    mgr.stressModifier:resetStress(7)
+    STATE.fruitTypeIndex, STATE.growthState = GRASS, 3
+    hour(0.15)
+    local carried = stress()
+    T.ok("C grass in its window gains stress", carried > 0)
     STATE.growthState = 4
     hour(0.15)
-    T.ok("C a later dry hour back in the window gains stress again", stress() > 0)
-    STATE.growthState = 2
+    STATE.growthState = 5
     hour(0.15)
-    T.eq("C a second cutback from 4 to 2 resets again", stress(), 0)
+    T.eq("C the cut state (5) keeps the stress for the rest of the cut", stress(), carried)
+    STATE.growthState = 2
+    hour(0.9)
+    T.eq("C the regrowth restarting at state 2 clears the stress", stress(), 0)
+    hour(0.15)
+    T.ok("C a dry hour after the regrowth builds from zero, not from the carried value",
+        stress() > 0 and stress() < carried * 1.5)
 end)
 
 group("D bare ground clears the remembered stage", function()
-    STATE.growthState = 5
+    STATE.fruitTypeIndex, STATE.growthState = MAIZE, 5
     hour(0.15)
     T.ok("D a fresh crop gains stress", stress() > 0)
     STATE.fruitTypeIndex = 0
