@@ -180,3 +180,10 @@
 - [x] `build.py`: keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - [x] Built with build.py from a worktree before and after this change: development's zip had 184 entries, ten of them the worktree `.git` file and `.github/`; this branch's has 174, with exactly those ten removed, every other entry byte-identical (CRC), nothing added.
 - Build tooling only, no in-game check (TESTING row 572).
+
+## 2026-12-05: negative cell coordinates (#269)
+
+- [x] `src/SoilMoistureSystem.lua` `unpackCells`: the pattern takes an optional minus sign on both coordinates, `"^(%-?%d+),(%-?%d+):(%d+)$"`; the value stays unsigned (packCells writes 0 to 10000).
+- [x] Bar 32 of 32, battery 6 of 6, in game 16 of 16 with StateLedger, and 16 of 16 without it on #268's own file (development and #268 alone: 6 of 16 failed each).
+- [~] Owed: multiplayer, dedicated server, a map in TRUTH mode.
+- [ ] Not changed here: a save written before this fix stays partial (a field across an axis keeps only its non-negative cells; a field with only negative cells already lost its value). A field whose relief pass runs after the restore (its geometry was collected late) writes the relief seed over the restored cells (`SoilMoistureSystem.lua` `materialiseRelief`; found by code reading, not run), also before this fix.

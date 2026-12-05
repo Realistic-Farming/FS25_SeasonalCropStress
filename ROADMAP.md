@@ -188,3 +188,10 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-05: saved moisture cells keep negative coordinates (#269)
+
+- [x] A field whose moisture cells have a negative map coordinate keeps its moisture and its cells over a save and reload. Before, the load dropped those cells and the next save wrote the field without them. Where the relief pass makes cells, the load after that put the field back at its season start value (50% to 70%). A field across x = 0 or z = 0 lost the cells on its negative side. On Zielonka, 25 of the 30 fields with cells had a negative cell. The cell parser now reads the minus sign that the save writes.
+- [x] Tests: new bar `SCS-269-negative_cell_coords_test.lua`, 32 of 32 (development passes 13 and fails 19), through the StateLedger and career XML paths; battery `tools/test/mutate_scs269_negative_cells.py`, 6 of 6 killed; full suite 3429 assertions, 0 failed, 85 files (with the FS25_TimeGuard sibling checkout).
+- [x] In game (FS25 1.25.1.0, macOS, single player, Zielonka, save, reload, save, reload): with StateLedger, this branch kept the moisture and cells of all 25 fields with a negative cell, and of the 5 control fields (16 of 16 checks); development lost the cells of all 25 at the first reload and put them back at 0.5, the start value in that save, at the second (6 of 16 checks failed). Without StateLedger, on #268's own file, the same: 16 of 16 with this fix, 6 of 16 failed without it.
+- [~] Not proved: multiplayer (the cells stay on the server), a dedicated server, the moisture map (TRUTH mode, where the cells are only migration data).
