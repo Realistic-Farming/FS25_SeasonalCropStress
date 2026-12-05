@@ -188,3 +188,9 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-05: mission and NPC land take no drought stress or yield cut (#257, R-87)
+
+- [x] A farmland with no owning farm cannot be irrigated, so it neither accrues drought stress nor takes the harvest yield cut. The gate reads g_farmlandManager.farmlandMapping through the manager ownership helper and runs in both the hourly accrual and the harvest wrapper. Player-owned farmland is unchanged.
+- [x] Tests: a production-entry bar drives one owned and one unowned field through both paths. Reverting the gate fails the mission-land rows.
+- The in-game check is the TESTING row for this PR.

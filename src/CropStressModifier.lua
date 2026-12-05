@@ -215,6 +215,16 @@ end
 
 ---@param elapsedHours number|nil  SCS-037: hours this accrual covers (default 1)
 function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsedHours)
+    -- Mission and NPC land has no owning farm, so the player cannot irrigate it.
+    -- It never accrues drought stress (R-87).
+    if self.manager ~= nil and self.manager.isFarmlandPlayerOwned ~= nil
+       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil then
+        local farmlandId = (field.farmland and field.farmland.id) or fieldId
+        if farmlandId == nil or not self.manager.isFarmlandPlayerOwned(farmlandId) then
+            return
+        end
+    end
+
     -- FS25 confirmed API: field.fieldState.fruitTypeIndex / field.fieldState.growthState
     -- (field:getFieldState(), field:getGrowthState(), field.fruitType do NOT exist in FS25)
     local fieldState = field.fieldState
@@ -519,6 +529,15 @@ function CropStressModifier.installHarvestHook()
             local fieldId = CropStressModifier.getFieldIdAtPosition(xs, zs)
             if fieldId == nil then
                 diag("no farmland resolved at cut position", nil, nil)
+                return lastArea, totalArea
+            end
+
+            -- A mission or NPC field has no owning farm and cannot be irrigated,
+            -- so a harvest there must never take the drought yield cut (R-87).
+            if g_cropStressManager.isFarmlandPlayerOwned ~= nil
+               and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
+               and not g_cropStressManager.isFarmlandPlayerOwned(fieldId) then
+                diag("mission or NPC land, no yield cut", fieldId, nil)
                 return lastArea, totalArea
             end
 
