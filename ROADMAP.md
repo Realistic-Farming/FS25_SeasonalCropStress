@@ -188,3 +188,9 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-05: stress resets when a crop is cut back (#257, R-88)
+
+- [x] A harvest or a later cut takes the crop to an earlier growth state. The hourly accrual now remembers the last growth state per field and clears the stress of the cut crop when the state goes back, so it does not carry into the regrowth or across later cuts of forage. The cutter hook is left alone: one harvest makes many passes, and resetting there would cut only the first.
+- [x] Tests: a production-entry bar covers a normal hour, a cutback, a second cutback, bare ground and the explicit reset helper. Reverting the memory fails the cutback rows.
+- The in-game check is the TESTING row for this PR.

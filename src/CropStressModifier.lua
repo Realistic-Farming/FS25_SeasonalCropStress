@@ -156,6 +156,11 @@ function CropStressModifier.new(manager)
     -- accumulated stress from the previous crop does not bleed into the new one.
     self.lastFruitTypeIndex = {}
 
+    -- Per-field last seen growth state. A harvest or a new cut takes the crop
+    -- back to an earlier state; the stress of the previous crop must not carry
+    -- into the regrowth (R-88).
+    self.lastGrowthState = {}
+
     -- When FS25_RealisticWeather is present, its getHarvestScaleMultiplier hook
     -- handles the yield penalty. We skip our Cutter.processCutterArea reduction
     -- to avoid stacking. Stress still accumulates for HUD display.
@@ -229,8 +234,9 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
                 csLog(string.format("Field %d: no crop — stress reset to 0", fieldId))
             end
         end
-        -- Clear the last-seen crop index so the next planting is treated as fresh
+        -- Clear the last-seen crop and growth state so the next planting is fresh
         self.lastFruitTypeIndex[fieldId] = nil
+        self.lastGrowthState[fieldId] = nil
         return
     end
 
@@ -269,6 +275,23 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
 
     local growthState = fieldState.growthState or 0
     if growthState == 0 then return end
+
+    -- A harvest or a later cut takes the crop back to an earlier growth state.
+    -- Clear the stress of the crop that was cut, and do it here rather than in
+    -- the cutter hook, which fires on every pass of the same harvest (R-88).
+    local lastGrowth = self.lastGrowthState[fieldId]
+    if lastGrowth ~= nil and growthState < lastGrowth then
+        local prevStress = self.fieldStress[fieldId] or 0
+        self.fieldStress[fieldId] = 0
+        self.lastFruitTypeIndex[fieldId] = fruitTypeIndex
+        if self.manager ~= nil and self.manager.debugMode then
+            csLog(string.format(
+                "Field %d: crop cut back from stage %d to %d — stress reset from %.3f to 0",
+                fieldId, lastGrowth, growthState, prevStress
+            ))
+        end
+    end
+    self.lastGrowthState[fieldId] = growthState
 
     -- Check if in a critical growth window
     if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end
@@ -392,6 +415,7 @@ end
 function CropStressModifier:resetStress(fieldId)
     self.fieldStress[fieldId] = 0.0
     self.lastFruitTypeIndex[fieldId] = nil
+    if self.lastGrowthState ~= nil then self.lastGrowthState[fieldId] = nil end
 end
 
 -- Returns estimated yield impact as a display string, e.g. "-18%".
