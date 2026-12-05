@@ -312,7 +312,7 @@ end
 -- HELPERS
 -- ============================================================
 -- Look up a field object by fieldId using the manager's pre-built map.
--- Falls back to a linear scan of getFields() if the map isn't ready yet
+-- Falls back to a linear scan of g_fieldManager.fields if the map isn't ready yet
 -- (e.g. called before lateInitialize completes on a slow-loading map).
 --
 -- WHY NOT getFieldByIndex(fieldId):
@@ -328,11 +328,9 @@ function CropConsultant:getFieldObject(fieldId)
     end
 
     -- Slow fallback: linear scan (map not built yet or field was added dynamically)
-    if g_currentMission == nil or g_currentMission.fieldManager == nil then return nil end
-    local ok, fields = pcall(function()
-        return g_currentMission.fieldManager:getFields()
-    end)
-    if ok and fields ~= nil then
+    -- #254: g_currentMission.fieldManager is nil in FS25; the list is g_fieldManager.fields.
+    local fields = g_fieldManager ~= nil and g_fieldManager.fields or nil
+    if fields ~= nil then
         for _, f in pairs(fields) do
             if f ~= nil and f.farmland ~= nil and f.farmland.id == fieldId then return f end
         end
