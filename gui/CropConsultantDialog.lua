@@ -394,18 +394,16 @@ end
 -- ============================================================
 
 -- Returns the field object for a fieldId using the manager's map (fast path)
--- or a linear scan of getFields() as fallback.
+-- or a linear scan of g_fieldManager.fields as fallback.
 function CropConsultantDialog:getFieldObject(fieldId)
     local mgr = g_cropStressManager
     if mgr ~= nil and mgr.fieldById ~= nil then
         local f = mgr.fieldById[fieldId]
         if f ~= nil then return f end
     end
-    if g_currentMission == nil or g_currentMission.fieldManager == nil then return nil end
-    local ok, fields = pcall(function()
-        return g_currentMission.fieldManager:getFields()
-    end)
-    if ok and fields ~= nil then
+    -- #254: g_currentMission.fieldManager is nil in FS25; the list is g_fieldManager.fields.
+    local fields = g_fieldManager ~= nil and g_fieldManager.fields or nil
+    if fields ~= nil then
         for _, f in pairs(fields) do
             if f ~= nil and f.farmland ~= nil and f.farmland.id == fieldId then return f end
         end

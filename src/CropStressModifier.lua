@@ -187,7 +187,8 @@ end
 ---@param elapsedHours number|nil
 function CropStressModifier:hourlyUpdate(elapsedHours)
     if not self.isInitialized then return end
-    if g_currentMission == nil or g_currentMission.fieldManager == nil then return end
+    -- #254: no g_currentMission.fieldManager check here. It is nil in FS25 (the field
+    -- manager is g_fieldManager), and this hour reads only the manager's fieldById map.
 
     local hours = math.max(1, math.floor(tonumber(elapsedHours) or 1))
 

@@ -180,3 +180,13 @@
 - [x] `build.py`: keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - [x] Built with build.py from a worktree before and after this change: development's zip had 184 entries, ten of them the worktree `.git` file and `.github/`; this branch's has 174, with exactly those ten removed, every other entry byte-identical (CRC), nothing added.
 - Build tooling only, no in-game check (TESTING row 572).
+
+## 2026-12-05: the hourly stress runs (#254)
+
+- [x] `src/CropStressModifier.lua`: the `g_currentMission.fieldManager` check left `hourlyUpdate`.
+- [x] `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/CoursePlayIntegration.lua`: the field list is `g_fieldManager.fields`; `CLAUDE.md` rows corrected.
+- [x] Bar 19 of 19, battery 8 of 8, in game with this change alone and combined with #256. The contract-field check on the combined build before the split passed 12 of 12.
+- [ ] Release only with #256 (see ROADMAP.md).
+- [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
+- [ ] Maintainer decisions: contract and unowned land (#263 proposes the rule), stress carried into the next crop (#264), length of a month (#260, after #261), existing saves (open). Also not in this change: #255 (no field data saved without StateLedger).
+- [~] Owed: multiplayer; a harvest on a contract field.
