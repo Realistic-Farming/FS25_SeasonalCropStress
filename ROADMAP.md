@@ -207,3 +207,12 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Contract fields, on the combined build before the split (`51900c5`, 2026-12-04): 12 of 12 in-game checks passed (6 of them set-up rows), with stress on a borrowed-vehicle contract field and on an own-equipment contract field.
 - [ ] Do not release this without #256. Alone, an owned field is judged on the crop the game last refreshed: in game one owned field reached stress 0.997 while its crop on the ground had left the window, and a cultivated field went on taking stress.
 - [~] Not proved: multiplayer, a harvest on a contract field, a mission vehicle at the harvest.
+
+## 2026-12-05: field data survives a save without StateLedger (#255)
+
+- [x] Without StateLedger, a save now keeps field moisture, drought stress, the irrigation schedules, the HUD flags and the consultant row. Before, FS25 1.25.1.0 gave the save hook no XML file, so nothing was written and every load started from the defaults. The data now goes to the mod's own file, `cropStressData.xml`, in the savegame folder, at every save, with or without StateLedger. A new career never reads a file that an older career left in the slot folder.
+- [x] The StateLedger path is not changed: the ledger copy is still built, delivered and staged as before, and applies last. With the ledger, the own file is the safety copy, so removing the ledger later loses nothing.
+- [x] The StateLedger bridge log lines now name `cropStressData.xml`, the file that the data goes to. Before, they named `careerSavegame.xml`, which gets no data in FS25 1.25.1.0.
+- [x] Tests: new bar `SCS-255-own_save_file_test.lua`, 133 of 133 (development passes 57 and fails 55, 3 of the fails are test groups that stop with an error); battery `tools/test/mutate_scs255_own_save_file.py`, 20 of 20 killed; full suite 3626 assertions, 0 failed, 87 files, on development with #266 and #267 (with the FS25_TimeGuard sibling checkout).
+- [x] In game (FS25 1.25.1.0, macOS, single player, one copy of a test save for each build): this branch passed 34 of 34 checks in six loads, without StateLedger, with it, with it added, removed and added back. Development lost moisture, stress and schedules on a load without StateLedger (10 of 10 checks failed, also after the ledger was removed) and passed 6 of 6 with it.
+- [~] Not proved: multiplayer, a dedicated server, a new career in a used slot (unit test only), consoles.

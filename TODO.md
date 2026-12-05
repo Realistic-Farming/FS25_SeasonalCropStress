@@ -198,3 +198,12 @@
 - [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
 - [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
 - [~] Owed: multiplayer; a harvest on a contract field.
+
+## 2026-12-05: own save file (#255)
+
+- [x] `src/SaveLoadHandler.lua`: `saveOwnFile` and `loadOwnFile` write and read `{savegameDirectory}/cropStressData.xml` (root `cropStress`) through the existing XML save and load, which now take a root key. `src/CropStressManager.lua`: the save writes the own file (server only), and the career XML only when the engine passes one; the load reads the own file first (server only, loaded savegames only), then the career XML path, then the unchanged StateLedger step. `main.lua`: the save hook passes its missionInfo.
+- [x] `src/integrations/CropStressStateLedgerBridge.lua`: the header comments and the 3 log lines name `cropStressData.xml`, not `careerSavegame.xml` (text only; the StateLedger path is not changed).
+- [x] Bar 133 of 133, battery 20 of 20, in game without and with StateLedger, and with it added, removed and added back.
+- [ ] Not changed here: irrigation schedules are keyed by the run-time placeable id (#265); in game the id moved between loads, so a schedule was saved but not applied. Fields with relief cells at negative coordinates lose their moisture on a second reload, on both save paths (#269; the fix is in #270, open).
+- [ ] Maintainer question in the PR: when the StateLedger copy is older than the own file, the water follows the higher save generation but the HUD, schedules and consultant row follow the ledger. Not reached in game (a save without StateLedger removes its master file).
+- [~] Owed: multiplayer, dedicated server.
