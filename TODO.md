@@ -180,3 +180,11 @@
 - [x] `build.py`: keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - [x] Built with build.py from a worktree before and after this change: development's zip had 184 entries, ten of them the worktree `.git` file and `.github/`; this branch's has 174, with exactly those ten removed, every other entry byte-identical (CRC), nothing added.
 - Build tooling only, no in-game check (TESTING row 572).
+
+## 2026-12-05: own save file (#255)
+
+- [x] `src/SaveLoadHandler.lua`: `saveOwnFile` and `loadOwnFile` write and read `{savegameDirectory}/cropStressData.xml` (root `cropStress`) through the existing XML save and load, which now take a root key. `src/CropStressManager.lua`: the save writes the own file (server only), and the career XML only when the engine passes one; the load reads the own file first (server only, loaded savegames only), then the career XML path, then the unchanged StateLedger step. `main.lua`: the save hook passes its missionInfo.
+- [x] Bar 122 of 122, battery 17 of 17, in game without and with StateLedger, and with it added, removed and added back.
+- [ ] Not changed here: irrigation schedules are keyed by the run-time placeable id (#265); in game the id moved between loads, so a schedule was saved but not applied. Fields with relief cells at negative coordinates lose their moisture on a second reload, on both save paths (a separate bug).
+- [ ] Maintainer question in the PR: when the StateLedger copy is older than the own file, the water follows the higher save generation but the HUD, schedules and consultant row follow the ledger. Not reached in game (a save without StateLedger removes its master file).
+- [~] Owed: multiplayer, dedicated server.

@@ -891,9 +891,21 @@ end
 -- ============================================================
 -- SAVE / LOAD
 -- ============================================================
-function CropStressManager:saveToXMLFile(xmlFile)
+--- #255: the save hook. FS25 1.25.1.0 passes no XML file, so the state goes to
+--- the mod's own file in the folder the game saves into (missionInfo's
+--- savegameDirectory). This runs at every save, with or without StateLedger, so
+--- removing the ledger loses nothing. A career XML handle, if an engine passes
+--- one, still gets the careerSavegame.cropStress copy. Server only: the save is
+--- the host's.
+function CropStressManager:saveToXMLFile(xmlFile, missionInfo)
     if not self.isInitialized then return end
-    self.saveLoad:saveToXMLFile(xmlFile)
+    if g_server == nil then return end
+    local mi = missionInfo
+    if mi == nil and g_currentMission ~= nil then mi = g_currentMission.missionInfo end
+    self.saveLoad:saveOwnFile(mi ~= nil and mi.savegameDirectory or nil)
+    if xmlFile ~= nil then
+        self.saveLoad:saveToXMLFile(xmlFile)
+    end
 end
 
 function CropStressManager:loadFromXMLFile()
@@ -904,9 +916,22 @@ function CropStressManager:loadFromXMLFile()
     -- applies on arrival as before; the ledger stages last so it keeps its
     -- precedence for that state), then the barrier runs if everything else is
     -- ready. Calling this again is idempotent: the stage is read once.
+    -- #255: the XML copy is the own file (cropStressData.xml) when it exists;
+    -- without it, the career XML path as before. Server only for the own file
+    -- (the save is the host's), and only for a loaded savegame: a new career
+    -- (missionInfo.isValid false, the engine's own new-savegame test) never
+    -- reads a file another career left in the slot folder. The StateLedger
+    -- step below is not changed.
     local restore = self:_restoreState()
     if not restore.compactReady then
-        self.saveLoad:loadFromXMLFile()
+        local ownLoaded = false
+        local mi = g_currentMission ~= nil and g_currentMission.missionInfo or nil
+        if g_server ~= nil and mi ~= nil and mi.isValid ~= false then
+            ownLoaded = self.saveLoad:loadOwnFile(mi.savegameDirectory)
+        end
+        if not ownLoaded then
+            self.saveLoad:loadFromXMLFile()
+        end
         if CropStressStateLedgerBridge ~= nil and CropStressStateLedgerBridge.hasLedgerState() then
             CropStressStateLedgerBridge.applyState(self)
         end
@@ -1021,7 +1046,7 @@ function CropStressManager:markMissionWaterDirty()
 end
 
 --- THE SOLE CREATOR of a provider-envelope generation. Pump saveToXMLFile,
---- StateLedger serialization and career XML call it before reading their SCS
+--- StateLedger serialization and the XML copy (#255) call it before reading their SCS
 --- water state. A valid clean cached view is returned as the same object with no
 --- settlement, packing, native write or generation advance. While dirty: settle
 --- every fitted group once for the save act, then the handler refreshes
@@ -1030,7 +1055,7 @@ end
 --- A failed dirty capture retains the prior valid pair, advances no generation
 --- and remains dirty (the retained view, with any PENDING_ONLY row, is still
 --- what the mirrors write). No save-cycle token, timer or nonce exists.
----@param reason string  "PUMP" | "STATELEDGER" | "CAREER_XML" | bench label
+---@param reason string  "PUMP" | "STATELEDGER" | "OWN_FILE" | "CAREER_XML" | bench label
 ---@return table view
 function CropStressManager:ensureMissionWaterSaveCut(reason)
     local cut = self._waterSaveCut
