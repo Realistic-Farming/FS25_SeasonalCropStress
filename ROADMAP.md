@@ -197,3 +197,13 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, StateLedger on), this change alone against development: the HUD rows, both PDA screens, the next-step tip, the consultant and both dialogs match the ground after real sowing, growth and a reload. No stress builds without #254, as expected.
 - [x] Contract fields: this build's live read and consultant name matched the ground on two contract fields in game. The check on the combined build before the split (`51900c5`, 2026-12-04) passed 12 of 12, with the stress rows that need #254, and showed that the game's own copy can go stale on a contract field too.
 - [~] Not proved: multiplayer, a merged block of fields in game (offline tests only), a field with two crops, a real failed read (the "?" was shown in game only with a forced failed read).
+
+## 2026-12-05: drought stress builds up in the game (#254)
+
+- [x] Drought stress now builds up in the game. Before, the hourly stress stopped at its first line, because the game has no mission field manager, so no field took stress and no harvest was cut. Now a dry crop in its critical window gains stress each hour, and the harvest cut follows it up to the yield cap.
+- [x] The consultant and dialog field lookups and the Courseplay field match read `g_fieldManager.fields`.
+- [x] Tests: new bar `SCS-254-field_manager_entry_test.lua`, 19 of 19 (development passes 5 and fails 14); battery `tools/test/mutate_scs254_field_manager.py`, 8 of 8 killed; full suite 3416 assertions, 0 failed, 85 files.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on), this change alone against development: stress builds on unowned fields, on two contract fields and on an owned field, and is kept through a save and a reload; a real combine pass on a stressed wheat field took the yield cut (3% at stress 0.11). Development builds no stress in the same runs.
+- [x] Contract fields, on the combined build before the split (`51900c5`, 2026-12-04): 12 of 12 in-game checks passed (6 of them set-up rows), with stress on a borrowed-vehicle contract field and on an own-equipment contract field.
+- [ ] Do not release this without #256. Alone, an owned field is judged on the crop the game last refreshed: in game one owned field reached stress 0.997 while its crop on the ground had left the window, and a cultivated field went on taking stress.
+- [~] Not proved: multiplayer, a harvest on a contract field, a mission vehicle at the harvest.

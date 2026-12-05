@@ -188,3 +188,13 @@
 - [x] Bar 77 of 77, battery 39 of 39, in game with this change alone and combined with #254 (one live read costs approximately 2.5 microseconds). The contract-field check on the combined build before the split passed 12 of 12.
 - [ ] The PDA next-step tip of a block of fields judges its first field. This is older than this change, except that an unread member no longer gives the "No crop" line.
 - [~] Owed: multiplayer client check; merged blocks of fields in game.
+
+## 2026-12-05: the hourly stress runs (#254)
+
+- [x] `src/CropStressModifier.lua`: the `g_currentMission.fieldManager` check left `hourlyUpdate`.
+- [x] `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/CoursePlayIntegration.lua`: the field list is `g_fieldManager.fields`; `CLAUDE.md` rows corrected.
+- [x] Bar 19 of 19, battery 8 of 8, in game with this change alone and combined with #256. The contract-field check on the combined build before the split passed 12 of 12.
+- [ ] Release only with #256 (see ROADMAP.md).
+- [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
+- [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
+- [~] Owed: multiplayer; a harvest on a contract field.
