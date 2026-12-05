@@ -188,3 +188,11 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-05: field data survives a save without StateLedger (#255)
+
+- [x] Without StateLedger, a save now keeps field moisture, drought stress, the irrigation schedules, the HUD flags and the consultant row. Before, FS25 1.25.1.0 gave the save hook no XML file, so nothing was written and every load started from the defaults. The data now goes to the mod's own file, `cropStressData.xml`, in the savegame folder, at every save, with or without StateLedger. A new career never reads a file that an older career left in the slot folder.
+- [x] The StateLedger path is not changed: the ledger copy is still built, delivered and staged as before, and applies last. With the ledger, the own file is the safety copy, so removing the ledger later loses nothing.
+- [x] Tests: new bar `SCS-255-own_save_file_test.lua`, 122 of 122 (development passes 52 and fails 49, 3 of the fails are test groups that stop with an error); battery `tools/test/mutate_scs255_own_save_file.py`, 17 of 17 killed; full suite 3519 assertions, 0 failed, 85 files (with the FS25_TimeGuard sibling checkout).
+- [x] In game (FS25 1.25.1.0, macOS, single player, one copy of a test save for each build): this branch passed 34 of 34 checks in six loads, without StateLedger, with it, with it added, removed and added back. Development lost moisture, stress and schedules on a load without StateLedger (10 of 10 checks failed, also after the ledger was removed) and passed 6 of 6 with it.
+- [~] Not proved: multiplayer, a dedicated server, a new career in a used slot (unit test only), consoles.
