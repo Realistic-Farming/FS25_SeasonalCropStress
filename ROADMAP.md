@@ -188,3 +188,10 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-05: stress resets when the next crop or regrowth starts (#257, R-88)
+
+- [x] The engine's cut states sit above the growing states (maize: growing 1 to 7, cut 9 and 10; grass: growing 1 to 4, cut 5), so a harvest raises the growth state. The stress is kept while the cut crop stands, because the accrual reads one point of the field and every cutter pass of one harvest must see the same stress.
+- [x] The hourly accrual remembers the last growth state per field and clears the stress when the state goes back down. That is the next crop sown on the stubble, or the regrowth of grass, alfalfa and clover starting, so stress does not carry into either. The cutter hook is left alone: one harvest makes many passes, and resetting there would cut only the first.
+- [x] Tests: a production-entry bar follows the engine's real state sequence for maize (5, 7, cut 10, sown again at 1) and for grass (3, 4, cut 5, regrowth at 2), plus bare ground and the explicit reset helper. Removing the reset fails the restart rows; resetting on any change of state fails the cut-state rows.
+- The in-game check is the TESTING row for this PR.

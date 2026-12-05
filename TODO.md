@@ -180,3 +180,9 @@
 - [x] `build.py`: keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - [x] Built with build.py from a worktree before and after this change: development's zip had 184 entries, ten of them the worktree `.git` file and `.github/`; this branch's has 174, with exactly those ten removed, every other entry byte-identical (CRC), nothing added.
 - Build tooling only, no in-game check (TESTING row 572).
+
+## 2026-12-05: stress resets when the next crop or regrowth starts (#257, R-88)
+
+- [x] src/CropStressModifier.lua: lastGrowthState per field, set on every accrual, cleared with the crop and growth state on no crop and on resetStress.
+- [x] A growth state lower than the remembered one clears fieldStress before the window check. A harvest raises the state to the engine's cut state, so the stress stays until the next crop is sown or the regrowth starts.
+- [~] In game (owed): harvest a dry stressed crop, then sow the same crop on the stubble and on a multi-cut forage field; the next crop must start from zero stress.
