@@ -198,3 +198,10 @@
 - [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
 - [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
 - [~] Owed: multiplayer; a harvest on a contract field.
+
+## 2026-12-05: negative cell coordinates (#269)
+
+- [x] `src/SoilMoistureSystem.lua` `unpackCells`: the pattern takes an optional minus sign on both coordinates, `"^(%-?%d+),(%-?%d+):(%d+)$"`; the value stays unsigned (packCells writes 0 to 10000).
+- [x] Bar 32 of 32, battery 6 of 6, in game 16 of 16 with StateLedger, and 16 of 16 without it on #268's own file (development and #268 alone: 6 of 16 failed each).
+- [~] Owed: multiplayer, dedicated server, a map in TRUTH mode.
+- [ ] Not changed here: a save written before this fix stays partial (a field across an axis keeps only its non-negative cells; a field with only negative cells already lost its value). A field whose relief pass runs after the restore (its geometry was collected late) writes the relief seed over the restored cells (`SoilMoistureSystem.lua` `materialiseRelief`; found by code reading, not run), also before this fix.
