@@ -180,3 +180,11 @@
 - [x] `build.py`: keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - [x] Built with build.py from a worktree before and after this change: development's zip had 184 entries, ten of them the worktree `.git` file and `.github/`; this branch's has 174, with exactly those ten removed, every other entry byte-identical (CRC), nothing added.
 - Build tooling only, no in-game check (TESTING row 572).
+
+## 2026-12-05: the live field read (#256)
+
+- [x] `src/CropStressModifier.lua`: new `CropStressModifier.readFieldCrop(field)` (one `FieldState` per field, updated at `field.posX/posZ`, weak-keyed cache, nil on a failed or invalid read, the held state when the field has no point) and `UNREAD_CROP`; `processFieldStress` reads it and changes nothing on a nil read.
+- [x] `src/HUDOverlay.lua` `resolveCrop`; `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/ui/CsPDAScreen.lua`, `src/ui/CsRfPdaGuest.lua` read it and keep an unread point apart from no crop; `CLAUDE.md` row added.
+- [x] Bar 77 of 77, battery 39 of 39, in game with this change alone and combined with #254 (one live read costs approximately 2.5 microseconds). The contract-field check on the combined build before the split passed 12 of 12.
+- [ ] The PDA next-step tip of a block of fields judges its first field. This is older than this change, except that an unread member no longer gives the "No crop" line.
+- [~] Owed: multiplayer client check; merged blocks of fields in game.
