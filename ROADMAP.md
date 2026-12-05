@@ -188,3 +188,12 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-05: stress and screens read the crop that is on the field now (#256)
+
+- [x] The HUD, the crop consultant, the PDA screens, the two dialogs and the stress hour read the crop and the growth stage on the ground. On the player's own fields the game keeps an old copy of the crop; the mod never touches that copy.
+- [x] A point that cannot be read is not "no crop": the stress hour changes nothing, and the screens show "?" instead of Fallow or a dash. A block of fields is named from the members that can be read.
+- [x] Tests: new bar `SCS-256-live_field_state_entry_test.lua`, 77 of 77 (development passes 20 and fails 54; two groups stop there); battery `tools/test/mutate_scs256_live_field_state.py`, 39 of 39 killed; full suite 3474 assertions, 0 failed, 85 files.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on), this change alone against development: the HUD rows, both PDA screens, the next-step tip, the consultant and both dialogs match the ground after real sowing, growth and a reload. No stress builds without #254, as expected.
+- [x] Contract fields: this build's live read and consultant name matched the ground on two contract fields in game. The check on the combined build before the split (`51900c5`, 2026-12-04) passed 12 of 12, with the stress rows that need #254, and showed that the game's own copy can go stale on a contract field too.
+- [~] Not proved: multiplayer, a merged block of fields in game (offline tests only), a field with two crops, a real failed read (the "?" was shown in game only with a forced failed read).

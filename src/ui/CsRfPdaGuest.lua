@@ -268,6 +268,7 @@ end
 
 --- Sensitive growth window + moisture threshold from CropStressModifier.CROP_WINDOWS.
 --- Returns inWindow, criticalMoisture, hasCrop, growthState.
+--- hasCrop is nil when the point cannot be read: unknown, not "no crop".
 local function getSensitiveWindowInfo(fieldId)
     local mgr = getMgr()
     if mgr == nil then
@@ -275,8 +276,13 @@ local function getSensitiveWindowInfo(fieldId)
     end
     local fieldById = mgr.fieldById or {}
     local field = fieldById[fieldId]
-    local fti = field and field.fieldState and field.fieldState.fruitTypeIndex or 0
-    if fti == nil or fti == 0 then
+    -- #256: the crop and the stage on the ground now, not the stale field.fieldState
+    local fti, liveGrowthState = 0, nil
+    if field ~= nil then fti, liveGrowthState = CropStressModifier.readFieldCrop(field) end
+    if fti == nil then
+        return false, nil, nil, 0
+    end
+    if fti == 0 then
         return false, nil, false, 0
     end
     local ft = g_fruitTypeManager and g_fruitTypeManager:getFruitTypeByIndex(fti)
@@ -290,7 +296,7 @@ local function getSensitiveWindowInfo(fieldId)
     if window == nil then
         return false, nil, true, 0
     end
-    local growthState = field.fieldState and field.fieldState.growthState or 0
+    local growthState = liveGrowthState or 0
     if growthState == 0 then
         return false, window.criticalMoisture, true, growthState
     end
@@ -300,8 +306,9 @@ end
 
 --- One first-action tip for the selected field (Samantha ladder + George APIs).
 --- Returns body (no "Next:" prefix), severityColor.
+--- memberIds: the fields of the selected row's block, when it is one.
 ---@return string|nil, table|nil
-function CsRfPdaGuest.buildNextStepLine(fieldId)
+function CsRfPdaGuest.buildNextStepLine(fieldId, memberIds)
     if fieldId == nil then
         return nil, nil
     end
@@ -327,8 +334,20 @@ function CsRfPdaGuest.buildNextStepLine(fieldId)
         watering = mgr:isFieldIrrigated(fieldId) == true
     end
     local inWindow, winMoist, hasCrop = getSensitiveWindowInfo(fieldId)
+    -- A block with a member that cannot be read is not known to be empty.
+    if hasCrop == false and memberIds ~= nil then
+        for _, mid in ipairs(memberIds) do
+            local member = (mgr.fieldById or {})[mid]
+            if member ~= nil and CropStressModifier.readFieldCrop(member) == nil then
+                hasCrop = nil
+                break
+            end
+        end
+    end
 
-    if not hasCrop then
+    -- Only a field read as empty gets this line. An unread field or block member
+    -- (nil) keeps the moisture and stress advice below.
+    if hasCrop == false then
         return tr("cs_rf_pda_next_no_crop",
             "No crop on this field - nothing to stress; pick another row."), COLOR_HEALTHY
     end
@@ -553,6 +572,7 @@ function CsRfPdaGuest.buildFieldRows()
         local anyIrrigated = false
         local cropName = nil
         local cropMixed = false
+        local cropUnread = false
         for _, fid in ipairs(members) do
             local entry = soilSystem.fieldData[fid]
             local moisture = moistureFor(fid, entry)
@@ -569,12 +589,17 @@ function CsRfPdaGuest.buildFieldRows()
                 anyIrrigated = true
             end
             local field = fieldById[fid]
-            local fti = field and field.fieldState and field.fieldState.fruitTypeIndex or 0
-            local cn = getCropName(fti)
-            if cropName == nil then
-                cropName = cn
-            elseif cn ~= cropName and cn ~= "-" then
-                cropMixed = true
+            local fti = 0
+            if field ~= nil then fti = CropStressModifier.readFieldCrop(field) end
+            if fti == nil then
+                cropUnread = true     -- not "no crop": it takes no part in the block's name
+            else
+                local cn = getCropName(fti)
+                if cropName == nil then
+                    cropName = cn
+                elseif cn ~= cropName and cn ~= "-" then
+                    cropMixed = true
+                end
             end
         end
         -- RSF-F245: no member with a reading shows a blank moisture text with no
@@ -582,6 +607,9 @@ function CsRfPdaGuest.buildFieldRows()
         local statusText, statusColor = "", nil
         if minMoist ~= nil then
             statusText, statusColor = moistureStatus(minMoist)
+        end
+        if cropUnread and (cropName == nil or cropName == "-") then
+            cropName = CropStressModifier.UNREAD_CROP
         end
         local displayCrop = cropMixed and tr("cs_rf_pda_crop_mixed", "Mixed") or (cropName or "-")
         local displayLabel = label
@@ -2548,7 +2576,7 @@ local function updateDetailBand(container)
 
     -- Line 2: Next (coach). Ladder unchanged; optional Critical-tip alert append only.
     -- RSF-F245: no critical append for a field with no reading.
-    local nextBody, nextColor = CsRfPdaGuest.buildNextStepLine(fieldId)
+    local nextBody, nextColor = CsRfPdaGuest.buildNextStepLine(fieldId, members)
     local alertOnStatus = false
     if alertHint ~= nil and nextBody ~= nil and nextBody ~= "" and type(moisture) == "number" and moisture < 0.25 then
         local sepTpl = tr("cs_rf_pda_next_alert_sep", " - %s")

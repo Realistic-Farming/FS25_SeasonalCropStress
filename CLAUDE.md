@@ -349,6 +349,7 @@ Profile MUST have `imageSliceId value="noSlice"` and extend `baseReference`.
 | `field.fieldId` / `field.id` / `field.index` | All three return nil on every FS25 field object. Silent failure — no error, just nil data. | Correct field identifier: `field.farmland and field.farmland.id`. Enumerate via `g_currentMission.fieldManager:getFields()` (cache; don't call every frame). |
 | `g_farmlandManager:getFarmlandIdAtWorldPosition()` | Method does not exist. No error — just nil return, silently skipping the hook. | Use `g_farmlandManager:getFarmlandAtWorldPosition(x, z)` → returns farmland **object**. Then read `farmland.id`. |
 | `g_fieldManager:getFieldByFarmland(farmlandId)` | Method does not exist in FS25. | Iterate `g_currentMission.fieldManager:getFields()` and match `field.farmland.id == targetId`, or work directly with the farmland object returned by `getFarmlandAtWorldPosition`. |
+| `field.fieldState` for the crop and growth stage | The engine does not refresh it on fields a player owns: it keeps the crop and stage of its last refresh (the load, or a field update task) through sowing, growth, harvest, save and reload (#256). | `CropStressModifier.readFieldCrop(field)`: one private `FieldState` per field, updated at `field.posX/posZ` before each read. Never write the shared `field.fieldState`. |
 
 ---
 
