@@ -341,15 +341,15 @@ function CropConsultant:getFieldObject(fieldId)
 end
 
 -- Returns display name for the crop on a field, e.g. "Wheat", "Corn", "Fallow".
--- Uses FS25 getFieldState() API first (FS25-native), then legacy getFruitType()
--- as fallback for compatibility.
+-- Reads the crop on the ground now (CropStressModifier.readFieldCrop, #256).
 function CropConsultant:getCropName(fieldId)
     local field = self:getFieldObject(fieldId)
     if field == nil then return "?" end
 
-    -- FS25 confirmed API: field.fieldState.fruitTypeIndex (no getter method exists)
-    local fti = field.fieldState and field.fieldState.fruitTypeIndex
-    if fti ~= nil and fti > 0 and g_fruitTypeManager ~= nil then
+    -- #256: the crop on the ground now, not the stale field.fieldState
+    local fti = CropStressModifier.readFieldCrop(field)
+    if fti == nil then return CropStressModifier.UNREAD_CROP end   -- not "Fallow"
+    if fti > 0 and g_fruitTypeManager ~= nil then
         local ft = g_fruitTypeManager:getFruitTypeByIndex(fti)
         if ft ~= nil and ft.name ~= nil then
             return self:formatCropName(ft.name)
