@@ -243,3 +243,13 @@
 - [ ] Asleep (time scale 5000), one Rainstar tick asks for 51,500 L and empties the tank: for the water model spec.
 - [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
 - [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
+
+## 2026-12-03: heat and frost stress (#248)
+
+- [x] `src/utils/GrowthStageSpans.lua` (new, sourced in `main.lua` before `CropStressModifier.lua`): resolves the stage spans by state name with `FruitTypeDesc:getGrowthStateByName`.
+- [x] `src/CropStressModifier.lua`: the stage tables, `processFieldTemperature` (reads the crop through `CropStressModifier.readFieldCrop`), `getHeatStress`, `getFrostStress`, `getYieldKeepFactor`; the harvest hook applies the combined keep. `src/WeatherIntegration.lua`: `getMeasuredTemp` (nil for the 15.0 placeholder). Save, StateLedger mirror, the init event and the NetworkSync payload carry heat and frost.
+- [x] Bar 134 of 134, battery 51 of 51, full suite 3627 of 3627 (on development with #266 and #267).
+- [x] In game: set growth states 13 of 13 (development 6 of 13), save and reload with StateLedger 7 of 7, one season on owned field 43 (real planter, real growth) 11 of 11.
+- [~] Owed: a multiplayer client check; a combine harvest in game.
+- [x] `README.md`: a short heat and frost section; the Max Yield Loss row names heat and frost; the `csSimulateHeat` row names heat.
+- [ ] Maintainer rulings: the stage mapping from the #248 thread; the values with no source (caps 0.30, heat rate 0.01 per hour, wet factor 0.5, frost rates); mission and NPC land with #263 (open question: do heat and frost also skip that land, as drought will with #263, or do they apply on all land, so that #263's harvest gate removes only the drought cut?). Not in this change: other crops' stage tables.
