@@ -207,3 +207,11 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Contract fields, on the combined build before the split (`51900c5`, 2026-12-04): 12 of 12 in-game checks passed (6 of them set-up rows), with stress on a borrowed-vehicle contract field and on an own-equipment contract field.
 - [ ] Do not release this without #256. Alone, an owned field is judged on the crop the game last refreshed: in game one owned field reached stress 0.997 while its crop on the ground had left the window, and a cultivated field went on taking stress.
 - [~] Not proved: multiplayer, a harvest on a contract field, a mission vehicle at the harvest.
+
+## 2026-12-06: a combine header loaded from the savegame takes the drought loss (#271)
+
+- [x] A header that the savegame loads now takes the drought yield loss, the same as a header bought or spawned after the start. Before, the hook never reached the pointer that the work area of a saved header calls, so after one save and reload no header of the player took the loss.
+- [x] One cut pass takes the loss one time, also with more than one wrapper of this mod in the chain, and with another mod's wrapper on the same pointer.
+- [x] Tests: new bar `SCS-271-saved_header_harvest_entry_test.lua`, 23 of 23 (development passes 9 and fails 13; one group stops there); battery `tools/test/mutate_scs271_saved_header.py`, 8 of 8 killed; full suite 3516 assertions, 0 failed, 87 files.
+- [x] In game (FS25 1.25.1.0, single player, stress forced to 1.0 on the test segment): on `development` the saved header kept its full yield (stressed/control 1.012, no wrapper pass) while a spawned header gave 0.714 and a header bought in the shop 0.702; on this branch the saved header gave 0.739, spawned 0.728, bought 0.746 (expected 0.70); a second harvest after this build saved and loaded again gave 0.724; with Soil Fertilizer on 0.724, 0.691 and 0.758. The log has one reduction line per cut pass. A test-only build that cuts twice gave 0.496, and the check failed it. StockGuard refused to load in the test save, so it is not tested in game.
+- [~] Not proved: multiplayer, a contract harvest (merge #263 first or with this), a second savegame in one game process, StockGuard in game.

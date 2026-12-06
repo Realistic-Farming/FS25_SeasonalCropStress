@@ -198,3 +198,11 @@
 - [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
 - [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
 - [~] Owed: multiplayer; a harvest on a contract field.
+
+## 2026-12-06: the stored work area pointer of saved headers (#271)
+
+- [x] `src/CropStressModifier.lua`: new `CropStressModifier.wrapCutterWorkAreas()` (Layer 4); `installHarvestHook` runs it at the first install and at each later call; the wrapper factory is at file level; a re-entry flag on the vehicle (set only by a ready wrapper, cleared under `pcall`) keeps one cut per pass; a weak-keyed set of the wrappers; wrong comments corrected.
+- [x] `main.lua`: `Mission00.onStartMission` calls `installHarvestHook()` with no flag check. `CLAUDE.md`: the two harvest hook rows corrected.
+- [x] Bar 23 of 23, battery 8 of 8, in game (development: saved header 1.012, FAIL; branch: saved 0.739, spawned 0.728, bought 0.746, second harvest after reload 0.724, with Soil Fertilizer 0.724; a test-only double-cut build 0.496, FAIL).
+- [ ] A vehicle that loads after the install, of a type that Layer 2 does not see as a cutter (no `specializationsByName.cutter`), keeps the old stored pointer until the next mission start. This was also true before.
+- [~] Owed: multiplayer; a contract harvest; a second savegame in one game process; StockGuard in the chain in game (it refused to load in the test save).
