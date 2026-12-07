@@ -287,4 +287,12 @@ group("B drainage bands", function()
     T.eq("B18 a pixel at 0.45 does not move from drainage", pix[2], encode(0.45))
     T.eq("B18 a pixel above FC stops at FC, never below", pix[3], FCR)
     T.eq("B18 a pixel at FC does not drain", pix[4], FCR)
+    -- One game hour at 1 day per period is 30 real hours: band 1 drains many steps at
+    -- once, and a pixel close to FC stops at FC.
+    local ops = W.planDrainBands({ 0, 0, 0, 0 }, LOAM, W.timeFactor(1), encode, RMAX)
+    local near = apply(ops, { encode(0.81), encode(0.84) })
+    T.eq("B18 a long tick stops a pixel just above FC at FC, never below", near[1], FCR)
+    -- (A pixel higher in the band drains its band's steps: the band middle sets the rate.)
+    T.ok("B18 one higher in the band drains toward FC, not below it", near[2] >= FCR and near[2] < encode(0.84),
+        tostring(near[2]))
 end)

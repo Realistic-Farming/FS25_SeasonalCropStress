@@ -205,6 +205,9 @@ group("C20d the field-wide fallback of a running pivot x f", function()
 end)
 
 group("C8 the absorption cap is mm per real hour x f", function()
+    S273.setClock(4, 15, 1, 10)
+    T.near("C8 the field's own budget: loam 15 mm per real hour x f per game hour",
+        mgr.soilSystem:infiltrationMmPerGameHour(7), 15 * W.timeFactor(10), 1e-9)
     local cap = SoilMoistureSystem.capacityPerHour(W.SOILS.loamy.infiltrationMmPerHour * W.timeFactor(10), nil, nil, 1.0)
     T.near("C8 loam: 15 mm per real hour x f per game hour", cap, 15 * W.timeFactor(10), 1e-9)
     T.near("C8 compaction 40 takes 40% off", SoilMoistureSystem.capacityPerHour(25, 40, 2, 1.0), 15, 1e-9)

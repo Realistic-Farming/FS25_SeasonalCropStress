@@ -126,6 +126,7 @@ end)
 group("M19 a gain that crosses field capacity on the map", function()
     local sys, _, grid, wi = newWorld()
     F245H.paint(grid, -8, -8, 8, 8, rawOf(0.78))
+    F245H.paint(grid, -8, -8, -7, 8, rawOf(0.9))   -- a strip above FC
     -- 30 days per period: one hour's drainage of the water above FC is below one
     -- raw step there, so it waits in the band's carry and the crossing shows alone.
     env.daysPerPeriod = 30
@@ -141,6 +142,11 @@ group("M19 a gain that crosses field capacity on the map", function()
     T.ok("M19 10 mm into a loam pixel at 0.78 ends within one raw step of 0.80 + 0.2 x (10 - 3.9) / 213",
         math.abs(got - rawOf(exact)) <= 1, string.format("raw %d vs %d", got, rawOf(exact)))
     T.ok("M19 the pixel is above field capacity", got > FCR, tostring(got))
+    -- Above FC one raw step holds 213 / 51 mm: 10 mm is two whole steps there (and the
+    -- hour's drainage of that band takes about as much back).
+    local strip = pixel(grid, -7.5, 0.5)
+    T.ok("M19 a pixel already above FC moves by its own band's steps (at most +2)", strip >= rawOf(0.9) - 3
+        and strip <= rawOf(0.9) + 2, tostring(strip))
     env.currentHour = 12
 end)
 
@@ -157,13 +163,26 @@ group("M20 the same rules on a parcel of two fields (the union mask)", function(
         return realPolys(self, fid)
     end
     F245H.paint(grid, -8, -8, 10, 8, 3)
-    F245H.paint(grid, 0.5, -8, 1.5, 8, 0)   -- the gap between the two fields: no data
+    F245H.paint(grid, 0.5, -8, 1.5, 8, 50)  -- the gap between the two fields: another field's pixels
     env.daysPerPeriod = 1
     env.currentHour = 13
     SKY.tMin, SKY.tMax = 17, 26
     hour(sys, wi, 1)
     T.eq("M20 field A's pixel floors at raw 1", pixel(grid, -3.5, 0.5), 1)
     T.eq("M20 field B's pixel floors at raw 1", pixel(grid, 5.5, 0.5), 1)
-    T.eq("M20 the gap between them is not written", pixel(grid, 1.5, 0.5), 0)
+    T.eq("M20 the gap between them (another field's pixels) is not written", pixel(grid, 1.5, 0.5), 50)
     env.daysPerPeriod, env.currentHour = 30, 12
+end)
+
+group("M21 the parcel delta door floors too (probe P3)", function()
+    local _, vm, grid = F245H.newSystem({ size = 64 })
+    local a, b = F245H.square(-8, -8, 0, 8), F245H.square(2, -8, 10, 8)
+    F245H.paint(grid, -8, -8, 10, 8, 3)
+    F245H.paint(grid, 5, -8, 10, 8, 40)
+    local UPR = CropStressValueMap._unitsPerRaw(DEF)
+    vm:applyDeltaToPolygons({ a, b }, -10 * UPR)
+    T.eq("M21 a loss larger than the value sets raw 1 on the union, never 0 and never skipped", pixel(grid, -3.5, 0.5), 1)
+    T.eq("M21 the rest moves by the loss", pixel(grid, 7.5, 0.5), 30)
+    vm:applyDeltaToPolygon(a.vx, a.vz, a.n, 300 * UPR)
+    T.eq("M21 a gain past the top clamps at raw 255", pixel(grid, -3.5, 0.5), 255)
 end)
