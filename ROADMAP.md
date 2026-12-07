@@ -343,3 +343,17 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Max Yield Loss is a ceiling only. Difficulty and world events act on each hour's shortfall. Nothing builds while growth is disabled. Rice takes no loss of this kind (paddy crop).
 - [x] Inside a crop's window the consultant alert follows Ks (WARNING below 1, CRITICAL below 0.5). The Critical Threshold setting now sets the soil-water alerts outside the window only.
 - [ ] Do not release this without parts A to C. Not proved in game. Market Dynamics must read the loss, not fieldStress, before release (spec D section 8).
+
+## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
+
+- [x] A farmland with no owning farm cannot be irrigated, so it neither accrues drought stress nor takes the harvest drought yield cut. The engine stores such land as farm 0, not as a missing entry, so the manager ownership helper reads g_farmlandManager.farmlandMapping and asks for a farm id above 0. The gate runs in both the hourly accrual and the harvest wrapper. Land that any farm owns, the local one or another, is unchanged. The gate sits on the drought paths only; heat and frost are not part of it.
+- [x] Stress a field was holding when it stopped being owned (sold, or a farm deleted) is cleared on the next hour, so the PDA, the yield getter and a later buy-back agree.
+- [x] Tests: new bar `SCS-263-land_ownership_entry_test.lua`, 22 assertions, through main.lua's real entry. The stress rows go through the stress modifier's hourly update and the manager's hourly tick, the harvest rows through the wrapped Cutter.processCutterArea. Three fields: one owned by the local farm, one by farm 2, one stored as 0. Five mutants of the production code are each killed: the helper reading any non-nil as owned, the helper reading only the local farm, no clearing, no accrual gate, no harvest gate.
+- The in-game check is the TESTING row for this PR.
+
+## 2026-12-07: #263 with part D: the land gate on the shown loss and the cut, not on the sums (decision 1)
+
+- [x] With part D, #263's gate moves from the drought sums to the published loss and the harvest cut. Land with no owning farm (mission and NPC land, farm 0) shows no loss and takes no cut, but its sums run as on any field. So a field sold in a drought and bought back, or an NPC field bought in its window, shows the whole window's loss; #263 alone cleared it at the sale. This replaces #263's "neither accrues drought stress" and "cleared on the next hour" above on this build.
+- [x] Land cases: own land and another farm's land show the loss and take the cut; unowned, NPC and contract land show 0 and take no cut (the hook reads the owner at the cut); a sale or a purchase republishes at once (FARMLAND_OWNER_CHANGED on the server) and every hour (also outside the window); sowing, regrowth and no crop still clear the sums on any land; `csForceStress` on unowned land holds the flag and shows 0 until a farm owns it.
+- [x] Tests: `SCS-water-D2-land_entry_test.lua` (criteria 10 and 23 of spec D, both save surfaces, the console, a client) through onHourlyTick, the owner message, the cutter wrapper and the restore barrier; 17 of its rows fail on #263 alone. `SCS-263-land_ownership_entry_test.lua` row S now expects the kept loss.
+- [ ] Not proved in game.

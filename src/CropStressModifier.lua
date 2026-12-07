@@ -10,8 +10,9 @@
 --   sumTp += Tp
 --   sumD  += Ky_w x m x (Tp - Ta)    m = difficulty x events x nutrients
 -- loss       = min(cap, sumD / max(sumTp, TP_FLOOR_MM))
--- fieldStress = loss / cap           (the published value every reader uses)
--- so keep = 1 - fieldStress x cap = 1 - loss at the harvest and mower cut.
+-- fieldStress = loss / cap           (the published value; 0 on land with no
+--                                     owning farm, #263 and decision 1)
+-- so keep = 1 - fieldStress x cap = 1 - loss at the harvest cut.
 -- The sums reset at sowing, at regrowth (#264: the growth state goes down)
 -- and with no crop; not at the window's end. They do not move while growth
 -- is disabled. Server only; clients read the synced fieldStress.
@@ -426,6 +427,11 @@ function CropStressModifier:hourlyUpdate(elapsedHours)
         -- If field not in map this tick, skip silently — map will be rebuilt on next lateInitialize
     end
     self._growthDisabledThisHour = nil
+    -- Decision 1: publish every field once an hour, also outside its window and with
+    -- no reading this hour, so a field that is sold shows no loss and a field that is
+    -- bought shows its window's loss again within the hour (the owner-change message
+    -- does it at once where the engine sends it).
+    self:refreshAll()
 end
 
 --- Part D: clear a field's drought state (sums, forced flag, published stress).
@@ -449,9 +455,29 @@ function CropStressModifier:getDroughtLoss(fieldId)
     return math.min(cap, d / math.max(tp, CropStressModifier.TP_FLOOR_MM))
 end
 
---- Part D: set the published stress (loss / cap) of one field from its sums.
---- Server only: a client has no sums and reads the synced value.
+--- Decision 1 (2026-12-07, #263 with part D): false when the field's farmland has
+--- no owning farm (mission or NPC land, stored as farm 0). Such land shows no loss
+--- and takes no cut, but its sums still run, so a field sold in a drought and
+--- bought back (or an NPC field bought mid-window) carries the whole window's loss.
+--- Stress is keyed by farmland id (CropStressManager:buildFieldMap). True when the
+--- ownership helper or the farmland table is missing (no gate, as before #263).
+function CropStressModifier:showsLoss(fieldId)
+    local mgr = self.manager
+    if mgr == nil or mgr.isFarmlandPlayerOwned == nil
+       or g_farmlandManager == nil or g_farmlandManager.farmlandMapping == nil then
+        return true
+    end
+    return fieldId ~= nil and mgr.isFarmlandPlayerOwned(fieldId) == true
+end
+
+--- Part D: set the published stress (loss / cap) of one field from its sums;
+--- 0 on land with no owning farm (decision 1). Server only: a client has no sums
+--- and reads the synced value.
 function CropStressModifier:refreshStress(fieldId)
+    if not self:showsLoss(fieldId) then
+        self.fieldStress[fieldId] = 0
+        return
+    end
     local cap = self:getMaxYieldLoss()
     self.fieldStress[fieldId] = math.min(1.0, self:getDroughtLoss(fieldId) / cap)
 end
@@ -489,18 +515,9 @@ end
 ---@param elapsedHours number|nil  SCS-037: hours this tick covers; part D reads
 ---  part B's span totals, so it is not used for the sums
 function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsedHours)
-    -- Mission and NPC land has no owning farm, so the player cannot irrigate it. It never
-    -- accrues drought stress, and a value it was already holding (the land was sold, or a
-    -- farm was deleted) is cleared, so the PDA, the yield getter and a later buy-back all
-    -- agree. This gate sits on the drought path only (R-87, R-99).
-    if self.manager ~= nil and self.manager.isFarmlandPlayerOwned ~= nil
-       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil then
-        local farmlandId = (field.farmland and field.farmland.id) or fieldId
-        if farmlandId == nil or not self.manager.isFarmlandPlayerOwned(farmlandId) then
-            if (self.fieldStress[fieldId] or 0) ~= 0 then self:resetStress(fieldId) end
-            return
-        end
-    end
+    -- #263 with part D (decision 1): the sums run on every field with a crop, owned or
+    -- not; the crop's water is real. Mission and NPC land shows no loss and takes no
+    -- cut: refreshStress publishes 0 there, and the harvest hook checks the owner.
 
     -- #256: the crop and the stage on the ground now, not the stale field.fieldState.
     -- An unreadable point changes nothing this hour (no reset, no stress).
@@ -861,7 +878,8 @@ local function makeWrapper(chainFn)
         end
 
         -- A mission or NPC field has no owning farm and cannot be irrigated,
-        -- so a harvest there must never take the drought yield cut (R-87).
+        -- so a harvest there must never take the drought yield cut (R-87). Read
+        -- at the cut, so land sold since the last stress hour takes no cut either.
         if g_cropStressManager.isFarmlandPlayerOwned ~= nil
            and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
            and not g_cropStressManager.isFarmlandPlayerOwned(fieldId) then
@@ -1103,8 +1121,9 @@ function CropStressModifier.mowerKeepFor(fruitTypeIndex, x, z)
     local fieldId = CropStressModifier.getFieldIdAtPosition(x, z)
     if fieldId == nil then return 1, "no farmland resolved at the cut" end
     -- A mission or NPC field has no owning farm and cannot be irrigated, so a cut there
-    -- takes no loss (R-87, R-99); the same check as the cutter's. The hourly clear runs
-    -- only for a field the hour reads, so it is not enough on its own.
+    -- takes no loss (R-87, R-99); the same check as the cutter's. It is read at the cut, so
+    -- land sold since the last hour takes no loss either (the published value follows
+    -- the owner each hour, but a cut can come first).
     if mgr.isFarmlandPlayerOwned ~= nil
        and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
        and not mgr.isFarmlandPlayerOwned(fieldId) then

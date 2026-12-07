@@ -57,8 +57,9 @@ local function isFarmlandOwnedByFarm(farmlandId, farmId)
 end
 
 --- Returns true when the farmland has a real owning farm.
--- Mission fields and NPC land have no farm in farmlandMapping. The player cannot
--- irrigate that land, so it must not accrue drought stress or take a yield cut.
+-- Mission fields and NPC land are stored as farm 0 in farmlandMapping. The player
+-- cannot irrigate that land, so it shows no drought loss and takes no yield cut.
+-- With part D its drought sums still run (decision 1, CropStressModifier:showsLoss).
 local function isFarmlandPlayerOwned(farmlandId)
     if g_farmlandManager == nil or g_farmlandManager.farmlandMapping == nil then
         return false
@@ -1980,6 +1981,13 @@ function CropStressManager:consoleForceStress(fieldIdStr)
         return
     end
     self:pushMoistureToClients()
+    if not self.stressModifier:showsLoss(fieldId) then
+        -- #263 with part D (decision 1): the flag holds, but land with no owning farm
+        -- shows no loss and takes no cut until a farm owns it.
+        print(string.format("Field %d forced to the maximum loss until its next sowing, regrowth or no crop; "
+            .. "it has no owning farm, so it shows 0 and takes no cut until a farm owns it", fieldId))
+        return
+    end
     print(string.format("Field %d stress forced to maximum (1.0) until its next sowing, regrowth or no crop", fieldId))
 end
 

@@ -4163,6 +4163,18 @@ function SoilMoistureSystem:onFarmlandOwnerChanged(farmlandId, farmId, loadFromS
     if g_server == nil then return end
     self._fieldVerts = {}
     if loadFromSavegame then return end
+    -- #263 with part D (decision 1): the published loss follows the new owner at
+    -- once (0 on land with no owning farm, the window's loss on land a farm owns),
+    -- so a field bought back and harvested in the same hour takes its loss. Only
+    -- once the saved sums are restored, and only for a field with drought state.
+    local sm = self.manager ~= nil and self.manager.stressModifier or nil
+    if sm ~= nil and sm.sumsReady and type(sm.refreshStress) == "function"
+       and (sm.fieldStress[farmlandId] ~= nil or sm.sumTp[farmlandId] ~= nil or sm.forced[farmlandId]) then
+        sm:refreshStress(farmlandId)
+        if type(self.manager.pushMoistureToClients) == "function" then
+            self.manager:pushMoistureToClients()
+        end
+    end
     local moved = self:rekeyPositionalWaterForOwnership()
     if moved > 0 and csLog ~= nil then
         csLog(string.format("Moisture: farmland change re-keyed %d positional water leaves (field %s)",
