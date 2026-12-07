@@ -347,6 +347,7 @@
 
 - [x] `src/CropStressModifier.lua`: `showsLoss`; `refreshStress` publishes 0 on land with no owning farm; `processFieldStress` no longer returns early or resets on that land; `hourlyUpdate` ends with `refreshAll`.
 - [x] `src/SoilMoistureSystem.lua`: `onFarmlandOwnerChanged` (server, not at load) refreshes the field's published loss and pushes it.
+- [x] This replaces the #263 lines above on this build: the hourly accrual no longer returns or clears a field's stress on land with no owning farm; only the published value and the cut are gated.
 - [x] `src/CropStressManager.lua`: `csForceStress` says when the field has no owning farm; the helper's comment.
 - [ ] Owed: in game (`tests/FS25_SeasonalCropStress-water-D2` in sw-suite).
 

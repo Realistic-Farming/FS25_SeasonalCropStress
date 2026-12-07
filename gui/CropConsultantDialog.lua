@@ -177,7 +177,9 @@ function CropConsultantDialog:buildFieldList()
         soilSystem:refreshForPublication()
     end
     local function riskEntry(fieldId, data)
-        local stress = g_cropStressManager:getStress(fieldId)
+        -- getStress answers nil while SCS is switched off (row 269): no stress, so the
+        -- block merge below can compare members.
+        local stress = g_cropStressManager:getStress(fieldId) or 0
         if data.aggregateState == "UNAVAILABLE" or type(data.moisture) ~= "number" then
             return { fieldId = fieldId, moisture = nil, stress = stress, risk = nil, unavailable = true }
         end
@@ -185,7 +187,7 @@ function CropConsultantDialog:buildFieldList()
         -- Decision 2: the stress term is the loss over 0.30 (the stress at the default
         -- cap), so the Max Yield Loss setting does not reorder the list.
         local cap = stressModifier ~= nil and stressModifier:getMaxYieldLoss() or CropStressModifier.MAX_YIELD_LOSS
-        local loss = (stress or 0) * cap
+        local loss = stress * cap
         return { fieldId = fieldId, moisture = moisture, stress = stress,
                  risk = CropStressModifier.lossRiskTerm(loss) * 0.6 + (1 - moisture) * 0.4 }
     end

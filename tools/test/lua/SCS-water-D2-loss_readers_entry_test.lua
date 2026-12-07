@@ -250,6 +250,16 @@ group("R risk: RF PDA consultant tab, with its 0.20 floor", function()
         T.eq(string.format("R cap %.2f: field 7 is listed at risk 22 %% (over the 0.20 floor)", cap),
             risk and risk.visible ~= false and risk.text or nil, "22%")
     end
+    -- a loss over 0.30 (cap 0.75) counts as a full stress term: 0.6 + 0.16 = 76 %
+    game(0.45, 0.75)
+    local els = {}
+    local page = { getDescendantById = function(_, id)
+        els[id] = els[id] or { setText = function(self, v) self.text = v end, setVisible = function(self, v) self.visible = v end }
+        return els[id]
+    end }
+    q(function() CsRfPdaGuest.onPaintConsultant(page) end)
+    T.eq("R a 45 % loss at cap 0.75: the stress term stops at 1 (risk 76 %)",
+        els.csConsRow1Risk and els.csConsRow1Risk.text or nil, "76%")
 end)
 
 group("D risk: the consultant dialog's order", function()
@@ -268,6 +278,27 @@ group("D risk: the consultant dialog's order", function()
         soil.fieldData[8] = nil
         g_farmlandManager.farmlandMapping[8] = nil
     end
+end)
+
+group("D the consultant dialog while SCS is switched off, with Soil's block merge", function()
+    -- getStress answers nil while switched off (row 269); the merge compares members' stress
+    game(0.06, 0.30)
+    g_farmlandManager.farmlandMapping[8] = 1
+    soil.fieldData[8] = { fieldId = 8, moisture = 0.45, soilType = "loamy" }
+    local mission = g_currentMission
+    local sfmBefore, mergeBefore = mission.soilFertilityManager, mission.RfPdaSoilMerge
+    mission.soilFertilityManager = mission.soilFertilityManager or {}
+    mission.RfPdaSoilMerge = { buildGroups = function(ids) return { { fieldId = 7, memberIds = { 7, 8 } } } end }
+    mgr.settings.enabled = false
+    local dlg = setmetatable({ fieldListContainer = container() }, { __index = CropConsultantDialog })
+    local ok, err = pcall(function() dlg:buildFieldList() end)
+    mgr.settings.enabled = true
+    mission.soilFertilityManager, mission.RfPdaSoilMerge = sfmBefore, mergeBefore
+    soil.fieldData[8] = nil
+    g_farmlandManager.farmlandMapping[8] = nil
+    T.ok("D switched off: the field list builds (no compare on nil)", ok, tostring(err))
+    T.ok("D switched off: [reached] one block row is listed", #dlg.fieldListContainer.elements == 1,
+        tostring(#dlg.fieldListContainer.elements))
 end)
 
 T.summary()

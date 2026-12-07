@@ -152,7 +152,7 @@ group("H the ownership helper", function()
     T.eq("H a nil id is not player owned", owned(nil), false)
 end)
 
-group("A the hourly stress: owned land accrues, mission land does not", function()
+group("A the hourly stress: owned land shows a loss, mission land shows none", function()
     for _, id in ipairs({ OWNED, MISSION, OTHER }) do mgr.stressModifier:resetStress(id) end
     hour(0.15)
     -- maize, Ky 1.0: a 0.5 mm shortfall over the 100 mm floor is a loss of 0.005
@@ -163,6 +163,8 @@ group("A the hourly stress: owned land accrues, mission land does not", function
     hour(0.15)
     T.near("A a second hour adds the same again on owned land", loss(OWNED), 0.010, 1e-9)
     T.eq("A mission land still zero after a second hour", stress(MISSION), 0)
+    T.near("A ...but its sums run (decision 1): the same loss as owned land behind the gate",
+        mgr.stressModifier:getDroughtLoss(MISSION), 0.010, 1e-9)
 end)
 
 group("B the manager's hourly tick, the call the game's update loop makes", function()

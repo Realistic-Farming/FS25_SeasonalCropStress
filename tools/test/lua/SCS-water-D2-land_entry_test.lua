@@ -277,6 +277,39 @@ group("L7 a save with an unowned field (StateLedger table)", function()
     T.near("L7 bought after the load: the saved window's loss", stress7() * 0.30, REF.loss48, 1e-9)
 end)
 
+group("L9 the owner message: pushed to clients; nothing before the restore; no new rows", function()
+    start()
+    dryMaize()
+    tick(24)
+    local sent = {}
+    g_server.broadcastEvent = function(_, ev) sent[#sent + 1] = ev end
+    setOwner(0)
+    local pushed = false
+    for _, ev in ipairs(sent) do
+        if getmetatable(ev) == CropStressMoistureInitEvent_mt and ev.fieldStress[7] == 0 then pushed = true end
+    end
+    T.ok("L9 a sale pushes the new published value (0) to clients at once", pushed)
+    -- before the saved sums are restored the message does not recompute (it would read
+    -- empty sums); the barrier's refresh does it
+    local m2 = start({ barrier = false })
+    m2.stressModifier.fieldStress[7] = 0.5
+    setOwner(2)
+    T.eq("L9 before the restore the published value is left alone", m2.stressModifier.fieldStress[7], 0.5)
+    -- the engine's load-time call (loadFromSavegame true) leaves it to the barrier
+    start()
+    dryMaize()
+    tick(24)
+    local held = stress7()
+    MAPPING[7] = 0
+    q(function() g_messageCenter:publish(MessageType.FARMLAND_OWNER_CHANGED, 7, 0, true) end)
+    T.near("L9 a load-time owner call does not republish", stress7(), held, 1e-12)
+    -- a field with no drought state gets no stress row from the message
+    start()
+    sm().fieldStress[7] = nil
+    setOwner(0)
+    T.eq("L9 a field with no drought state gets no stress row", sm().fieldStress[7], nil)
+end)
+
 group("L8 a client: the owner message changes nothing; it reads the synced value", function()
     start()
     dryMaize()
