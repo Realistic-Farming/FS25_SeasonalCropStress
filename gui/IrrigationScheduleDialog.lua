@@ -423,7 +423,11 @@ function IrrigationScheduleDialog:updateCoveredFields(system)
         local labelStr = type(moisture) == "number"
             and string.format("Field %d · %s  %d%%", fieldId, cropName, math.floor(moisture * 100))
             or string.format("Field %d · %s", fieldId, cropName)
-        if stress > 0.2 then labelStr = labelStr .. " !" end
+        -- Decision 2: the "!" reads the loss, above 6 % of the yield (stress 0.2 at
+        -- the default cap 0.30), whatever the Max Yield Loss setting.
+        local cap = (g_cropStressManager ~= nil and g_cropStressManager.stressModifier ~= nil)
+            and g_cropStressManager.stressModifier:getMaxYieldLoss() or CropStressModifier.MAX_YIELD_LOSS
+        if stress * cap > CropStressModifier.LOSS_DIALOG_MARK then labelStr = labelStr .. " !" end
         makeTextRow(labelStr, y)
         y = y - 20
     end

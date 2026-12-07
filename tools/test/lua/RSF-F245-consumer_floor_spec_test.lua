@@ -38,7 +38,9 @@ end
 local function managerFor(soil)
     local mgr = {
         soilSystem = soil,
-        stressModifier = { fieldStress = { [1] = 0.2, [2] = 0.2, [3] = 0.2 } },
+        -- getMaxYieldLoss as the real modifier has it (decision 2: readers take loss = stress x cap)
+        stressModifier = { fieldStress = { [1] = 0.2, [2] = 0.2, [3] = 0.2 },
+                           getMaxYieldLoss = function() return CropStressModifier.MAX_YIELD_LOSS end },
         fieldById = {},
     }
     function mgr:getMoisture(fid) return (soil:getMoisture(fid)) end

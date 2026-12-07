@@ -1169,7 +1169,11 @@ function HUDOverlay:drawFieldRow(row, px, rowY, s)
     if string.len(label) > maxChars then
         label = string.sub(label, 1, maxChars)
     end
-    local stressStr = (row.inStressWindow and stress > 0.15) and " !" or ""
+    -- Decision 2: the "!" reads the loss (stress x cap), so the Max Yield Loss
+    -- setting does not move it: above 4.5 % of the yield (stress 0.15 at cap 0.30).
+    local sm = self.manager ~= nil and self.manager.stressModifier or nil
+    local cap = (sm ~= nil and sm.getMaxYieldLoss ~= nil) and sm:getMaxYieldLoss() or CropStressModifier.MAX_YIELD_LOSS
+    local stressStr = (row.inStressWindow and stress * cap > CropStressModifier.LOSS_HUD_MARK) and " !" or ""
 
     setTextColor(unpack(HUDOverlay.COLOR_TEXT))
     renderText(px + pad + HUDOverlay.SELECTED_BORDER_W * s, rowY + pad,

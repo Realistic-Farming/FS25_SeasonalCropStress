@@ -12,7 +12,8 @@
 -- loss       = min(cap, sumD / max(sumTp, TP_FLOOR_MM))
 -- fieldStress = loss / cap           (the published value; 0 on land with no
 --                                     owning farm, #263 and decision 1)
--- so keep = 1 - fieldStress x cap = 1 - loss at the harvest cut.
+-- so keep = 1 - fieldStress x cap = 1 - loss at the harvest cut. Warnings and
+-- cut-offs read the loss (getLoss), not fieldStress (decision 2).
 -- The sums reset at sowing, at regrowth (#264: the growth state goes down)
 -- and with no crop; not at the window's end. They do not move while growth
 -- is disabled. Server only; clients read the synced fieldStress.
@@ -59,6 +60,25 @@ CropStressModifier.TP_FLOOR_MM = 100
 
 -- Part D: a crop with Ks below this in its window gets the CRITICAL alert.
 CropStressModifier.KS_CRITICAL = 0.5
+
+-- Decision 2 (2026-12-07): the warnings and cut-offs read the loss (a share of the
+-- yield, getLoss), not fieldStress (the loss as a share of the Max Yield Loss
+-- setting), so the setting does not move them. Each value is the old cut-off on the
+-- stress scale times the default cap 0.30, so nothing changes at the default.
+CropStressModifier.LOSS_HUD_MARK      = 0.045  -- HUD "!" (stress 0.15)
+CropStressModifier.LOSS_DIALOG_MARK   = 0.06   -- irrigation schedule dialog "!" (stress 0.2)
+CropStressModifier.LOSS_PDA_WARNING   = 0.06   -- PDA mean stress colour, yellow (stress 0.2)
+CropStressModifier.LOSS_PDA_CRITICAL  = 0.15   -- PDA mean stress colour, red (stress 0.5)
+-- The PDA irrigation rows tested the floored percent (floor(stress x 100) > 20, > 50),
+-- which is stress 0.21 and 0.51 and up: loss 0.063 and 0.153 and up.
+CropStressModifier.LOSS_PDA_ROW_WARNING  = 0.063
+CropStressModifier.LOSS_PDA_ROW_CRITICAL = 0.153
+CropStressModifier.LOSS_PDA_TIP       = 0.015  -- PDA "Stress is high" tip (stress 0.05)
+CropStressModifier.LOSS_INFO_ALERT    = 0.003  -- consultant INFO alert (stress 0.01)
+CropStressModifier.LOSS_CUT_MIN       = 0.003  -- harvest hook: no cut at or below (stress 0.01)
+-- The consultant's risk score (dialog and PDA) used stress x 0.6; it now uses
+-- min(1, loss / LOSS_RISK_SCALE) x 0.6, the same at the default cap.
+CropStressModifier.LOSS_RISK_SCALE    = 0.30
 
 -- Crop drought windows (config/cropStressDefaults.xml documents the same table).
 -- key = lowercase FS25 fruit type name (g_fruitTypeManager:getFruitTypeByIndex(i).name,
@@ -719,6 +739,22 @@ function CropStressModifier:getStress(fieldId)
     return self.fieldStress[fieldId] or 0.0
 end
 
+--- Decision 2: the published loss, a share of the yield (0..cap): fieldStress x the
+--- cap, the loss the harvest takes. Clients have it too (synced stress and cap).
+--- Warnings and cut-offs compare this with the LOSS_* values, so the Max Yield Loss
+--- setting does not move them.
+function CropStressModifier:getLoss(fieldId)
+    return self:getStress(fieldId) * self:getMaxYieldLoss()
+end
+
+--- Decision 2: a loss as the consultant's risk score reads it, 0..1: the loss over
+--- LOSS_RISK_SCALE (0.30), capped at 1. At the default cap it equals the stress.
+function CropStressModifier.lossRiskTerm(loss)
+    local v = (tonumber(loss) or 0) / CropStressModifier.LOSS_RISK_SCALE
+    if v ~= v or v < 0 then return 0 end
+    return math.min(1.0, v)
+end
+
 function CropStressModifier:resetStress(fieldId)
     self:clearDrought(fieldId)
     self.lastFruitTypeIndex[fieldId] = nil
@@ -887,22 +923,24 @@ local function makeWrapper(chainFn)
             return lastArea, totalArea
         end
 
+        -- The cut reads the loss (fieldStress x cap), and a loss at or below
+        -- LOSS_CUT_MIN (0.3 % of the yield) takes no cut at any cap setting.
         local stress = stressModifier:getStress(fieldId)
-        if stress <= 0.01 then
-            -- The id-space trap: csForceStress writes whatever number was typed, while
+        local loss = stressModifier:getLoss(fieldId)
+        if loss <= CropStressModifier.LOSS_CUT_MIN then
+            -- The id-space trap: csForceStress takes whatever number was typed, while
             -- this resolves g_farmlandManager:getFarmlandAtWorldPosition(...).id. If
             -- those differ, stress reads 0 here while SoilFertilizer's panel (which
             -- passes its own fieldId) correctly shows a reduction. Printing the
             -- RESOLVED id is what tells the two apart.
-            diag("stress at or below 0.01 for the resolved field", fieldId, stress)
+            diag("loss at or below 0.3 % for the resolved field", fieldId, stress)
             return lastArea, totalArea
         end
 
         -- Scale the grain added during this pass.
         -- lastMultiplierArea was incremented by superFunc; we reduce that delta.
         if spec ~= nil and spec.workAreaParameters ~= nil then
-            local maxLoss    = stressModifier:getMaxYieldLoss()
-            local keepFactor = 1.0 - (stress * maxLoss)
+            local keepFactor = 1.0 - loss
             local added = spec.workAreaParameters.lastMultiplierArea - multAreaBefore
             if added > 0 then
                 spec.workAreaParameters.lastMultiplierArea = multAreaBefore + added * keepFactor

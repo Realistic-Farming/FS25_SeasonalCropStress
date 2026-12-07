@@ -182,7 +182,12 @@ function CropConsultantDialog:buildFieldList()
             return { fieldId = fieldId, moisture = nil, stress = stress, risk = nil, unavailable = true }
         end
         local moisture = data.moisture
-        return { fieldId = fieldId, moisture = moisture, stress = stress, risk = stress * 0.6 + (1 - moisture) * 0.4 }
+        -- Decision 2: the stress term is the loss over 0.30 (the stress at the default
+        -- cap), so the Max Yield Loss setting does not reorder the list.
+        local cap = stressModifier ~= nil and stressModifier:getMaxYieldLoss() or CropStressModifier.MAX_YIELD_LOSS
+        local loss = (stress or 0) * cap
+        return { fieldId = fieldId, moisture = moisture, stress = stress,
+                 risk = CropStressModifier.lossRiskTerm(loss) * 0.6 + (1 - moisture) * 0.4 }
     end
     -- Entries with a risk sort by risk, highest first; entries with no risk sort
     -- after every entry that has one. Ties order by field id.

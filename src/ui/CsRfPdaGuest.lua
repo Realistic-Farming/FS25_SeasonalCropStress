@@ -406,8 +406,10 @@ function CsRfPdaGuest.buildNextStepLine(fieldId, memberIds)
         tip = tr("cs_rf_pda_next_window",
             "Sensitive growth window - keep this field watered so stress does not climb.")
 
-    -- Priority 3: High accumulated stress / meaningful yield impact
-    elseif meaningfulLoss and stress >= 0.05 then
+    -- Priority 3: High accumulated stress / meaningful yield impact. Decision 2: the
+    -- loss (1 - keep), 1.5 % of the yield (stress 0.05 at the default cap 0.30), so the
+    -- Max Yield Loss setting does not move the tip.
+    elseif meaningfulLoss and (1.0 - keep) >= CropStressModifier.LOSS_PDA_TIP then
         color = COLOR_WARNING
         local lossLabel = impactStr
         if lossLabel == nil or lossLabel == "0%" then
@@ -968,7 +970,7 @@ end
 -- NO-GO he named and this honours: no CropConsultantDialog XML nested into the page,
 -- no TextElement.new/addElement rebuild on a tick, no SmoothList, no inline schedule
 -- editor, no Esc applyOneTimeIrrigation. Risk formula is the dialog's own
--- (CropConsultantDialog.lua:164) rather than a second one invented here.
+-- (CropConsultantDialog:buildFieldList) rather than a second one invented here.
 
 local function consSetText(container, id, s, visible)
     local el = findDescendant(container, id)
@@ -1002,9 +1004,15 @@ local function topRiskFields(mgr, limit)
             local ok, v = pcall(function() return mgr:getStress(r.fieldId) end)
             if ok and type(v) == "number" then stress = v end
         end
-        -- dialog formula (CropConsultantDialog.lua:164), not a new one
+        -- dialog formula (CropConsultantDialog buildFieldList), not a new one. Decision 2:
+        -- its stress term is the loss over 0.30 (the stress at the default cap), so
+        -- the Max Yield Loss setting does not move the risk or the 0.20 floor below.
         if moisture ~= nil then
-            local risk = stress * 0.6 + (1 - moisture) * 0.4
+            local loss = 0
+            if mgr.stressModifier ~= nil and type(mgr.stressModifier.getMaxYieldLoss) == "function" then
+                loss = stress * mgr.stressModifier:getMaxYieldLoss()
+            end
+            local risk = CropStressModifier.lossRiskTerm(loss) * 0.6 + (1 - moisture) * 0.4
             out[#out + 1] = {
                 fieldId = r.fieldId, label = r.fieldLabel or r.label,
                 crop = r.cropName, moisture = moisture, stress = stress, risk = risk,

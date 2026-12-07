@@ -188,13 +188,16 @@ function CropConsultant:hourlyEvaluate()
             -- window, so this fires there for a field that already carries a loss.
             if inWindow == nil and moisture >= CropConsultant.SEVERITY_WARNING_MAX
             and moisture <= CropConsultant.SEVERITY_INFO_MAX then
-                -- Only for a field that carries a drought loss
-                local stress = 0
+                -- Only for a field that carries a drought loss. Decision 2: the loss
+                -- (stress x cap) above 0.3 % of the yield (stress 0.01 at the default
+                -- cap 0.30), whatever the Max Yield Loss setting.
+                local loss = 0
                 if self.manager.stressModifier ~= nil then
-                    stress = self.manager:getStress(fieldId) or 0   -- nil while switched off (row 269)
+                    local stress = self.manager:getStress(fieldId) or 0   -- nil while switched off (row 269)
+                    loss = stress * self.manager.stressModifier:getMaxYieldLoss()
                 end
 
-                if stress > 0.01 then
+                if loss > CropStressModifier.LOSS_INFO_ALERT then
                     local cooldownKey = fieldId .. "_info"
                     local lastAlert   = self.alertCooldowns[cooldownKey] or -999
                     if (hourKey - lastAlert) >= cooldownHours then

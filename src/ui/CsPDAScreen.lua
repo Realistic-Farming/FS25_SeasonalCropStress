@@ -679,7 +679,11 @@ function CsPDAScreen:_rebuildStats()
 
     if self.statsAvgStress then
         self.statsAvgStress:setText(string.format("%.0f%%", avgStress * 100))
-        setColor(self.statsAvgStress, avgStress > 0.5 and COLOR_CRITICAL or avgStress > 0.2 and COLOR_WARNING or COLOR_HEALTHY)
+        -- Decision 2: the colour reads the mean loss (yieldLoss = avgStress x cap), so the
+        -- Max Yield Loss setting does not move it: red above 15 %, yellow above 6 %
+        -- (stress 0.5 and 0.2 at the default cap 0.30).
+        setColor(self.statsAvgStress, yieldLoss > CropStressModifier.LOSS_PDA_CRITICAL and COLOR_CRITICAL
+            or yieldLoss > CropStressModifier.LOSS_PDA_WARNING and COLOR_WARNING or COLOR_HEALTHY)
     end
     if self.statsYieldLoss then
         self.statsYieldLoss:setText(string.format("-%.0f%%", yieldLoss * 100))
@@ -761,7 +765,14 @@ function CsPDAScreen:_populateIrrigationCell(index, cell)
     if strEl then
         local stressPct = math.floor(row.stress * 100)
         strEl:setText(stressPct .. "%")
-        strEl:setTextColor(unpack(stressPct > 50 and COLOR_CRITICAL or stressPct > 20 and COLOR_WARNING or COLOR_DIM))
+        -- Decision 2: the colour reads the loss (stress x cap), whatever the Max Yield
+        -- Loss setting: red from 15.3 %, yellow from 6.3 % of the yield (the old test,
+        -- floor(stress x 100) > 50 or > 20, was stress 0.51 and 0.21 at cap 0.30).
+        local sm = getMgr() ~= nil and getMgr().stressModifier or nil
+        local cap = (sm ~= nil and sm.getMaxYieldLoss ~= nil) and sm:getMaxYieldLoss() or CropStressModifier.MAX_YIELD_LOSS
+        local loss = row.stress * cap
+        strEl:setTextColor(unpack(loss >= CropStressModifier.LOSS_PDA_ROW_CRITICAL and COLOR_CRITICAL
+            or loss >= CropStressModifier.LOSS_PDA_ROW_WARNING and COLOR_WARNING or COLOR_DIM))
     end
     if irrEl then
         if row.irrigated then

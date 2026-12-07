@@ -349,3 +349,9 @@
 - [x] `src/SoilMoistureSystem.lua`: `onFarmlandOwnerChanged` (server, not at load) refreshes the field's published loss and pushes it.
 - [x] `src/CropStressManager.lua`: `csForceStress` says when the field has no owning farm; the helper's comment.
 - [ ] Owed: in game (`tests/FS25_SeasonalCropStress-water-D2` in sw-suite).
+
+## 2026-12-07: decision 2, warnings and cut-offs read the loss
+
+- [x] `src/CropStressModifier.lua`: `LOSS_*` thresholds, `getLoss`, `lossRiskTerm`; the harvest hook reads the loss.
+- [x] Readers: `src/HUDOverlay.lua` ("!"), `gui/IrrigationScheduleDialog.lua` ("!"), `src/ui/CsPDAScreen.lua` (mean and row colours), `src/ui/CsRfPdaGuest.lua` (tip, risk), `src/CropConsultant.lua` (INFO), `gui/CropConsultantDialog.lua` (risk).
+- [ ] Owed: Market Dynamics `RWEIntegration.lua` (critical count at `fieldStress` 0.70 is a loss of 21 % at the factory cap; it must read `1 - getYieldKeepFactor`); FarmTablet `IrrigationSuiteApp.lua` reads `getStress`; in game.
