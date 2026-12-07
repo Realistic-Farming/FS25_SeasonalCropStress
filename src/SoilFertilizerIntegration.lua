@@ -10,10 +10,12 @@
 --     High OM (>5%) improves water retention → lower evap rate
 --     Low  OM (<2%) reduces water retention  → higher evap rate
 --
---   soil pH → stress threshold modifier
+--   soil pH → critical-alert threshold modifier
 --     Optimal pH (6.0-7.5): no effect
---     Acidic  (<6.0):  +0.03 to criticalMoisture (crops stress earlier)
---     Alkaline (>7.5): +0.02 to criticalMoisture
+--     Acidic  (<6.0):  +0.03 to the critical soil-water alert threshold (it fires earlier)
+--     Alkaline (>7.5): +0.02 to it
+--   Water model part D: these offsets move only that alert (outside a crop's
+--   drought window); the yield loss follows part B's Ks.
 --
 -- Detection global: g_SoilFertilityManager
 -- API used:
@@ -186,7 +188,7 @@ end
 
 -- ============================================================
 -- COMPUTE STRESS THRESHOLD MODIFIER FROM PH
--- Returns an additive offset applied to criticalMoisture per field.
+-- Returns an additive offset to the critical soil-water alert threshold per field.
 -- ============================================================
 function SoilFertilizerIntegration:computeStressMod(pH)
     if pH == nil then return 0.0 end
@@ -198,8 +200,8 @@ end
 -- ============================================================
 -- COMPUTE COMPACTION MODIFIER
 -- SF field compaction is a 0..100 score. High compaction sharpens the wet/dry
--- swing (additive to criticalMoisture, so stress and alerts fire earlier on a
--- drying pass); low compaction is neutral. Nil/unknown degrades to 0.0.
+-- swing (additive to the critical soil-water alert threshold, so that alert fires
+-- earlier on a drying pass); low compaction is neutral. Nil/unknown degrades to 0.0.
 -- ============================================================
 function SoilFertilizerIntegration:computeCompactMod(compaction)
     if compaction == nil then return 0.0 end

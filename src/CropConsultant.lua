@@ -76,6 +76,11 @@ function CropConsultant.new(manager)
     -- fieldId_type → last alert hourKey (monotonic day * 24 + hour)
     self.alertCooldowns = {}
 
+    -- Part D: fieldId → the in-window severity of the last evaluation (0 none,
+    -- 1 WARNING, 2 CRITICAL). An in-window alert fires when it rises, not every
+    -- cooldown: a dry summer crop can sit at Ks < 1 for weeks.
+    self.windowAlertRank = {}
+
     -- Whether NPCFavor integration is delegating our alerts
     self.npcFavorMode = false
 
@@ -162,9 +167,14 @@ function CropConsultant:hourlyEvaluate()
         if self:isOwnedByLocalPlayer(fieldId) and data.aggregateState ~= "UNAVAILABLE"
            and type(data.moisture) == "number" then
             local moisture = data.moisture
-            -- Part D: a crop in its drought window is judged by its Ks.
+            -- Part D: a crop in its drought window is judged by its Ks. It alerts
+            -- when its severity rises (and within the cooldown), and not while
+            -- growth is disabled (no yield is lost then).
             local inWindow = self:windowAlert(fieldId, moisture)
-            if inWindow == "WARNING" or inWindow == "CRITICAL" then
+            local rank = (inWindow == "CRITICAL" and 2) or (inWindow == "WARNING" and 1) or 0
+            local lastRank = self.windowAlertRank[fieldId] or 0
+            self.windowAlertRank[fieldId] = rank
+            if rank > lastRank and not CropStressModifier.isGrowthDisabled() then
                 local cooldownKey = fieldId .. (inWindow == "CRITICAL" and "_critical" or "_warning")
                 local lastAlert   = self.alertCooldowns[cooldownKey] or -999
                 if (hourKey - lastAlert) >= cooldownHours then
@@ -173,10 +183,12 @@ function CropConsultant:hourlyEvaluate()
                 end
             end
 
-            -- Only evaluate INFO range here (WARNING covered by band-crossing in onMoistureUpdated)
+            -- INFO range, outside a crop's drought window only (WARNING is covered by the
+            -- band crossing in onMoistureUpdated). With part D the stress is kept after the
+            -- window, so this fires there for a field that already carries a loss.
             if inWindow == nil and moisture >= CropConsultant.SEVERITY_WARNING_MAX
             and moisture <= CropConsultant.SEVERITY_INFO_MAX then
-                -- Only alert if stress is actively accumulating (crop in critical window)
+                -- Only for a field that carries a drought loss
                 local stress = 0
                 if self.manager.stressModifier ~= nil then
                     stress = self.manager:getStress(fieldId) or 0   -- nil while switched off (row 269)

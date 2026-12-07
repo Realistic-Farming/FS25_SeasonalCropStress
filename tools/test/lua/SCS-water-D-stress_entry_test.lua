@@ -192,6 +192,18 @@ group("d4 100 hours at moisture 0.10: each hour adds (Tp - Ta) x m, no extra div
     T.near("d4 sumTp is the sum of the hours' Tp", tp, tpSum, 1e-9)
     T.near("d4 loss = D / max(Tp, 100): no divide by a drought band", sm():getDroughtLoss(7),
         math.min(0.30, shortSum / math.max(tpSum, 100)), 1e-9)
+    -- A tick whose Ta reads above its Tp (a rounding step on the band path) adds no
+    -- negative shortfall.
+    local realSoilHour = soil.hourlyUpdate
+    soil.hourlyUpdate = function(self, ...)
+        local r = realSoilHour(self, ...)
+        self.fieldData[7].lastTp, self.fieldData[7].lastTa = 1.0, 1.2
+        return r
+    end
+    local ok, err = pcall(tick, 1)
+    soil.hourlyUpdate = realSoilHour
+    if not ok then error(err, 0) end
+    T.near("d4 Ta above Tp: D does not fall", select(2, sums7()), d, 1e-12)
 end)
 
 -- ---- criterion 5: the 100 mm floor -------------------------------------------------------
@@ -244,6 +256,13 @@ group("d7 resets", function()
     setCrop(WHEAT, 1); tick(1)
     T.ok("d7 sowing another crop clears both sums and the stress",
         sm().sumTp[7] == nil and sm().sumD[7] == nil and stress7() == 0)
+    T.ok("d7 (again) a dry half day builds them", build())
+    -- another crop at the same growth state (no #264 restart): the crop change alone clears
+    setCrop(SOY, 5)
+    local before = select(1, sums7())
+    local tp = tick(1)
+    T.ok(string.format("d7 another crop at the same state starts its own sums (%.3f mm, was %.3f)", sm().sumTp[7] or 0, before),
+        before > tp + 0.5 and math.abs((sm().sumTp[7] or 0) - tp) < 1e-9)
     T.ok("d7 (again) a dry half day builds them", build())
     setCrop(MAIZE, 9); tick(1)
     T.ok("d7 harvest (the cut state 9) keeps them", (sm().sumTp[7] or 0) > 0 and stress7() > 0)
@@ -415,6 +434,8 @@ group("d19 SILAGEMAIZE, CORN and Maize take the maize row (Ky and p)", function(
         T.ok("d19 " .. name .. " is short", short > 0.1)
         T.near("d19 " .. name .. " accrues with Ky 1.0", select(2, sums7()), 1.0 * short, 1e-9)
     end
+    T.near("d19 SOYBEANS (alias) takes soybean's p 0.50: 0.40",
+        CropStressModifier.displayCriticalMoisture("SOYBEANS") or -1, 0.40, 1e-12)
     T.near("d19 potato's display threshold 0.8 x (1 - 0.35) = 0.52",
         CropStressModifier.displayCriticalMoisture("POTATO"), 0.52, 1e-12)
 end)
@@ -555,6 +576,18 @@ group("d9 a millimetre save from before part D: the shown loss is kept", functio
     T.ok("d9 a wet hour after the load dilutes it", sm():getDroughtLoss(7) < 0.15)
 end)
 
+group("d9 the seed reads the water model of every surface (rows from the ledger, mm1 in the XML)", function()
+    local m = start({ barrier = false })
+    q(function() m.saveLoad:stageSnapshot({
+        fields = { [7] = { moisture = 0.4, stress = 0.5, soilType = "loamy", mapPending = 0 } },
+        irrigation = {}, fieldCount = 1 }, "LEDGER") end)
+    q(function() m.saveLoad:stageSnapshot({
+        fields = { [7] = { moisture = 0.4, stress = 0.5, soilType = "loamy", mapPending = 0 } },
+        irrigation = {}, source = "XML", fieldCount = 1, waterModel = "mm1" }, "XML") end)
+    S273.openBarrier(m)
+    T.near("d9 the shown loss is kept (no reset, and the seed ran)", sm():getDroughtLoss(7), 0.15, 1e-12)
+end)
+
 group("d9 a row without sums and no stress seeds nothing", function()
     local m = start({ barrier = false })
     q(function() m.saveLoad:stageSnapshot({
@@ -635,6 +668,13 @@ group("d25 alerts", function()
         type(ks) == "number" and ks < 1 and ks >= 0.5)
     T.eq("d25 in the window: WARNING", mgr.consultant:windowAlert(7, d7().moisture), "WARNING")
     T.ok("d25 the WARNING alert is shown", alerts("irrigation recommended") + alerts("cs_alert_warning") >= 1)
+    -- still at Ks < 1 after the cooldown: no repeat (the alert fires when the severity rises)
+    shown = {}
+    mgr.consultant.alertCooldowns = {}
+    setTop(W.valueToMm(0.505, LOAM))
+    tick(1)
+    T.eq("d25 still WARNING", mgr.consultant:windowAlert(7, d7().moisture), "WARNING")
+    T.eq("d25 no repeat of the same in-window alert", #shown, 0)
     -- the moisture-band crossing does not alert a crop in its window
     shown = {}
     mgr.consultant.alertCooldowns = {}
@@ -643,11 +683,20 @@ group("d25 alerts", function()
     -- CRITICAL below Ks 0.5
     shown = {}
     mgr.consultant.alertCooldowns = {}
-    setTop(W.valueToMm(0.12, LOAM))
+    setTop(W.valueToMm(0.21, LOAM))
     tick(1)
-    T.ok(string.format("d25 potato at 0.12: Ks %.3f < 0.5", mgr:getKs(7) or -1), (mgr:getKs(7) or 1) < 0.5)
+    T.ok(string.format("d25 potato at 0.21: Ks %.3f in [0.3, 0.5)", mgr:getKs(7) or -1),
+        (mgr:getKs(7) or 1) < 0.5 and (mgr:getKs(7) or 0) >= 0.3)
     T.eq("d25 in the window: CRITICAL", mgr.consultant:windowAlert(7, d7().moisture), "CRITICAL")
     T.ok("d25 the CRITICAL alert is shown", alerts("irrigate NOW") + alerts("cs_alert_critical") >= 1)
+    -- growth disabled: no in-window alert (no yield is lost)
+    shown = {}
+    mgr.consultant.alertCooldowns, mgr.consultant.windowAlertRank = {}, {}
+    GROWTH = GrowthMode.DISABLED
+    local okG, errG = pcall(function() setTop(W.valueToMm(0.21, LOAM)); tick(1) end)
+    GROWTH = GrowthMode.SEASONAL
+    if not okG then error(errG, 0) end
+    T.eq("d25 growth disabled: no in-window alert", #shown, 0)
     -- outside the window: today's bands
     shown = {}
     mgr.consultant.alertCooldowns = {}
