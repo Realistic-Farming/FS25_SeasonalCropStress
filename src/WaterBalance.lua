@@ -1,0 +1,503 @@
+-- ============================================================
+-- WaterBalance.lua
+-- SCS-273 FIELD WATER IN MILLIMETRES (part A of the water model, #261).
+--
+-- Pure maths, no engine reads except where a function says so. The field
+-- water store keeps its 0..1 value; this module defines what the value holds:
+--   0   = wilting point (no plant-available water)
+--   0.8 = field capacity (TAW, the root zone's plant-available water)
+--   1.0 = saturation (TAW plus the water above field capacity)
+-- Between the points the value is linear in millimetres of water.
+--
+-- Rain, irrigation and crop demand are millimetres of water. Crop demand is
+-- FAO-56 reference evapotranspiration (Hargreaves, eq. 52, from the day's
+-- temperature window) times the crop coefficient split of #252. Every flow of
+-- the hourly path is multiplied by f = (365.25 / 12) / daysPerPeriod, so one
+-- game month moves one real month of water at every month length.
+--
+-- Sources: FAO Irrigation and Drainage Paper 56 (Allen et al. 1998): Table 19
+-- (soil water), eq. 21 and 28 (extraterrestrial radiation), eq. 52
+-- (Hargreaves), eq. 53 (hourly Penman-Monteith). FAO Irrigation Water
+-- Management Training Manual 1, Table 7 (basic infiltration). Rawls,
+-- Brakensiek and Saxton (1982) (porosity by texture).
+-- ============================================================
+
+WaterBalance = WaterBalance or {}
+
+-- Published value at field capacity.
+WaterBalance.FC_VALUE = 0.8
+
+-- Days in one real month. One game period stands for one real month.
+WaterBalance.DAYS_PER_REAL_MONTH = 365.25 / 12
+
+-- Rain per real hour at rain scale 1.0, in mm. Calibrated so the base-map
+-- weather table gives Peoria's mean rain per real month (decision A-1).
+WaterBalance.RAIN_MM_PER_REAL_HOUR = 2.3
+
+-- Reference evapotranspiration is multiplied by this in an hour with rain.
+WaterBalance.RAIN_HOUR_ET_FACTOR = 0.1
+
+-- Root zone of the published store, in metres (decision A-2: one 1.0 m store
+-- per field in part A).
+WaterBalance.ROOT_ZONE_M = 1.0
+
+-- Soil water by the mod's three soil classes (loamy sand, loam, clay), for a
+-- 1.0 m root zone:
+--   tawMm          plant-available water, FAO-56 Table 19 midpoints
+--   aboveFcMm      porosity minus field capacity (Rawls 1982, Table 19)
+--   drainTauHours  water above field capacity drains with this time constant
+--                  (field capacity is the water held 1 to 3 days after wetting)
+--   infiltrationMmPerHour  basic infiltration, FAO TM1 Table 7 (absorption cap
+--                  of controlled irrigation water)
+WaterBalance.SOILS = {
+    sandy = { tawMm =  90, aboveFcMm = 287, drainTauHours =  6, infiltrationMmPerHour = 25 },
+    loamy = { tawMm = 155, aboveFcMm = 213, drainTauHours = 12, infiltrationMmPerHour = 15 },
+    clay  = { tawMm = 160, aboveFcMm = 115, drainTauHours = 24, infiltrationMmPerHour =  3 },
+}
+
+-- getEvaporativeDemand's 1.0 (CropStressManager): reference evapotranspiration
+-- of a clear midsummer day on the base maps (15 June, 17/26 C, 40.6 N: 4.63 mm).
+WaterBalance.DEMAND_REFERENCE_MM_PER_DAY = 4.63
+
+-- Day windows (min, max C) of the base-map weather table, time-weighted by
+-- season (spring, summer, autumn, winter). Used only when the live window and
+-- the 24-hour reads are both missing and the map's own table is unreadable.
+WaterBalance.SEASON_WINDOWS = {
+    [0] = { 9.5, 14.8 }, [1] = { 17.0, 26.1 }, [2] = { 9.4, 19.7 }, [3] = { -7.6, 5.5 },
+}
+
+-- Days before the first of each month (non-leap year), for the day of year.
+local DAYS_BEFORE = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 }
+
+--- The soil parameters for a soil class; an unknown class reads loam.
+function WaterBalance.soil(soilType)
+    return WaterBalance.SOILS[soilType] or WaterBalance.SOILS.loamy
+end
+
+-- ============================================================
+-- VALUE <-> MILLIMETRES
+-- ============================================================
+
+--- Water above wilting point, in mm, for a published value.
+function WaterBalance.valueToMm(value, soil)
+    soil = soil or WaterBalance.SOILS.loamy
+    local v = math.max(0.0, math.min(1.0, value or 0))
+    local fc = WaterBalance.FC_VALUE
+    if v <= fc then
+        return v / fc * soil.tawMm
+    end
+    return soil.tawMm + (v - fc) / (1 - fc) * soil.aboveFcMm
+end
+
+--- The published value for a water amount in mm (clamped to 0..1).
+function WaterBalance.mmToValue(mm, soil)
+    soil = soil or WaterBalance.SOILS.loamy
+    local w = mm or 0
+    local fc = WaterBalance.FC_VALUE
+    if w <= 0 then return 0.0 end
+    if w <= soil.tawMm then
+        return fc * w / soil.tawMm
+    end
+    local v = fc + (1 - fc) * (w - soil.tawMm) / soil.aboveFcMm
+    if v > 1.0 then v = 1.0 end
+    return v
+end
+
+--- Add (or with a negative amount take) mm of water to a published value.
+--- Below wilting point the store is empty; above saturation the water runs
+--- off. Returns the new value and the mm that actually moved.
+function WaterBalance.addMm(value, mm, soil)
+    soil = soil or WaterBalance.SOILS.loamy
+    local before = WaterBalance.valueToMm(value, soil)
+    local cap = soil.tawMm + soil.aboveFcMm
+    local after = math.max(0.0, math.min(cap, before + (mm or 0)))
+    return WaterBalance.mmToValue(after, soil), after - before
+end
+
+-- ============================================================
+-- TIME
+-- ============================================================
+
+--- f: how many real hours one game hour stands for. A game period is a real
+--- month, so f = (365.25 / 12) / daysPerPeriod. An invalid count reads the
+--- engine default of 1 day per period.
+function WaterBalance.timeFactor(daysPerPeriod)
+    local dpp = tonumber(daysPerPeriod)
+    if dpp == nil or dpp ~= dpp or dpp < 1 then dpp = 1 end
+    return WaterBalance.DAYS_PER_REAL_MONTH / dpp
+end
+
+--- f from the live environment (read each hour, so a changed month length
+--- takes effect at once).
+function WaterBalance.currentTimeFactor()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    return WaterBalance.timeFactor(env ~= nil and env.daysPerPeriod or nil)
+end
+
+--- The calendar month (1..12) of a game period. Period 1 is March in the
+--- north and September in the south (latitude below 0).
+function WaterBalance.monthOfPeriod(period, latitude)
+    local p = math.floor(tonumber(period) or 1)
+    if p < 1 or p > 12 then p = ((p - 1) % 12) + 1 end
+    local offset = 2
+    if type(latitude) == "number" and latitude < 0 then offset = 8 end
+    return ((p - 1 + offset) % 12) + 1
+end
+
+--- Day of the year (1..365) for a game hour: the period's month, then the
+--- share of the period that has passed at the middle of the hour, stretched to
+--- a real month. dayInPeriod is 1-based, hour is 0..23.
+function WaterBalance.dayOfYear(period, dayInPeriod, daysPerPeriod, hour, latitude)
+    local month = WaterBalance.monthOfPeriod(period, latitude)
+    local dpp = tonumber(daysPerPeriod) or 1
+    if dpp < 1 then dpp = 1 end
+    local dip = math.max(1, math.floor(tonumber(dayInPeriod) or 1))
+    local h = tonumber(hour) or 12
+    local share = ((dip - 1) + (h + 0.5) / 24) / dpp
+    return DAYS_BEFORE[month] + math.floor(share * WaterBalance.DAYS_PER_REAL_MONTH) + 1
+end
+
+-- ============================================================
+-- EXTRATERRESTRIAL RADIATION (FAO-56 eq. 21-25, 28-31), in mm of water
+-- (MJ m-2 x 0.408). The sun is at its highest at 12:00 game time.
+-- ============================================================
+local GSC = 0.0820   -- solar constant, MJ m-2 min-1
+local MJ_TO_MM = 0.408
+
+local function solar(latDeg, doy)
+    local phi = math.rad(latDeg)
+    local dr = 1 + 0.033 * math.cos(2 * math.pi * doy / 365)
+    local dec = 0.409 * math.sin(2 * math.pi * doy / 365 - 1.39)
+    local x = -math.tan(phi) * math.tan(dec)
+    if x > 1 then x = 1 elseif x < -1 then x = -1 end
+    return phi, dr, dec, math.acos(x)
+end
+
+--- Eq. 21: extraterrestrial radiation over a whole day, mm.
+function WaterBalance.raDayMm(latDeg, doy)
+    local phi, dr, dec, ws = solar(latDeg, doy)
+    local ra = (24 * 60 / math.pi) * GSC * dr * (ws * math.sin(phi) * math.sin(dec)
+        + math.cos(phi) * math.cos(dec) * math.sin(ws))
+    return math.max(0.0, MJ_TO_MM * ra)
+end
+
+--- Eq. 28: extraterrestrial radiation from hour h1 to hour h2 (solar time,
+--- h1 < h2, within one day), clipped to sunrise and sunset, mm.
+function WaterBalance.raMm(latDeg, doy, h1, h2)
+    local phi, dr, dec, ws = solar(latDeg, doy)
+    local w1 = math.pi / 12 * (h1 - 12)
+    local w2 = math.pi / 12 * (h2 - 12)
+    if w1 < -ws then w1 = -ws end
+    if w2 > ws then w2 = ws end
+    if w1 >= w2 then return 0.0 end
+    local ra = (12 * 60 / math.pi) * GSC * dr * ((w2 - w1) * math.sin(phi) * math.sin(dec)
+        + math.cos(phi) * math.cos(dec) * (math.sin(w2) - math.sin(w1)))
+    return math.max(0.0, MJ_TO_MM * ra)
+end
+
+-- ============================================================
+-- REFERENCE EVAPOTRANSPIRATION
+-- ============================================================
+
+--- Eq. 52, Hargreaves, for a radiation amount in mm.
+function WaterBalance.hargreaves(tMin, tMax, raMm)
+    local spread = math.max(0.0, tMax - tMin)
+    local et = 0.0023 * ((tMin + tMax) / 2 + 17.8) * math.sqrt(spread) * raMm
+    return math.max(0.0, et)
+end
+
+local function satVapour(t)
+    return 0.6108 * math.exp(17.27 * t / (t + 237.3))
+end
+
+--- Eq. 53, hourly Penman-Monteith (mm per hour). Net radiation from eq. 50
+--- (Rs = 0.16 sqrt(Tmax - Tmin) Ra), eq. 38 and the hourly form of eq. 39;
+--- inputs.rnMjPerHour, when given, replaces the computed net radiation.
+--- rhMean is relative humidity (0..1 or 0..100), windU2 the wind at 2 m (m/s).
+function WaterBalance.penmanMonteithHour(inputs)
+    local t = (inputs.tMin + inputs.tMax) / 2
+    local rh = inputs.rhMean
+    if rh > 1 then rh = rh / 100 end
+    local u2 = math.max(0.0, inputs.windU2)
+    local es = satVapour(t)
+    local ea = es * math.max(0.0, math.min(1.0, rh))
+    local delta = 4098 * es / ((t + 237.3) ^ 2)
+    local pressure = 101.3 * ((293 - 0.0065 * (inputs.elevation or 0)) / 293) ^ 5.26
+    local gamma = 0.665e-3 * pressure
+    local rn = inputs.rnMjPerHour
+    if rn == nil then
+        local raMj = WaterBalance.raMm(inputs.latitude, inputs.dayOfYear, inputs.hour, inputs.hour + 1) / MJ_TO_MM
+        local ratio = math.max(0.25, math.min(1.0, 0.16 * math.sqrt(math.max(0, inputs.tMax - inputs.tMin)) / 0.75))
+        local rs = ratio * 0.75 * raMj
+        local rnl = 2.043e-10 * (t + 273.16) ^ 4 * (0.34 - 0.14 * math.sqrt(ea)) * (1.35 * ratio - 0.35)
+        rn = 0.77 * rs - rnl
+    end
+    local g = (rn > 0) and 0.1 * rn or 0.5 * rn
+    local et = (0.408 * delta * (rn - g) + gamma * (37 / (t + 273)) * u2 * (es - ea))
+        / (delta + gamma * (1 + 0.34 * u2))
+    return math.max(0.0, et)
+end
+
+--- THE DEMAND INPUT. Reference evapotranspiration over the real hour
+--- [hour, hour + 1) of a day, in mm. inputs:
+---   { tMin, tMax, latitude, dayOfYear, hour, isRaining, rhMean, windU2 }
+--- With rhMean and windU2 nil it is Hargreaves on the hour's radiation (eq. 28;
+--- the 24 hours sum to eq. 52 on eq. 21). With both set it is hourly
+--- Penman-Monteith (eq. 53). In an hour with rain it is x 0.1.
+function WaterBalance.referenceEt(inputs)
+    local et
+    if inputs.rhMean ~= nil and inputs.windU2 ~= nil then
+        et = WaterBalance.penmanMonteithHour(inputs)
+    else
+        local ra = WaterBalance.raMm(inputs.latitude, inputs.dayOfYear, inputs.hour, inputs.hour + 1)
+        et = WaterBalance.hargreaves(inputs.tMin, inputs.tMax, ra)
+    end
+    if inputs.isRaining then
+        et = et * WaterBalance.RAIN_HOUR_ET_FACTOR
+    end
+    return et
+end
+
+--- Reference evapotranspiration over the span one SCS tick stands for, in mm.
+--- The tick that fires at the start of game hour `hour` covers the `hours`
+--- game hours before it. Each game hour stands for f real hours of the same
+--- hour of day, so a 9-hour sleep from 22:00 gets the sunrise hours only.
+--- args: { tMin, tMax, latitude, period, dayInPeriod, daysPerPeriod, hour,
+---         hours, f, wetHours, rhMean, windU2 }
+--- wetHours of the span are rain hours (x 0.1); they are taken as the last
+--- hours of the span, where the held weather reading belongs.
+function WaterBalance.spanReferenceEt(args)
+    local hours = math.max(1, math.floor(args.hours or 1))
+    local dpp = math.max(1, math.floor(tonumber(args.daysPerPeriod) or 1))
+    local f = args.f or WaterBalance.timeFactor(dpp)
+    local wet = math.max(0, math.min(hours, args.wetHours or 0))
+    -- Game day index within the year (0-based) of today.
+    local today = ((math.floor(args.period or 1) - 1) * dpp + (math.floor(args.dayInPeriod or 1) - 1))
+    local yearDays = 12 * dpp
+    local endHour = math.floor(args.hour or 0)
+    local total = 0.0
+    for j = 1, hours do
+        -- Game hour j of the span, counted back from the tick hour.
+        local back = hours - j + 1
+        local rel = endHour - back                -- hours relative to today's 00:00
+        local dayOffset = math.floor(rel / 24)
+        local hourOfDay = rel - dayOffset * 24
+        local g = (today + dayOffset) % yearDays
+        local period = math.floor(g / dpp) + 1
+        local dip = (g % dpp) + 1
+        local doy = WaterBalance.dayOfYear(period, dip, dpp, hourOfDay, args.latitude)
+        local et = WaterBalance.referenceEt({
+            tMin = args.tMin, tMax = args.tMax, latitude = args.latitude,
+            dayOfYear = doy, hour = hourOfDay, isRaining = (hours - j) < wet,
+            rhMean = args.rhMean, windU2 = args.windU2,
+        })
+        total = total + et * f
+    end
+    return total
+end
+
+-- ============================================================
+-- RAIN AND DRAINAGE
+-- ============================================================
+
+--- Rain in mm over `wetHours` game hours. Hail and snow hours bring none.
+function WaterBalance.rainMm(rainScale, isRaining, hailScale, snowScale, wetHours, f)
+    if not isRaining then return 0.0 end
+    if type(rainScale) ~= "number" or rainScale <= 0 then return 0.0 end
+    if type(hailScale) == "number" and hailScale > 0 then return 0.0 end
+    if type(snowScale) == "number" and snowScale > 0 then return 0.0 end
+    return WaterBalance.RAIN_MM_PER_REAL_HOUR * rainScale * (f or 1) * math.max(0, wetHours or 0)
+end
+
+--- The share of water above field capacity that drains over `realHours`.
+function WaterBalance.drainFraction(soil, realHours)
+    soil = soil or WaterBalance.SOILS.loamy
+    return 1 - math.exp(-math.max(0, realHours or 0) / soil.drainTauHours)
+end
+
+--- One tick of the store, in mm, in the model's order: water in, crop demand
+--- out (never below wilting point), drainage of the water above field
+--- capacity, runoff above saturation. Returns the new water and the parts.
+function WaterBalance.stepMm(waterMm, inMm, demandMm, soil, realHours)
+    soil = soil or WaterBalance.SOILS.loamy
+    local w = math.max(0.0, (waterMm or 0) + math.max(0, inMm or 0))
+    local et = math.min(w, math.max(0, demandMm or 0))
+    w = w - et
+    local drain = 0.0
+    if w > soil.tawMm then
+        drain = (w - soil.tawMm) * WaterBalance.drainFraction(soil, realHours)
+        w = w - drain
+    end
+    local runoff = 0.0
+    local cap = soil.tawMm + soil.aboveFcMm
+    if w > cap then
+        runoff = w - cap
+        w = cap
+    end
+    return w, { et = et, drain = drain, runoff = runoff }
+end
+
+--- One tick of a published value: the same as stepMm, on the 0..1 scale.
+function WaterBalance.stepValue(value, inMm, demandMm, soil, realHours)
+    local w, parts = WaterBalance.stepMm(WaterBalance.valueToMm(value, soil), inMm, demandMm, soil, realHours)
+    return WaterBalance.mmToValue(w, soil), parts, w
+end
+
+--- Crop demand: ET0 x the soil-evaporation share plus ET0 x the transpiration
+--- share x Kcb x the SCS-020 growth feedback (the #252 split).
+function WaterBalance.cropDemandMm(et0Mm, kcb, growthEvapMod, transpirationShare)
+    local share = transpirationShare or 0.5
+    return et0Mm * ((1 - share) + share * (kcb or 1.0) * (growthEvapMod or 1.0))
+end
+
+-- ============================================================
+-- THE VALUE MAP IN BANDS (raw steps)
+-- The 2 m map stores raw 1..255 (raw 0 is "no data"). Field capacity sits at
+-- raw fcRaw (the encode of 0.8). One raw step below it holds TAW / (fcRaw -
+-- rawMin) mm; one step above it holds aboveFC / (rawMax - fcRaw) mm. The plans
+-- below return ordered operations { op = "add"|"set", lo, hi, value } on raw
+-- ranges; each operation touches only pixels whose raw value is in [lo, hi]
+-- at the moment it runs, and the order guarantees no pixel is moved twice.
+-- The engine clamps an add at 0 and 255; raw 0 must never be reached, so a
+-- loss larger than a pixel's water is a set to rawMin on the low band.
+-- ============================================================
+
+local function roundHalf(x)
+    return math.floor(x + 0.5)
+end
+
+--- The mm one raw step holds below and above field capacity.
+function WaterBalance.rawSteps(soil, rawMin, fcRaw, rawMax)
+    soil = soil or WaterBalance.SOILS.loamy
+    return soil.tawMm / (fcRaw - rawMin), soil.aboveFcMm / (rawMax - fcRaw)
+end
+
+--- Water in mm of a pixel at raw value r (the same steps as the band plans).
+function WaterBalance.rawToMm(r, soil, rawMin, fcRaw, rawMax)
+    soil = soil or WaterBalance.SOILS.loamy
+    local stepB, stepA = WaterBalance.rawSteps(soil, rawMin, fcRaw, rawMax)
+    if r <= fcRaw then return math.max(0, (r - rawMin) * stepB) end
+    return soil.tawMm + (math.min(r, rawMax) - fcRaw) * stepA
+end
+
+--- The nearest raw value for a water amount in mm.
+function WaterBalance.mmToRaw(mm, soil, rawMin, fcRaw, rawMax)
+    soil = soil or WaterBalance.SOILS.loamy
+    local stepB, stepA = WaterBalance.rawSteps(soil, rawMin, fcRaw, rawMax)
+    if mm <= soil.tawMm then return rawMin + roundHalf(math.max(0, mm) / stepB) end
+    return math.min(rawMax, fcRaw + roundHalf((mm - soil.tawMm) / stepA))
+end
+
+local function truncate(x)
+    if x >= 0 then return math.floor(x) end
+    return -math.floor(-x)
+end
+
+--- Plan one tick's net water change (mm, signed) on the map. carryBelow and
+--- carryAbove are each band's sub-step remainder in mm. Returns ops and the
+--- new carries. At exactly field capacity a pixel gains in the band above it
+--- and loses in the band below it.
+function WaterBalance.planNetBands(netMm, carryBelow, carryAbove, soil, rawMin, fcRaw, rawMax)
+    local stepB, stepA = WaterBalance.rawSteps(soil, rawMin, fcRaw, rawMax)
+    local pb = (carryBelow or 0) + (netMm or 0)
+    local pa = (carryAbove or 0) + (netMm or 0)
+    local nB = truncate(pb / stepB)
+    local nA = truncate(pa / stepA)
+    local ops = {}
+    local function push(op, lo, hi, value)
+        if lo <= hi then ops[#ops + 1] = { op = op, lo = lo, hi = hi, value = value } end
+    end
+    if nB > 0 or nA > 0 then
+        -- Gain: the band at and above FC first, then pixels that cross FC
+        -- from below (capped at FC, the rest becomes water above FC), then the
+        -- rest of the band below.
+        if nA > 0 then push("add", fcRaw, rawMax, nA) end
+        if nB > 0 then
+            local r = math.max(rawMin, fcRaw - nB)
+            while r <= fcRaw - 1 do
+                local target = fcRaw + roundHalf((r + nB - fcRaw) * stepB / stepA)
+                if target > rawMax then target = rawMax end
+                local hi = r
+                while hi + 1 <= fcRaw - 1
+                    and math.min(rawMax, fcRaw + roundHalf((hi + 1 + nB - fcRaw) * stepB / stepA)) == target do
+                    hi = hi + 1
+                end
+                push("set", r, hi, target)
+                r = hi + 1
+            end
+            push("add", rawMin, fcRaw - 1 - nB, nB)
+        end
+    end
+    if nB < 0 or nA < 0 then
+        -- Loss: the band at and below FC first (a loss larger than a pixel's
+        -- water sets it to rawMin, never a plain add to 0), then pixels above FC
+        -- that cross it, then the rest of the band above.
+        local m = -math.min(0, nB)
+        if m > 0 then
+            push("set", rawMin, math.min(fcRaw, rawMin + m - 1), rawMin)
+            push("add", rawMin + m, fcRaw, -m)
+        end
+        local mA = -math.min(0, nA)
+        if mA > 0 then
+            local r = fcRaw + 1
+            while r <= math.min(rawMax, fcRaw + mA - 1) do
+                local below = (mA - (r - fcRaw)) * stepA
+                local target = math.max(rawMin, fcRaw - roundHalf(below / stepB))
+                local hi = r
+                while hi + 1 <= math.min(rawMax, fcRaw + mA - 1)
+                    and math.max(rawMin, fcRaw - roundHalf((mA - (hi + 1 - fcRaw)) * stepA / stepB)) == target do
+                    hi = hi + 1
+                end
+                push("set", r, hi, target)
+                r = hi + 1
+            end
+            push("add", fcRaw + mA, rawMax, -mA)
+        end
+    end
+    return ops, pb - nB * stepB, pa - nA * stepA
+end
+
+--- Drainage bands above field capacity: 0.80-0.85-0.90-0.95-1.00 of the
+--- published value. Each band drains by the water its middle holds.
+WaterBalance.DRAIN_BAND_EDGES = { 0.80, 0.85, 0.90, 0.95, 1.00 }
+
+--- Plan one tick of drainage on the map. carries[k] is band k's sub-step
+--- remainder in raw steps. encode(v) gives the raw value of a published value.
+--- Bands run from the lowest up, so a pixel moved down is not drained twice;
+--- no pixel is drained below field capacity.
+function WaterBalance.planDrainBands(carries, soil, realHours, encode, rawMax)
+    soil = soil or WaterBalance.SOILS.loamy
+    local edges = WaterBalance.DRAIN_BAND_EDGES
+    local fcRaw = encode(edges[1])
+    local _, stepA = WaterBalance.rawSteps(soil, 1, fcRaw, rawMax)
+    local frac = WaterBalance.drainFraction(soil, realHours)
+    local ops, out = {}, {}
+    for k = 1, #edges - 1 do
+        local lo = (k == 1) and (fcRaw + 1) or encode(edges[k])
+        local hi = (k == #edges - 1) and rawMax or (encode(edges[k + 1]) - 1)
+        local mid = (edges[k] + edges[k + 1]) / 2
+        local excessMm = (mid - edges[1]) / (1 - edges[1]) * soil.aboveFcMm
+        local c = (carries and carries[k] or 0) + excessMm * frac / stepA
+        local n = math.floor(c)
+        out[k] = c - n
+        if n > 0 and lo <= hi then
+            ops[#ops + 1] = { op = "set", lo = lo, hi = math.min(hi, fcRaw + n), value = fcRaw }
+            if fcRaw + n + 1 <= hi then
+                ops[#ops + 1] = { op = "add", lo = math.max(lo, fcRaw + n + 1), hi = hi, value = -n }
+            end
+        end
+    end
+    return ops, out
+end
+
+-- ============================================================
+-- DISPLAY
+-- ============================================================
+
+--- "NN mm (NN %)": the water in mm and as a share of field capacity.
+function WaterBalance.describe(value, soilType)
+    if type(value) ~= "number" then return nil end
+    local soil = WaterBalance.soil(soilType)
+    local mm = WaterBalance.valueToMm(value, soil)
+    return mm, 100 * mm / soil.tawMm
+end

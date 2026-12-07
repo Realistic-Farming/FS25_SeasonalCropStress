@@ -9,7 +9,7 @@
 --   nil when there is no source (no run, no charge),
 --   the LIFT term is neutral at LIFT_COEFF = 0.0 (bit-for-bit round-1),
 --   the charge line uses the getter and falls back flat on any nil.
---!load: src/IrrigationManager.lua, src/FinanceIntegration.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/FinanceIntegration.lua
 
 -- 1. THE GETTER'S CORE: base / pressure.
 do
@@ -71,7 +71,8 @@ do
 
   fi:chargeHourlyCosts(1)
   T.ok('charge.usesPricedDraw', #charged == 1)
-  T.near('charge.amountIsPriced', charged[1], 15 / 0.7, 1e-9)
+  -- SCS-273: the priced draw is per running real hour; a game hour runs f of them.
+  T.near('charge.amountIsPriced', charged[1], 15 / 0.7 * WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod), 1e-9)
 end
 
 -- 5. THE FLAT FALLBACK: a manager without the getter charges the old number.
@@ -88,7 +89,7 @@ do
 
   fi:chargeHourlyCosts(1)
   T.ok('charge.flatFallbackCharges', #charged == 1)
-  T.near('charge.flatFallbackIsFlat', charged[1], 15, 1e-9)
+  T.near('charge.flatFallbackIsFlat', charged[1], 15 * WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod), 1e-9)
 end
 
 T.summary()

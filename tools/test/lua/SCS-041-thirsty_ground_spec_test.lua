@@ -15,7 +15,7 @@
 -- Every decimal, field id, cell key and field-size probe below is synthetic and
 -- cited to the SDS contract rather than copied from production source. The real
 -- SCS soil coefficients used by Group C come from SoilMoistureSystem.SOIL_PARAMS.
---!load: src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/integrations/OptionScalingResolver.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/integrations/OptionScalingResolver.lua
 
 -- GROUP A: CURRENT SOURCE IS STILL UNBUILT.
 -- Current source: SoilMoistureSystem.lua:44-49, 163, 497-623, 893-950.
@@ -24,8 +24,9 @@ do
     -- SCS-041 shipped: all four named source surfaces now exist and Group A
     -- tests them (the constant, the raw door, the span-aware boundary and the
     -- provider-aware hour resolver). The pure contract lives in Groups B onward.
-    T.near("A1 shipped base-infiltration constant is 0.018",
-        SoilMoistureSystem.BASE_INFILTRATION_PER_HOUR, 0.018, 1e-12)
+    -- SCS-273: the base is the soil's infiltration in mm per real hour (x f).
+    T.eq("A1 shipped base infiltration: loam 15 mm per real hour",
+        SoilMoistureSystem.SOIL_PARAMS.loamy.infiltrationMmPerHour, 15)
     T.eq("A2 shipped private raw-water door is a function",
         type(SoilMoistureSystem._applyRawWaterAtCell), "function")
     T.eq("A3 shipped span-aware controlled boundary is a function",
@@ -460,13 +461,16 @@ end
 -- GROUP C: FIXED BASE, CURRENT SOIL COEFFICIENTS, COMPACTION AND RESTRICTION.
 -- Source literals: IrrigationManager.lua:260, SoilFertilizer Constants.lua:449-451,
 -- SoilMoistureSystem.lua:46-48. Formula: SDS 5.6.
+-- SCS-273: the shipped soil term is now the infiltration in mm per real hour
+-- (25 / 15 / 3); this group's model keeps the contract's unit-free soil factors
+-- (1.25 / 1.00 / 0.72) to check the formula's shape, and C1-C3 check the shipped mm.
 do
-    local sandy = SoilMoistureSystem.SOIL_PARAMS.sandy.rainAbsorb
-    local loamy = SoilMoistureSystem.SOIL_PARAMS.loamy.rainAbsorb
-    local clay = SoilMoistureSystem.SOIL_PARAMS.clay.rainAbsorb
-    T.near("C1 current sandy coefficient", sandy, 1.25, 1e-12)
-    T.near("C2 current loamy coefficient", loamy, 1.00, 1e-12)
-    T.near("C3 current clay coefficient", clay, 0.72, 1e-12)
+    local sandy, loamy, clay = 1.25, 1.00, 0.72
+    T.eq("C1 shipped sandy infiltration (mm per real hour)", SoilMoistureSystem.SOIL_PARAMS.sandy.infiltrationMmPerHour, 25)
+    T.eq("C2 shipped loamy infiltration", SoilMoistureSystem.SOIL_PARAMS.loamy.infiltrationMmPerHour, 15)
+    T.eq("C3 shipped clay infiltration", SoilMoistureSystem.SOIL_PARAMS.clay.infiltrationMmPerHour, 3)
+    T.near("C3b the shipped formula: base x (1 - compaction / 100) / restriction",
+        SoilMoistureSystem.capacityPerHour(15, 40, 2, 1.5), 15 * 0.6 / 1.5, 1e-12)
 
     T.near("C4 fixed Standard base infiltration", BASE_INFILTRATION_PER_HOUR, 0.018, 1e-12)
     local cap = capacityPerHour(sandy, 0, 2, 1.0)
@@ -499,7 +503,7 @@ local function normalArgs(overrides)
         providerCenterX = -2037,
         providerCenterZ = -2017,
         executionGrain = 2,
-        soilFactor = 1.0,
+        soilFactor = 1.0, baseMm = 0.018,
         compaction = 0,
         compactionGrain = 2,
     }

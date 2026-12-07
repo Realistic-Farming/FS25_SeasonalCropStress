@@ -29,33 +29,16 @@ WeatherIntegration.SEASON_WINTER = 3
 -- Season display names (English — UI uses i18n keys)
 WeatherIntegration.SEASON_NAMES = { [0]="Spring", [1]="Summer", [2]="Autumn", [3]="Winter" }
 
--- ============================================================
--- SCS-021 THE DRYING MODEL LEARNS WHAT HUMIDITY IS
--- The VPD multiplier: a hot dry wind takes moisture out faster than a
--- hot still muggy day. Constants, not settings; the future Agronomy
--- dial routes through the Option-Scaling Spine when it merges (the
--- EmergencyLoan.lua:26-29 pattern; neutral default until then).
--- Magnus-Tetens constants 17.27 and 237.3.
--- ============================================================
-WeatherIntegration.VPD_EXPONENT = 0.40
-WeatherIntegration.VPD_MOD_MIN  = 0.40
-WeatherIntegration.VPD_MOD_MAX  = 2.20
-WeatherIntegration.VPD_REF      = 0.6108 * math.exp(17.27 * 15.0 / (15.0 + 237.3)) * (1.0 - 0.65)  -- 15 C / 65 percent reference
+-- SCS-273: the day window and its fallbacks. The live window is
+-- environment.weather:getCurrentMinMaxTemperatures() (two numbers in every hour
+-- of the 2026-12-06 probe). Without it: the min and max of the last 24 hourly
+-- temperature reads; with fewer than 12 reads, the season's time-weighted mean
+-- window from the map's weather objects (else WaterBalance.SEASON_WINDOWS).
+WeatherIntegration.WINDOW_READS_KEPT = 24
+WeatherIntegration.WINDOW_READS_MIN  = 12
 
---- The VPD multiplier (SCS-021, SDS 4g). Tetens SVP, vpd = svp * (1 - humidity),
---- mod = (vpd / VPD_REF) ^ VPD_EXPONENT, clamped to the bands. Clamp AFTER the
---- exponent, BEFORE any composition. Pure, no guard logic inside.
----@param tempC number degrees Celsius
----@param humidityFrac number 0..1 (normalized once at the point of read)
----@return number
-function WeatherIntegration.computeVPDMultiplier(tempC, humidityFrac)
-    local svp  = 0.6108 * math.exp(17.27 * tempC / (tempC + 237.3))
-    local vpd  = svp * (1.0 - humidityFrac)
-    local mod  = (vpd / WeatherIntegration.VPD_REF) ^ WeatherIntegration.VPD_EXPONENT
-    if mod < WeatherIntegration.VPD_MOD_MIN then return WeatherIntegration.VPD_MOD_MIN end
-    if mod > WeatherIntegration.VPD_MOD_MAX then return WeatherIntegration.VPD_MOD_MAX end
-    return mod
-end
+-- Latitude when the map gives none (the base maps' latitude, degrees north).
+WeatherIntegration.DEFAULT_LATITUDE = 40.6
 
 -- ============================================================
 -- LOGGING HELPER
@@ -81,6 +64,9 @@ function WeatherIntegration.new(manager)
     -- Rain state: rainScale is the FS25 normalized rain intensity (0.0-1.0)
     self.rainScale        = 0.0
     self.isRaining        = false
+    -- SCS-273: hail and snow scales of the current slot (rain then brings no water).
+    self.hailScale        = 0.0
+    self.snowScale        = 0.0
 
     -- SCS-046 RAIN KEY SENSOR. A center-pivot rain key watches current rain at
     -- that machine. The read is WeatherGuard-first, base-game second, UNAVAILABLE
@@ -89,9 +75,17 @@ function WeatherIntegration.new(manager)
     self.rainKeyRainScale   = 0.0            -- normalized intensity (0.0-1.0)
     self.rainKeyIsRaining   = false
 
-    -- Accumulated rain for the current hour (in moisture fraction units)
-    -- Calculated from rainScale * absorption coefficient
-    self.hourlyRainAmount = 0.0
+    -- SCS-273: rain in mm per real hour this hour (2.3 x rain scale while it
+    -- rains; 0 in hail and snow hours).
+    self.rainMmPerRealHour = 0.0
+
+    -- SCS-273: the day window (min, max C) and where it came from
+    -- ("WINDOW" | "READS" | "SEASON"), the last 24 hourly temperature reads, and
+    -- the season windows read from the map's weather objects (nil until read).
+    self.tempWindowMin, self.tempWindowMax, self.tempWindowSource = nil, nil, nil
+    self.temperatureReads = {}
+    self.seasonWindows = nil
+    self._windowWarned = false
 
     -- Optional mod integration flags
     self.realisticWeatherActive = false
@@ -192,25 +186,224 @@ function WeatherIntegration:update()
     -- Temperature - check RealisticWeather first, then fall back to vanilla
     self.currentTemp = self:getTemperatureFromWeather()
 
-    -- Humidity (optional — used for extended forecast; fall back gracefully)
+    -- Humidity (optional; fall back gracefully). SCS-273: not in the water path
+    -- (crop demand is Hargreaves on the day window); the console status shows it.
     -- [SCS-021] unpacks both returns: the fraction and whether it was defaulted.
     -- currentHumidityDefaulted is never persisted; recomputed every tick.
     self.currentHumidity, self.currentHumidityDefaulted = self:getHumidity()
 
     -- Rain intensity
     self.rainScale, self.isRaining = self:getRainFromWeather()
+    self.hailScale, self.snowScale = self:getHailAndSnowScales()
 
-    -- Translate rain scale to moisture gain per hour.
-    -- Base: 0.012 moisture fraction per hour at rainScale=1.0
-    -- Heavy rain (scale ~1.5) gives 0.018/hr; drizzle (0.3) gives 0.0036/hr
-    self.hourlyRainAmount = self.isRaining and (0.012 * self.rainScale) or 0.0
+    -- SCS-273: rain in mm per real hour (2.3 mm x rain scale; nothing in a hail
+    -- or snow hour).
+    self.rainMmPerRealHour = WaterBalance.rainMm(self.rainScale, self.isRaining,
+        self.hailScale, self.snowScale, 1, 1)
+
+    -- SCS-273: the day window that drives the demand.
+    self:updateTemperatureWindow()
 
     if self.manager ~= nil and self.manager.debugMode then
         csLog(string.format(
-            "WeatherUpdate: Rain=%s Scale=%.3f Amount=%.4f",
-            tostring(self.isRaining), self.rainScale, self.hourlyRainAmount
+            "WeatherUpdate: Rain=%s Scale=%.3f Rain=%.2f mm/real h Window=%s/%s (%s)",
+            tostring(self.isRaining), self.rainScale, self.rainMmPerRealHour,
+            tostring(self.tempWindowMin), tostring(self.tempWindowMax), tostring(self.tempWindowSource)
         ))
     end
+end
+
+-- ============================================================
+-- SCS-273 THE DAY WINDOW, THE CALENDAR AND THE SPAN'S WATER
+-- ============================================================
+
+--- Hail and snow scales of the current slot, from the engine (0 when unread).
+function WeatherIntegration:getHailAndSnowScales()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    local w = env ~= nil and env.weather or nil
+    if w == nil then return 0.0, 0.0 end
+    local function read(name)
+        if type(w[name]) ~= "function" then return 0.0 end
+        local ok, v = pcall(w[name], w)
+        if ok and type(v) == "number" then return v end
+        return 0.0
+    end
+    return read("getHailFallScale"), read("getSnowFallScale")
+end
+
+--- The season index 0..3 (spring..winter) of the current period, by hemisphere.
+function WeatherIntegration:getSeasonOfPeriod()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    local period = env ~= nil and tonumber(env.currentPeriod) or nil
+    if period == nil then return self.currentSeason or 0 end
+    return math.floor((math.floor(period) - 1) / 3) % 4
+end
+
+--- The season windows from the map's weather objects: each variation's window
+--- weighted by its object's weight, its own weight and its mean hours (so the
+--- mean is over time, as the engine draws the slots). nil when unreadable.
+function WeatherIntegration.readSeasonWindows(weather)
+    if type(weather) ~= "table" or type(weather.weatherObjects) ~= "table" then return nil end
+    local out = {}
+    for season = 0, 3 do
+        local objs = weather.weatherObjects[season + 1]
+        if type(objs) ~= "table" then return nil end
+        local sumW, sumMin, sumMax = 0, 0, 0
+        local objTotal = 0
+        for _, o in ipairs(objs) do objTotal = objTotal + (tonumber(o.weight) or 0) end
+        for _, o in ipairs(objs) do
+            local vars = o.variations
+            local ow = tonumber(o.weight) or 0
+            if type(vars) == "table" and ow > 0 and objTotal > 0 then
+                local varTotal = 0
+                for _, v in ipairs(vars) do varTotal = varTotal + (tonumber(v.weight) or 0) end
+                for _, v in ipairs(vars) do
+                    local vw = tonumber(v.weight) or 0
+                    local hours = ((tonumber(v.minHours) or 0) + (tonumber(v.maxHours) or 0)) / 2
+                    local tMin, tMax = tonumber(v.minTemperature), tonumber(v.maxTemperature)
+                    if varTotal > 0 and vw > 0 and hours > 0 and tMin ~= nil and tMax ~= nil then
+                        local w = (ow / objTotal) * (vw / varTotal) * hours
+                        sumW = sumW + w
+                        sumMin = sumMin + w * tMin
+                        sumMax = sumMax + w * tMax
+                    end
+                end
+            end
+        end
+        if sumW <= 0 then return nil end
+        out[season] = { sumMin / sumW, sumMax / sumW }
+    end
+    return out
+end
+
+--- Expected rain in mm per real hour of a season, and the share of hours with
+--- rain, from the map's weather objects (time-weighted like readSeasonWindows;
+--- hail and snow bring none). nil when unreadable.
+function WeatherIntegration.readSeasonRainMm(weather, season)
+    if type(weather) ~= "table" or type(weather.weatherObjects) ~= "table" then return nil end
+    local objs = weather.weatherObjects[season + 1]
+    if type(objs) ~= "table" then return nil end
+    local objTotal, sumW, sumRain, sumWet = 0, 0, 0, 0
+    for _, o in ipairs(objs) do objTotal = objTotal + (tonumber(o.weight) or 0) end
+    for _, o in ipairs(objs) do
+        local ow = tonumber(o.weight) or 0
+        if type(o.variations) == "table" and ow > 0 and objTotal > 0 then
+            local varTotal = 0
+            for _, v in ipairs(o.variations) do varTotal = varTotal + (tonumber(v.weight) or 0) end
+            for _, v in ipairs(o.variations) do
+                local vw = tonumber(v.weight) or 0
+                local hours = ((tonumber(v.minHours) or 0) + (tonumber(v.maxHours) or 0)) / 2
+                if varTotal > 0 and vw > 0 and hours > 0 then
+                    local w = (ow / objTotal) * (vw / varTotal) * hours
+                    local rain = type(v.rain) == "table" and v.rain or {}
+                    local mm = WaterBalance.rainMm(tonumber(rain.rainfallScale) or 0, true,
+                        tonumber(rain.hailfallScale) or 0, tonumber(rain.snowfallScale) or 0, 1, 1)
+                    sumW = sumW + w
+                    sumRain = sumRain + w * mm
+                    if mm > 0 then sumWet = sumWet + w end
+                end
+            end
+        end
+    end
+    if sumW <= 0 then return nil end
+    return sumRain / sumW, sumWet / sumW
+end
+
+--- Read the live day window; keep the hourly temperature reads for the
+--- fallback. Warns once per session when the live window is missing.
+function WeatherIntegration:updateTemperatureWindow()
+    local reads = self.temperatureReads
+    if reads == nil then
+        reads = {}
+        self.temperatureReads = reads
+    end
+    if type(self.currentTemp) == "number" then
+        reads[#reads + 1] = self.currentTemp
+        while #reads > WeatherIntegration.WINDOW_READS_KEPT do table.remove(reads, 1) end
+    end
+
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    local w = env ~= nil and env.weather or nil
+    local tMin, tMax
+    if w ~= nil and type(w.getCurrentMinMaxTemperatures) == "function" then
+        local ok, a, b = pcall(w.getCurrentMinMaxTemperatures, w)
+        if ok and type(a) == "number" and type(b) == "number" and a == a and b == b then
+            tMin, tMax = math.min(a, b), math.max(a, b)
+        end
+    end
+    if tMin ~= nil then
+        self.tempWindowMin, self.tempWindowMax, self.tempWindowSource = tMin, tMax, "WINDOW"
+        return
+    end
+
+    if not self._windowWarned then
+        self._windowWarned = true
+        csLog("WeatherIntegration: no temperature window from the weather; crop demand uses the "
+            .. "last 24 hourly temperature reads, or the season's mean window")
+    end
+    if #reads >= WeatherIntegration.WINDOW_READS_MIN then
+        local lo, hi = math.huge, -math.huge
+        for _, t in ipairs(reads) do
+            if t < lo then lo = t end
+            if t > hi then hi = t end
+        end
+        self.tempWindowMin, self.tempWindowMax, self.tempWindowSource = lo, hi, "READS"
+        return
+    end
+    if self.seasonWindows == nil and w ~= nil then
+        self.seasonWindows = WeatherIntegration.readSeasonWindows(w)
+    end
+    local season = self:getSeasonOfPeriod()
+    local win = (self.seasonWindows ~= nil and self.seasonWindows[season])
+        or WaterBalance.SEASON_WINDOWS[season] or WaterBalance.SEASON_WINDOWS[0]
+    self.tempWindowMin, self.tempWindowMax, self.tempWindowSource = win[1], win[2], "SEASON"
+end
+
+--- The day window driving the demand: tMin, tMax, source.
+function WeatherIntegration:getTemperatureWindow()
+    if self.tempWindowMin == nil then
+        local win = WaterBalance.SEASON_WINDOWS[self:getSeasonOfPeriod()] or WaterBalance.SEASON_WINDOWS[0]
+        return win[1], win[2], "SEASON"
+    end
+    return self.tempWindowMin, self.tempWindowMax, self.tempWindowSource
+end
+
+--- Latitude of the map in degrees (environment.daylight.latitude, probe P2).
+function WeatherIntegration:getLatitude()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    local lat = env ~= nil and env.daylight ~= nil and env.daylight.latitude or nil
+    if type(lat) ~= "number" or lat ~= lat then return WeatherIntegration.DEFAULT_LATITUDE end
+    return lat
+end
+
+--- Rain in mm over `wetHours` game hours of the span (each game hour is f real hours).
+function WeatherIntegration:getRainMm(wetHours, f)
+    return WaterBalance.rainMm(self.rainScale, self.isRaining, self.hailScale, self.snowScale, wetHours, f)
+end
+
+--- Reference evapotranspiration in mm over the span of the tick that fires now:
+--- the `hours` game hours before the current hour, each standing for f real
+--- hours of the same hour of day. `wetHours` of them are rain hours while it rains.
+function WeatherIntegration:getSpanReferenceEt(hours, f, wetHours)
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    if env == nil then return 0.0 end
+    local tMin, tMax = self:getTemperatureWindow()
+    return WaterBalance.spanReferenceEt({
+        tMin = tMin, tMax = tMax, latitude = self:getLatitude(),
+        period = env.currentPeriod, dayInPeriod = env.currentDayInPeriod,
+        daysPerPeriod = env.daysPerPeriod, hour = env.currentHour,
+        hours = hours, f = f, wetHours = self.isRaining and (wetHours or hours) or 0,
+    })
+end
+
+--- Reference evapotranspiration of one real day at today's date and window, mm.
+function WeatherIntegration:getReferenceEtDayMm(tMin, tMax)
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    if tMin == nil then tMin, tMax = self:getTemperatureWindow() end
+    local lat = self:getLatitude()
+    local doy = WaterBalance.dayOfYear(env and env.currentPeriod or 1, env and env.currentDayInPeriod or 1,
+        env and env.daysPerPeriod or 1, 12, lat)
+    return WaterBalance.hargreaves(tMin, tMax, WaterBalance.raDayMm(lat, doy))
 end
 
 -- ============================================================
@@ -473,51 +666,6 @@ function WeatherIntegration:getRainKeyInputState()
     return self.rainKeyInputState
 end
 
--- Evaporation multiplier for the current hour, combining temperature and season.
--- Returns a float (typically 0.2 – 2.5). Used by SoilMoistureSystem.
-function WeatherIntegration:getHourlyEvapMultiplier()
-    -- [SCS-021] THE HONESTY GUARD: absent real humidity data, this feature IS
-    -- the shipped behaviour, bit for bit. Only with a live (non-defaulted) read
-    -- does the VPD term replace the temperature-only linear term.
-    if self.currentHumidityDefaulted then
-        -- Temperature component: +3% per °C above 15°C
-        local tempMod = 1.0 + math.max(0.0, (self.currentTemp - 15.0) * 0.03)
-
-        -- Season component
-        local seasonMods = { [0]=0.80, [1]=1.40, [2]=0.90, [3]=0.20 }
-        local seasonMod  = seasonMods[self.currentSeason] or 1.0
-
-        local multiplier = tempMod * seasonMod
-
-        -- Significant reduction during rain (90% lower evaporation)
-        if self.isRaining then
-            multiplier = multiplier * 0.10
-        end
-
-        return multiplier
-    end
-
-    -- The VPD term, on the same season and rain frame. The helper is fed the
-    -- current temperature and the live humidity; the season lookup and the rain
-    -- switch move NOT AT ALL.
-    local seasonMods = { [0]=0.80, [1]=1.40, [2]=0.90, [3]=0.20 }
-    local seasonMod  = seasonMods[self.currentSeason] or 1.0
-
-    local multiplier = WeatherIntegration.computeVPDMultiplier(self.currentTemp, self.currentHumidity) * seasonMod
-
-    -- Significant reduction during rain (90% lower evaporation)
-    if self.isRaining then
-        multiplier = multiplier * 0.10
-    end
-
-    return multiplier
-end
-
--- Returns the moisture gain per hour from current rainfall.
-function WeatherIntegration:getHourlyRainAmount()
-    return self.hourlyRainAmount
-end
-
 function WeatherIntegration:getCurrentSeason()
     return self.currentSeason
 end
@@ -546,16 +694,16 @@ end
 --
 -- CONCLUSION: All projections below are APPROXIMATIONS based on:
 --   Day 1-2 : cloud coverage signal + current rain state + rain duration heuristic
---   Day 3+  : season-based mean rain probability only
---   All days: season-typical daily mean temperature for evap (not snapshot)
+--   Day 3+  : the season's expected rain from the map's weather objects
+--   All days: the season's mean day window for the demand (not a snapshot)
 --
 -- isForecastApproximate() always returns true. HUD must show visual indicator.
 -- ============================================================
 
--- Season-typical DAILY MEAN temperatures used for projected evap calculations.
--- Using daily means avoids snapshot bias (e.g. midday reads skewing all-day projection).
--- 0=spring, 1=summer, 2=autumn, 3=winter
-WeatherIntegration.SEASON_MEAN_TEMP = { [0]=12.0, [1]=22.0, [2]=10.0, [3]=2.0 }
+-- SCS-273: the forecast's rain per raining real hour when the map's weather
+-- objects cannot be read: the 0.010 of the store it used before, on a loam store
+-- (0.010 x 155 / 0.8 mm).
+WeatherIntegration.FORECAST_RAIN_MM_PER_RAIN_HOUR = 0.010 * 155 / 0.8
 
 -- Seasonal baseline rain probability (fraction of hours with rain, season average).
 -- 0=spring(wettest), 1=summer(dry), 2=autumn(high), 3=winter(moderate)
@@ -642,8 +790,8 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
     if soilSystem.fieldData ~= nil and soilSystem.fieldData[fieldId] ~= nil then
         soilType = soilSystem.fieldData[fieldId].soilType or "loamy"
     end
-    local soilParams = SoilMoistureSystem.SOIL_PARAMS[soilType]
-        or SoilMoistureSystem.SOIL_PARAMS.loamy
+    local soil = WaterBalance.soil(soilType)
+    local f = WaterBalance.currentTimeFactor()
 
     -- Cloud coverage (confirmed FS25 API: env.cloudUpdater:getCloudCoverage() → 0.0-1.0)
     local cloudCoverage = 0.0
@@ -654,38 +802,41 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
         if ok and val ~= nil then cloudCoverage = val end
     end
 
-    local season      = self.currentSeason
+    -- SCS-273: the season's weather from the map's weather objects: its mean day
+    -- window and its expected rain. Fallback: the constants this forecast used
+    -- before (a raining hour of 0.010 of a loam store = 1.94 mm, x the season's
+    -- rain probability).
+    local season = self:getSeasonOfPeriod()
+    local weather = env ~= nil and env.weather or nil
+    if self.seasonWindows == nil and weather ~= nil then
+        self.seasonWindows = WeatherIntegration.readSeasonWindows(weather)
+    end
+    local win = (self.seasonWindows ~= nil and self.seasonWindows[season])
+        or WaterBalance.SEASON_WINDOWS[season] or WaterBalance.SEASON_WINDOWS[0]
     local baseRainProb = WeatherIntegration.SEASON_RAIN_PROB[season] or 0.25
-
-    -- Typical moderate-rain moisture gain per raining hour (soil-independent)
-    local typicalRainPerHour = 0.010
-
-    -- Irrigation contribution (assumes currently active systems keep running)
-    local irrigPerHour = 0.0
-    if self.manager ~= nil and self.manager.irrigationManager ~= nil then
-        irrigPerHour = self.manager.irrigationManager:getIrrigationRateForField(fieldId)
+    local seasonRainMm, seasonWetShare = WeatherIntegration.readSeasonRainMm(weather, season)
+    local rainPerRainHour = WeatherIntegration.FORECAST_RAIN_MM_PER_RAIN_HOUR
+    if seasonRainMm ~= nil and seasonWetShare ~= nil and seasonWetShare > 0 then
+        rainPerRainHour = seasonRainMm / seasonWetShare
+    else
+        seasonRainMm = rainPerRainHour * baseRainProb
     end
 
-    -- ── Projected evaporation uses the drying window WHOLE (SCS-021, 4e):
-    -- the same VPD helper, fed the forecast day's own humidity from WeatherGuard
-    -- and the season's mean temperature. A nil forecast humidity keeps the
-    -- linear term for that day, silently. WeatherGuard is resolved exactly as
-    -- getTemperatureFromWeather does; nil from either keeps the linear term.
-    local meanTemp       = WeatherIntegration.SEASON_MEAN_TEMP[season] or 15.0
-    local tempModMean    = 1.0 + math.max(0.0, (meanTemp - 15.0) * 0.03)
-    local seasonMods     = { [0]=0.80, [1]=1.40, [2]=0.90, [3]=0.20 }
-    local seasonEvapMod  = seasonMods[season] or 1.0
+    -- Irrigation contribution (assumes currently active systems keep running):
+    -- the published rate is store per game hour x f on the loam basis.
+    local irrigMmPerGameHour = 0.0
+    if self.manager ~= nil and self.manager.irrigationManager ~= nil then
+        irrigMmPerGameHour = (self.manager.irrigationManager:getIrrigationRateForField(fieldId) or 0)
+            * IrrigationManager.MM_PER_STORE_UNIT
+    end
 
-    local forecastWg = g_currentMission and g_currentMission.weatherGuard
-
-    -- SCS-249: the same crop water use as SoilMoistureSystem:hourlyUpdate. Only
-    -- the transpiration share follows Kcb; the crop and stage of today are used
-    -- for the whole projection. No Kcb (or no CropCoefficient) keeps factor 1.0.
-    local cropWaterFactor = 1.0
+    -- Demand: the same referenceEt the hourly path uses, on the season's mean
+    -- window over a whole day, and the same crop split (SCS-249).
+    local demandPerRealDay = self:getReferenceEtDayMm(win[1], win[2])
     if CropCoefficient ~= nil then
         local kcb = CropCoefficient.forField(self.manager and self.manager.fieldById, fieldId)
-        local share = SoilMoistureSystem.TRANSPIRATION_SHARE or 0.5
-        cropWaterFactor = (1 - share) + share * kcb
+        demandPerRealDay = WaterBalance.cropDemandMm(demandPerRealDay, kcb, 1.0,
+            SoilMoistureSystem.TRANSPIRATION_SHARE or 0.5)
     end
 
     -- ── Rain duration heuristic for near-term signal (day 1-2).
@@ -698,7 +849,7 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
     end
 
     local projections = {}
-    local moisture    = current
+    local water = WaterBalance.valueToMm(current, soil)
 
     for day = 1, days do
         local rainPerHour
@@ -718,36 +869,18 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
             if day == 2 then
                 nearRainProb = nearRainProb * 0.65 + baseRainProb * 0.35
             end
-            local sourceRate = (self.hourlyRainAmount > 0) and self.hourlyRainAmount
-                                                            or typicalRainPerHour
+            local nowRate = self.rainMmPerRealHour or 0
+            local sourceRate = (nowRate > 0) and nowRate or rainPerRainHour
             rainPerHour = sourceRate * nearRainProb
-
         else
-            -- Medium/far-term (day 3+): seasonal probability baseline only.
-            rainPerHour = typicalRainPerHour * baseRainProb
+            -- Medium/far-term (day 3+): the season's expected rain.
+            rainPerHour = seasonRainMm
         end
 
-        -- [SCS-021] The per-day evap term: VPD multiplier over the drying
-        -- window's own humidity when WeatherGuard has a forecast for that day;
-        -- otherwise the linear term exactly as before. nil from either keeps the
-        -- linear term for that day, silently (spec claim 6).
-        local projEvapMult = tempModMean * seasonEvapMod  -- no rain reduction: projection spans whole day
-        if forecastWg ~= nil and type(forecastWg.getForecastHumidity) == "function" then
-            local okH, forecastHumidity = pcall(forecastWg.getForecastHumidity, forecastWg, day)
-            if okH and type(forecastHumidity) == "number" then
-                projEvapMult = WeatherIntegration.computeVPDMultiplier(meanTemp, forecastHumidity) * seasonEvapMod
-            end
-        end
-
-        local evapPerHour = SoilMoistureSystem.BASE_EVAP_RATE
-            * projEvapMult
-            * soilParams.evapMod
-            * cropWaterFactor
-
-        local rainGain  = rainPerHour * soilParams.rainAbsorb
-        local netHourly = rainGain + irrigPerHour - evapPerHour
-        moisture = math.max(0.0, math.min(1.0, moisture + netHourly * 24))
-        projections[day] = moisture
+        -- One game day is 24 x f real hours of rain, irrigation, demand and drainage.
+        water = WaterBalance.stepMm(water, rainPerHour * 24 * f + irrigMmPerGameHour * 24,
+            demandPerRealDay * f, soil, 24 * f)
+        projections[day] = WaterBalance.mmToValue(water, soil)
     end
 
     return projections

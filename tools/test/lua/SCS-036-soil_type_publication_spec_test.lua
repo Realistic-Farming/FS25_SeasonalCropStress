@@ -12,7 +12,7 @@
 --   an unknown class returns nil, NEVER a substitute,
 --   an absent soilType key is detectable; a hardcoded "loamy" was not,
 --   the backfill is idempotent and its count includes backfilled records.
---!load: src/SoilMoistureSystem.lua, src/CropStressManager.lua, src/events/CropStressMoistureInitEvent.lua, src/integrations/CropStressNetworkSyncBridge.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/CropStressManager.lua, src/events/CropStressMoistureInitEvent.lua, src/integrations/CropStressNetworkSyncBridge.lua
 
 -- 1. THE GETTER: pull-only, nil on a missing system or a missing record.
 do

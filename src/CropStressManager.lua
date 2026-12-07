@@ -495,7 +495,6 @@ function CropStressManager:applySettings()
     if self.hudOverlay.isVisible ~= self.settings.hudVisible then
         self.hudOverlay:toggle()
     end
-    self.soilSystem:setEvapMultiplier(self.settings:getTotalEvapMultiplier())
     self.soilSystem:setCriticalThreshold(self.settings.criticalThreshold)
     self.stressModifier:setRateMultiplier(self.settings:getDifficultyStressMultiplier())
     self.stressModifier:setMaxYieldLoss(self.settings.maxYieldLoss)
@@ -744,8 +743,8 @@ function CropStressManager:onHourlyTick(elapsedHours)
                     local sys = self.irrigationManager.systems[id]
                     if sys ~= nil and not (sys.rainKeyFitted == true)
                        and self.irrigationManager.applyGainToSystemCoverage ~= nil then
-                        local gain = (sys.flowRatePerHour or 0)
-                            * (sys.pressureMultiplier or 0) * servedHours
+                        -- SCS-273: mm of water for the served game hours (x f).
+                        local gain = self.irrigationManager:getApplicationMm(sys, servedHours)
                         if gain > 0 then
                             local evidence = self.irrigationManager:applyGainToSystemCoverage(sys, gain)
                             if evidence.wholeActLegacy then
@@ -1025,6 +1024,11 @@ function CropStressManager:tryRestoreMissionWater()
     restore.result = result
     restore.applied = true
 
+    -- SCS-273 (decision A-8): a loaded save from before the millimetre model holds
+    -- store values from the old drying, which mean nothing in mm. Reset them once,
+    -- here (after the barrier applied them, before a fresh map seeds from them).
+    self:resetOldWaterModel()
+
     -- SCS-039: a FRESH native map seeds once from the fallback store so the
     -- overlay is not blank until the first write. A map restored from its own
     -- generation image is skipped: it is already the per-pixel truth.
@@ -1044,6 +1048,52 @@ function CropStressManager:tryRestoreMissionWater()
     self:markMissionWaterDirty()
     csLog(string.format("CropStressManager: restore barrier applied (%s); water routes enabled",
         result ~= nil and tostring(result.mode) or "no handler"))
+    return true
+end
+
+--- SCS-273 (decision A-8, spec part A section 6): the one-time reset of a save
+--- from before the millimetre model. Server only; a loaded savegame only
+--- (missionInfo.isValid: a new career has no old values); only when the loaded
+--- save does not say waterModel="mm1". Each field's water goes to the current
+--- season's start value (cells and pending stores with it), the absorption
+--- window rows are cleared (they hold old-unit amounts), and the saved crop
+--- stress goes to 0 (stress built on the old store means nothing on the new one).
+--- Returns true when it reset.
+function CropStressManager:resetOldWaterModel()
+    if g_server == nil then return false end
+    local mi = g_currentMission ~= nil and g_currentMission.missionInfo or nil
+    if mi == nil or mi.isValid ~= true then return false end
+    if self.saveLoad ~= nil and type(self.saveLoad.getLoadedWaterModel) == "function"
+       and self.saveLoad:getLoadedWaterModel() == SaveLoadHandler.WATER_MODEL then
+        return false
+    end
+    local soil = self.soilSystem
+    if soil == nil or type(soil.fieldData) ~= "table" then return false end
+    local env = g_currentMission.environment
+    local season = env ~= nil and env.currentSeason or 0
+    if type(season) == "number" and season >= 1 and season <= 4 then season = season - 1 end
+    local start = SoilMoistureSystem.SEASON_START_MOISTURE[season] or 0.50
+    local count = 0
+    for fieldId, d in pairs(soil.fieldData) do
+        if type(d.cells) == "table" then
+            for _, row in pairs(d.cells) do
+                for _, cell in pairs(row) do cell.moisture = start end
+            end
+            d.cellSum = start * (d.cellCount or 0)
+        end
+        soil:_markAggregateCurrent(d, start)
+        d.mapPending, d.mapPendingAbove, d.mapDrainCarry = 0, nil, nil
+        count = count + 1
+    end
+    soil._mapWaterPending = {}
+    if type(soil._absorption) == "table" then soil._absorption.cells = {} end
+    if self.stressModifier ~= nil and type(self.stressModifier.fieldStress) == "table" then
+        for fieldId in pairs(self.stressModifier.fieldStress) do
+            self.stressModifier.fieldStress[fieldId] = 0
+        end
+    end
+    csLog(string.format("CropStressManager: save from the old water model: %d fields reset once to the "
+        .. "season start (%.0f%%), saved crop stress cleared", count, start * 100))
     return true
 end
 
@@ -1375,14 +1425,34 @@ function CropStressManager:getTemperature()
     return self.weatherIntegration:getCurrentTemp() or 15.0
 end
 
--- Evaporative demand for the current hour: the temperature+season evaporation
--- multiplier (typically ~0.2 cool/humid .. ~2.5 hot/dry; ~90% lower while
--- raining). The map-wide heat/drought pressure signal for SCS-010/013 to
--- compose their own response from. Neutral 1.0 without weather data.
+-- Evaporative demand: today's reference evapotranspiration (FAO-56 Hargreaves on
+-- the live day window, a whole day of sun) relative to a clear midsummer day on
+-- the base maps (4.63 mm = 1.0); about 0.1 in winter, 1.0-1.5 in a summer heat
+-- spell; x 0.1 while raining. The map-wide heat/drought pressure signal for
+-- SCS-010/013 to compose their own response from. Neutral 1.0 without weather
+-- data. SCS-273: it no longer scales the water (the water uses mm directly).
 function CropStressManager:getEvaporativeDemand()
     if self:isSwitchedOff() then return nil end   -- [MAINTENANCE row 269]
-    if self.weatherIntegration == nil then return 1.0 end
-    return self.weatherIntegration:getHourlyEvapMultiplier() or 1.0
+    local wi = self.weatherIntegration
+    if wi == nil or type(wi.getReferenceEtDayMm) ~= "function" then return 1.0 end
+    local day = wi:getReferenceEtDayMm()
+    if type(day) ~= "number" then return 1.0 end
+    if wi.isRaining then day = day * WaterBalance.RAIN_HOUR_ET_FACTOR end
+    return day / WaterBalance.DEMAND_REFERENCE_MM_PER_DAY
+end
+
+--- SCS-273 (spec part A, section 8): a field's water in mm. Returns
+--- { mm, tawMm, aboveFcMm, fieldCapacity = 0.8 } or nil when the field has no
+--- current value. With a position, the cell or pixel there.
+function CropStressManager:getFieldWater(fieldId, x, z)
+    if self:isSwitchedOff() then return nil end
+    if self.soilSystem == nil then return nil end
+    local v = self.soilSystem:getMoisture(fieldId, x, z)
+    if type(v) ~= "number" then return nil end
+    local d = self.soilSystem.fieldData[fieldId]
+    local soil = WaterBalance.soil(d ~= nil and d.soilType or nil)
+    return { mm = WaterBalance.valueToMm(v, soil), tawMm = soil.tawMm, aboveFcMm = soil.aboveFcMm,
+             fieldCapacity = WaterBalance.FC_VALUE }
 end
 
 -- True when SCS is charging irrigation operating costs (the player has not disabled
@@ -1908,22 +1978,25 @@ end
 --- result to clients. Moisture and stress are server-authoritative (SCS #191).
 function CropStressManager:runHeatSimulation(days)
     if g_server == nil then return false end
-    -- Temporarily override weather state for the simulation
-    local savedTemp = self.weatherIntegration.currentTemp
-    local savedRain = self.weatherIntegration.hourlyRainAmount
+    -- Temporarily override weather state for the simulation: an extreme heat
+    -- window and no rain. SCS-273: each simulated day is one 24-hour span, so the
+    -- demand follows a whole day of sun (an hourly loop would repeat the current
+    -- hour of day 24 times).
+    local wi = self.weatherIntegration
+    local saved = { wi.currentTemp, wi.isRaining, wi.rainScale, wi.rainMmPerRealHour,
+                    wi.tempWindowMin, wi.tempWindowMax, wi.tempWindowSource }
 
-    self.weatherIntegration.currentTemp      = 38.0  -- extreme heat
-    self.weatherIntegration.hourlyRainAmount = 0.0   -- no rain
+    wi.currentTemp = 38.0
+    wi.isRaining, wi.rainScale, wi.rainMmPerRealHour = false, 0.0, 0.0
+    wi.tempWindowMin, wi.tempWindowMax, wi.tempWindowSource = 26.0, 38.0, "WINDOW"
 
     for _ = 1, days do
-        for _ = 1, 24 do
-            self.soilSystem:hourlyUpdate(self.weatherIntegration)
-            self.stressModifier:hourlyUpdate()
-        end
+        self.soilSystem:hourlyUpdate(wi, 24)
+        self.stressModifier:hourlyUpdate(24)
     end
 
-    self.weatherIntegration.currentTemp      = savedTemp
-    self.weatherIntegration.hourlyRainAmount = savedRain
+    wi.currentTemp, wi.isRaining, wi.rainScale, wi.rainMmPerRealHour,
+        wi.tempWindowMin, wi.tempWindowMax, wi.tempWindowSource = unpack(saved, 1, 7)
 
     -- A client admin's request would otherwise show nothing until the next hour.
     self:pushMoistureToClients()

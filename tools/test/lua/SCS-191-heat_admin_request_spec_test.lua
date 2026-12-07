@@ -1,4 +1,4 @@
---!load: src/SoilMoistureSystem.lua, src/events/CropStressMoistureInitEvent.lua, src/CropStressManager.lua, src/settings/CropStressSettingsPanel.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/events/CropStressMoistureInitEvent.lua, src/CropStressManager.lua, src/settings/CropStressSettingsPanel.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua
 -- SCS #191 follow-up (Design d3c0626, Bob intake 82af751): a client admin's Simulate
 -- Heat Wave sends CropStressHeatRequestEvent; the server re-checks master-user rights
 -- itself, validates days, runs the host simulation, pushes the result to clients and
@@ -26,9 +26,11 @@ local function heatManager()
     mgr.soilSystem = soil
     mgr.stressModifier = { fieldStress = {}, hourlyUpdate = function() counts.stress = counts.stress + 1 end }
     mgr.weatherIntegration = {
-        currentTemp = 20.0, hourlyRainAmount = 0.2,
-        getHourlyEvapMultiplier = function(self) return self.currentTemp > 30 and 2.0 or 1.0 end,
-        getHourlyRainAmount = function(self) return self.hourlyRainAmount end,
+        -- SCS-273: the weather hands the soil its span's rain and demand in mm.
+        currentTemp = 20.0, isRaining = true, rainScale = 0.2, rainMmPerRealHour = 0.46,
+        tempWindowMin = 12.0, tempWindowMax = 20.0, tempWindowSource = "WINDOW",
+        getRainMm = function(self, wetHours) return self.isRaining and self.rainMmPerRealHour * (wetHours or 1) or 0 end,
+        getSpanReferenceEt = function(self, hours) return ((self.tempWindowMax or 0) > 30 and 2.0 or 1.0) * (hours or 1) end,
     }
     local popups = {}
     mgr.settingsPanel = setmetatable({}, { __index = CropStressSettingsPanel })
@@ -79,8 +81,9 @@ group("S server", function()
     local master = connection({ master = true })
     local s = deliver(CropStressHeatRequestEvent.new(2), CropStressHeatRequestEvent, master)
     T.eq("S1a [reached: the request read cleanly off the stream]", tostring(s.typeErrors) .. ":" .. tostring(s.underflows), "0:0")
-    T.eq("S1b NAMED: a master user's request runs 24 x days soil hourly updates", counts.soil, 48)
-    T.eq("S1c and 24 x days stress hourly updates", counts.stress, 48)
+    -- SCS-273: each simulated day is one 24-hour span.
+    T.eq("S1b NAMED: a master user's request runs one 24-hour soil span per day", counts.soil, 2)
+    T.eq("S1c and one 24-hour stress span per day", counts.stress, 2)
     local reply = master.sent[1]
     T.eq("S1d and replies accepted to that connection", reply and (tostring(reply.accepted) .. ":" .. reply.code .. ":" .. reply.days), "true:OK:2")
     T.eq("S1e NAMED: the result is pushed to clients once", counts.broadcasts, 1)
@@ -98,7 +101,7 @@ group("S server", function()
     serverSide(counts)
     local localConn = connection({ isLocal = true })
     deliver(CropStressHeatRequestEvent.new(1), CropStressHeatRequestEvent, localConn)
-    T.eq("S3 a local connection is accepted", tostring(counts.soil) .. ":" .. localConn.sent[1].code, "24:OK")
+    T.eq("S3 a local connection is accepted", tostring(counts.soil) .. ":" .. localConn.sent[1].code, "1:OK")
 
     mgr, soil, counts = heatManager()
     serverSide(counts)
@@ -180,7 +183,7 @@ group("E end to end", function()
     serverSide(counts)
     local adminAtServer = connection({ master = true })
     deliver(request, CropStressHeatRequestEvent, adminAtServer)
-    T.eq("E1a [reached: the server ran the request]", counts.soil, 72)
+    T.eq("E1a [reached: the server ran the request]", counts.soil, 3)
 
     g_server = nil
     deliver(adminAtServer.sent[1], CropStressHeatResultEvent, connection({ isServer = true }))

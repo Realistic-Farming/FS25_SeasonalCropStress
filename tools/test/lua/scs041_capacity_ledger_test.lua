@@ -3,7 +3,7 @@
 -- spec bar's Groups C (capacityPerHour), E (planSpan) and D/F/G
 -- (_applyAbsorptionSpan) against the shipped functions, so the port is proven
 -- against the same contract numbers the pure model asserts.
---!load: src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua
 
 local function cappedSys(restriction)
   local s = SoilMoistureSystem.new({})
@@ -18,25 +18,27 @@ local function normalArgs(overrides)
     providerMode = "TRUTH", providerGrain = 2, cellKey = "TRUTH:2:10:20",
     fieldId = 1, cellX = 10, cellZ = 20,
     providerCenterX = -2037, providerCenterZ = -2017,
-    executionGrain = 2, soilFactor = 1.0, compaction = 0, compactionGrain = 2,
+    executionGrain = 2, soilFactor = 1.0, baseMm = 0.018, compaction = 0, compactionGrain = 2,
     rawWrite = function() return true end,
   }
   for k, v in pairs(overrides or {}) do args[k] = v end
   return args
 end
 
--- GROUP C: capacityPerHour (fixed base, soil, compaction, restriction).
+-- GROUP C: capacityPerHour (SCS-273: the soil's infiltration in mm for the
+-- game hour, compaction, restriction).
 do
   local CH = SoilMoistureSystem.capacityPerHour
-  T.near("C4 base", SoilMoistureSystem.BASE_INFILTRATION_PER_HOUR, 0.018, 1e-12)
-  T.near("C5 open sandy raises capacity", CH(1.25, 0, 2, 1.0), 0.0225, 1e-12)
-  T.near("C6 half-compacted clay linear", CH(0.72, 50, 2, 1.0), 0.00648, 1e-12)
-  T.near("C7 full compaction zero", CH(1.00, 100, 2, 1.0), 0, 1e-12)
-  T.near("C8 nil grain neutral not field fallback", CH(0.72, 90, nil, 1.0), 0.01296, 1e-12)
-  T.near("C9 relaxed divides", CH(1.00, 0, 2, 0.7), 0.018 / 0.7, 1e-12)
-  T.near("C10 standard identity", CH(1.00, 0, 2, 1.0), 0.018, 1e-12)
-  T.near("C11 punishing divides", CH(1.00, 0, 2, 1.4), 0.018 / 1.4, 1e-12)
-  local inv, reason = CH(1.00, 0, 2, 0)
+  local S = SoilMoistureSystem.SOIL_PARAMS
+  T.eq("C4 base: loam infiltrates 15 mm per real hour", S.loamy.infiltrationMmPerHour, 15)
+  T.near("C5 open sandy ground (25 mm per real hour) keeps it all", CH(S.sandy.infiltrationMmPerHour, 0, 2, 1.0), 25, 1e-12)
+  T.near("C6 half-compacted clay linear", CH(S.clay.infiltrationMmPerHour, 50, 2, 1.0), 1.5, 1e-12)
+  T.near("C7 full compaction zero", CH(15, 100, 2, 1.0), 0, 1e-12)
+  T.near("C8 nil grain neutral not field fallback", CH(3, 90, nil, 1.0), 3, 1e-12)
+  T.near("C9 relaxed divides", CH(15, 0, 2, 0.7), 15 / 0.7, 1e-12)
+  T.near("C10 standard identity", CH(15, 0, 2, 1.0), 15, 1e-12)
+  T.near("C11 punishing divides", CH(15, 0, 2, 1.4), 15 / 1.4, 1e-12)
+  local inv, reason = CH(15, 0, 2, 0)
   T.eq("C12 invalid restriction refuses", inv, nil)
   T.eq("C13 invalid restriction names refusal", reason, "INVALID_RESTRICTION")
 end

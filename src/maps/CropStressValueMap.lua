@@ -532,40 +532,14 @@ end
 --- Shift every written pixel of a field polygon by a WHOLE number of raw steps.
 --- The caller is responsible for having quantised the delta through
 --- quantiseDelta() first; a sub-step delta arriving here would floor to nothing.
+--- SCS-273: one parcel-union path for one polygon or several (applyRawOps). A
+--- gain clamps at the top (the engine clamps an add at 255, probe P3); a loss
+--- larger than a pixel's value sets it to RAW_MIN (published 0), never raw 0
+--- (no data) and never skipped.
 ---@return number applied  semantic amount actually applied (0 when nothing moved)
 function CropStressValueMap:applyDeltaToPolygon(vx, vz, n, delta)
-    if not self.available or delta == nil or delta == 0 then return 0 end
-    local def = CropStressValueMap.LAYER_DEF
-    local upr = unitsPerRaw(def)
-    local rawDelta = (delta >= 0) and math.floor(delta / upr + 0.5)
-                                   or -math.floor(-delta / upr + 0.5)
-    if rawDelta == 0 then return 0 end
-    if not self.hasExecuteAdd then return 0 end
-    if not self:_setPolygonRegion(vx, vz, n) then return 0 end
-
-    local m = self.modifier
-    local f = self.filter
-    local ok = pcall(function()
-        if f ~= nil then
-            -- Only touch written pixels, and never push one past the raw range
-            -- (which would wrap into the raw-0 no-data sentinel and read as a
-            -- hole in the field rather than as wet or dry ground).
-            if rawDelta > 0 then
-                f:setValueCompareParams(DensityValueCompareType.BETWEEN, RAW_MIN, RAW_MAX - rawDelta)
-            else
-                f:setValueCompareParams(DensityValueCompareType.BETWEEN, RAW_MIN - rawDelta, RAW_MAX)
-            end
-            m:executeAdd(rawDelta, f)
-        else
-            m:executeAdd(rawDelta)
-        end
-    end)
-    if not ok then
-        csvmLog("Moisture map: executeAdd unavailable; disabling the add path")
-        self.hasExecuteAdd = false
-        return 0
-    end
-    return rawDelta * upr
+    if vx == nil or n == nil or n < 3 then return 0 end
+    return self:applyDeltaToPolygons({ { vx = vx, vz = vz, n = n } }, delta)
 end
 
 --- The derived field aggregate: the mean of the written pixels inside a field
@@ -863,42 +837,102 @@ function CropStressValueMap:paintPolygons(polys, value)
 end
 
 --- Shift every written cell of the parcel union by a whole number of raw steps,
---- once per cell however the polygons overlap. One polygon: applyDeltaToPolygon,
---- unchanged. The caller has quantised the delta through quantiseDelta().
+--- once per cell however the polygons overlap (applyRawOps). The caller has
+--- quantised the delta through quantiseDelta(). A gain clamps at RAW_MAX; a loss
+--- larger than a cell's value floors it at RAW_MIN (SCS-273, probe P3).
 ---@return number applied  semantic amount actually applied (0 when nothing moved)
 function CropStressValueMap:applyDeltaToPolygons(polys, delta)
     if type(polys) ~= "table" or #polys == 0 then return 0 end
-    if #polys == 1 then
-        local p = polys[1]
-        return self:applyDeltaToPolygon(p.vx, p.vz, p.n, delta)
-    end
     if not self.available or delta == nil or delta == 0 then return 0 end
     local def = CropStressValueMap.LAYER_DEF
     local upr = unitsPerRaw(def)
     local rawDelta = (delta >= 0) and math.floor(delta / upr + 0.5)
                                    or -math.floor(-delta / upr + 0.5)
     if rawDelta == 0 then return 0 end
-    if not self.hasExecuteAdd then return 0 end
-    -- The written-range guard is a filter; without the filter class there is no
-    -- union add (the mask needs the same class), so nothing moves and nothing wraps.
-    if self.filter == nil then return 0 end
-    if not self:_bindUnion(polys) then return 0 end
-    local m, f = self.modifier, self.filter
-    local ok = pcall(function()
-        if rawDelta > 0 then
-            f:setValueCompareParams(DensityValueCompareType.BETWEEN, RAW_MIN, RAW_MAX - rawDelta)
-        else
-            f:setValueCompareParams(DensityValueCompareType.BETWEEN, RAW_MIN - rawDelta, RAW_MAX)
-        end
-        m:executeAdd(rawDelta, f, self.maskFilter)
-    end)
-    self:_releaseUnion()
-    if not ok then
-        csvmLog("Moisture map: executeAdd unavailable on the parcel union; disabling the add path")
-        self.hasExecuteAdd = false
-        return 0
+    local ops
+    if rawDelta > 0 then
+        ops = { { op = "add", lo = RAW_MIN, hi = RAW_MAX, value = rawDelta } }
+    else
+        local m = -rawDelta
+        ops = {
+            { op = "set", lo = RAW_MIN, hi = math.min(RAW_MAX, RAW_MIN + m - 1), value = RAW_MIN },
+            { op = "add", lo = RAW_MIN + m, hi = RAW_MAX, value = -m },
+        }
     end
+    if not self:applyRawOps(polys, ops) then return 0 end
     return rawDelta * upr
+end
+
+--- SCS-273 THE BANDS: run an ordered list of ranged operations on one field's
+--- written pixels, { op = "add"|"set", lo, hi, value } on raw values (each touches
+--- only the pixels whose raw value is in [lo, hi] when it runs). A parcel of one
+--- polygon binds the polygon; a parcel of several binds the union once and every
+--- operation also takes the union mask. lo is never below RAW_MIN, so an
+--- operation never touches an unwritten (raw 0) pixel. The engine clamps an add
+--- at 0 and 255 (probe P3, 2026-12-06); the plans never ask an add to go below
+--- RAW_MIN (they set instead). Returns true when every operation ran.
+---@param polys table   the field's complete polygon collection
+---@param ops table     ordered operations (WaterBalance.planNetBands / planDrainBands)
+---@return boolean ok
+function CropStressValueMap:applyRawOps(polys, ops)
+    if type(polys) ~= "table" or #polys == 0 or type(ops) ~= "table" then return false end
+    if #ops == 0 then return true end
+    if not self.available or not self.hasExecuteAdd or self.filter == nil then return false end
+    local union = #polys > 1
+    if union then
+        if not self:_bindUnion(polys) then return false end
+    else
+        local p = polys[1]
+        if not self:_setPolygonRegion(p.vx, p.vz, p.n) then return false end
+    end
+    local m, f, mask = self.modifier, self.filter, union and self.maskFilter or nil
+    local ok = pcall(function()
+        for _, o in ipairs(ops) do
+            local lo = math.max(RAW_MIN, o.lo)
+            local hi = math.min(RAW_MAX, o.hi)
+            if lo <= hi then
+                f:setValueCompareParams(DensityValueCompareType.BETWEEN, lo, hi)
+                if o.op == "set" then
+                    if mask ~= nil then m:executeSet(o.value, f, mask) else m:executeSet(o.value, f) end
+                else
+                    if mask ~= nil then m:executeAdd(o.value, f, mask) else m:executeAdd(o.value, f) end
+                end
+            end
+        end
+    end)
+    if union then self:_releaseUnion() end
+    if not ok then
+        csvmLog("Moisture map: a banded water update was refused; disabling the add path")
+        self.hasExecuteAdd = false
+        return false
+    end
+    return true
+end
+
+--- SCS-273: how many of a field's pixels hold a raw value in [lo, hi] (one
+--- filtered executeGet over the polygon or the parcel union). nil when the
+--- provider does not answer.
+function CropStressValueMap:countRawInPolygons(polys, lo, hi)
+    if type(polys) ~= "table" or #polys == 0 then return nil end
+    if not self.available or self.filter == nil or self.modifier == nil or self.modifier.executeGet == nil then
+        return nil
+    end
+    local union = #polys > 1
+    if union then
+        if not self:_bindUnion(polys) then return nil end
+    else
+        local p = polys[1]
+        if not self:_setPolygonRegion(p.vx, p.vz, p.n) then return nil end
+    end
+    local m, f = self.modifier, self.filter
+    local ok, _, count = pcall(function()
+        f:setValueCompareParams(DensityValueCompareType.BETWEEN, math.max(RAW_MIN, lo), math.min(RAW_MAX, hi))
+        if union then return m:executeGet(f, self.maskFilter) end
+        return m:executeGet(f)
+    end)
+    if union then self:_releaseUnion() end
+    if not ok or type(count) ~= "number" then return nil end
+    return count
 end
 
 --- The mean over the written cells of the parcel union: their native

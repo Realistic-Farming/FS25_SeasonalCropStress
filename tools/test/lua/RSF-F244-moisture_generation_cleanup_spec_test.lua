@@ -19,7 +19,7 @@
 -- EVERY CASE RUNS INSIDE group(), so a Lua error fails a named row and the cases
 -- after it still report, instead of the suite discarding the whole file.
 --
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua, src/integrations/CropStressStateLedgerBridge.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua, src/integrations/CropStressStateLedgerBridge.lua
 
 local ROOT = "careerSavegame.cropStress"
 local HOUR = 50
@@ -116,7 +116,7 @@ local function seedAbsorption(soil)
   soil.agronomyRestriction = 1.0
   soil:_applyAbsorptionSpan({
     requestPerWindow = 0.015, windowEnd = HOUR, windowCount = 1,
-    soilFactor = 1.0, fieldId = 1,
+    soilFactor = 1.0, baseMm = 0.018, fieldId = 1,
     providerMode = "TRUTH", providerGrain = 2,
     cellKey = "TRUTH:2:10:20",
     providerCenterX = -2101, providerCenterZ = -2087,

@@ -11,7 +11,7 @@
 --   trip latches once, dry reset does not surprise-start,
 --   the operational gate refuses a tripped row,
 --   fitted systems never enter the legacy whole-hour charge path.
---!load: src/IrrigationManager.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua
 
 -- 1. EFFECTIVE RAIN THRESHOLD.
 do

@@ -3,7 +3,7 @@
 -- path (hour resolve, neutral on nil hour), span-list CAPPED fan-out, and the
 -- mission-config freeze. The injected leaf functions are spied so the routing is
 -- proven without the full storage engine.
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
 
 local function sys()
   local s = SoilMoistureSystem.new({})
@@ -40,7 +40,8 @@ do
   T.eq("capped.window", captured.windowEnd, 3 * 24 + 5)
   T.eq("capped.oneWindow", captured.windowCount, 1)
   T.near("capped.request", captured.requestPerWindow, 0.02, 1e-12)
-  T.near("capped.soilFactorClay", captured.soilFactor, 0.72, 1e-12)
+  -- SCS-273: the budget is the soil's infiltration in mm per real hour x f.
+  T.near("capped.baseMmClay", captured.baseMm, 3 * WaterBalance.currentTimeFactor(), 1e-12)
   T.eq("capped.providerZone", captured.providerMode, "ZONE")
   T.eq("capped.cellKey", captured.cellKey, "ZONE:10:2:3")
   T.eq("capped.hasRawWrite", type(captured.rawWrite), "function")

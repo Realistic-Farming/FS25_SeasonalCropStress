@@ -42,6 +42,9 @@ local modDir = SeasonalCropStressModDirectory
 -- Live Controls chord for an InputAction, so hints show the real
 -- binding rather than a factory default (KEYBINDS-R220-20261006).
 source(modDir .. "src/utils/CsLiveKeyLabel.lua")
+-- SCS-273: the water model in millimetres (pure maths). WeatherIntegration and
+-- SoilMoistureSystem read it, and SoilMoistureSystem's soil table is its table.
+source(modDir .. "src/WaterBalance.lua")
 source(modDir .. "src/WeatherIntegration.lua")
 
 -- Value-map substrate (SCS-039): loads BEFORE SoilMoistureSystem, which
