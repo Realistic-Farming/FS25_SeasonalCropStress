@@ -22,9 +22,10 @@
 --     Settings are SettingsHub's domain, not NetworkSync's, so they are untouched
 --     here.
 --
--- The wire payload mirrors CropStressMoistureInitEvent exactly: per field the
--- fieldId plus moisture and stress. No soilType on the wire (clients keep their
--- own, corrected by enumerateFields), matching the event's run().
+-- The wire payload mirrors CropStressMoistureInitEvent: per field the fieldId
+-- plus moisture and stress, then (SCS-274) part B's lowerMm, Ks, stress point and
+-- deep-root flag in a block behind WATER_MARKER. No soilType on the wire (clients
+-- keep their own, corrected by enumerateFields), matching the event's run().
 --
 -- The cross-mod handle is g_currentMission.networkSync (the bare g_networkSync
 -- global is only visible inside NetworkSync's own mod environment). Registration
@@ -66,11 +67,33 @@ CropStressNetworkSyncBridge.IRR_ACTIVITY = { OFF = 0, RUNNING = 1, RAIN_PAUSED =
 CropStressNetworkSyncBridge.IRR_PAUSE    = { NONE = 0, RAIN_KEY_TRIPPED = 1, INPUT_UNAVAILABLE = 2 }
 CropStressNetworkSyncBridge.IRR_NEXT     = { NONE = 0, DRY_RESET = 1, PLAYER_ACTION = 2 }
 
+-- SCS-274 (part B, row 8b): per field lowerMm, Ks, stress point (each -1 for
+-- none) and the deep-root flag (1 or 0), behind a sentinel after the moisture
+-- rows. A payload without it (written before part B) reads as "no part B values"
+-- and the client keeps the values it has.
+CropStressNetworkSyncBridge.WATER_MARKER = "__SCS_WATER__"
+
+local function waterToWire(v)
+    if type(v) ~= "number" or v ~= v then return -1 end
+    return v
+end
+local function waterFromWire(v)
+    v = tonumber(v)
+    if v == nil or v < 0 then return nil end
+    return v
+end
+
 -- Flatten moisture/stress into one primitive array (the shape NetworkSync expects).
--- arr[1] = field count, then per field: fieldId, moisture, stress.
+-- arr[1] = field count, then per field: fieldId, moisture, stress. Then (SCS-274)
+-- the part B block: WATER_MARKER, row count, then per row written above fieldId,
+-- lowerMm, Ks, stress point (each -1 for none), deep flag. The block is left out
+-- when no field has had its first part B hour (no number in lastKs), as in a
+-- payload from before part B.
 function CropStressNetworkSyncBridge.serializeFields(fieldData, fieldStress)
     local arr = { 0 }   -- slot 1 reserved for the count
     local n = 0
+    local water = {}
+    local anyWater = false
     for fieldId, entry in pairs(fieldData or {}) do
         -- RSF-F245 item 5: an unavailable field's row is left out entirely, never
         -- sent as 0.0 (client truth for it is RSF-F249's).
@@ -79,20 +102,79 @@ function CropStressNetworkSyncBridge.serializeFields(fieldData, fieldStress)
             arr[#arr + 1] = fieldId
             arr[#arr + 1] = entry.moisture
             arr[#arr + 1] = (fieldStress and fieldStress[fieldId]) or 0.0
+            water[#water + 1] = { fieldId, waterToWire(entry.lowerMm), waterToWire(entry.lastKs),
+                                  waterToWire(entry.stressPoint), entry.rootDeep == true and 1 or 0 }
+            anyWater = anyWater or type(entry.lastKs) == "number"
         end
     end
     arr[1] = n
+    if anyWater then
+        arr[#arr + 1] = CropStressNetworkSyncBridge.WATER_MARKER
+        arr[#arr + 1] = #water
+        for r = 1, #water do
+            for c = 1, 5 do arr[#arr + 1] = water[r][c] end
+        end
+    end
     return arr
+end
+
+-- SCS-274: read the part B block that starts at arr[i] (the marker). Returns the
+-- rows (fieldId -> values) and the index after the block.
+local function readWaterBlock(arr, i)
+    i = i + 1
+    local n = tonumber(arr[i]) or 0
+    i = i + 1
+    local water = {}
+    for _ = 1, n do
+        local fieldId = arr[i]; i = i + 1
+        if fieldId == nil then break end
+        local lowerMm = waterFromWire(arr[i]); i = i + 1
+        local ks      = waterFromWire(arr[i]); i = i + 1
+        local point   = waterFromWire(arr[i]); i = i + 1
+        local deep    = (arr[i] or 0) == 1; i = i + 1
+        if ks ~= nil then ks = clamp01(ks) end
+        if point ~= nil then point = clamp01(point) end
+        water[fieldId] = { lowerMm = lowerMm, lastKs = ks, stressPoint = point, rootDeep = deep }
+    end
+    return water, i
+end
+
+-- Read the public irrigation block that starts at arr[i] (the marker). Returns the
+-- rows and the index after the block.
+local function readIrrigationBlock(arr, i)
+    i = i + 1
+    local n = tonumber(arr[i]) or 0
+    i = i + 1
+    local irrigation = {}
+    for _ = 1, n do
+        local systemId = arr[i]; i = i + 1
+        if systemId == nil then break end
+        local isActive = (arr[i] or 0) == 1; i = i + 1
+        local tripped  = (arr[i] or 0) == 1; i = i + 1
+        local activity = tonumber(arr[i]) or 0; i = i + 1
+        local pause    = tonumber(arr[i]) or 0; i = i + 1
+        local nextWake = tonumber(arr[i]) or 0; i = i + 1
+        local revision = tonumber(arr[i]) or 0; i = i + 1
+        irrigation[#irrigation + 1] = {
+            systemId = systemId, isActive = isActive, tripped = tripped,
+            activityStateCode = activity, pauseReasonCode = pause,
+            nextWakeKindCode = nextWake, stateRevision = revision,
+        }
+    end
+    return irrigation, i
 end
 
 -- Rebuild moisture + stress maps from the flat array. Pure: no live apply. Never
 -- crashes on a short or malformed array. Returns a third value, the parsed public
--- irrigation rows (nil when the payload carries none).
+-- irrigation rows (nil when the payload carries none), and a fourth (SCS-274),
+-- fieldId -> { lowerMm, lastKs, stressPoint, rootDeep } (nil when the payload
+-- carries no part B block, as one written before part B).
 function CropStressNetworkSyncBridge.deserializeFields(arr)
     local fieldData   = {}
     local fieldStress = {}
     local irrigation  = nil
-    if type(arr) ~= "table" then return fieldData, fieldStress, irrigation end
+    local water       = nil
+    if type(arr) ~= "table" then return fieldData, fieldStress, irrigation, water end
 
     local i = 1
     local count = tonumber(arr[i]) or 0
@@ -107,29 +189,16 @@ function CropStressNetworkSyncBridge.deserializeFields(arr)
         fieldStress[fieldId] = stress
     end
 
-    -- Optional public irrigation block behind the sentinel.
-    if arr[i] == CropStressNetworkSyncBridge.IRR_MARKER then
-        i = i + 1
-        local n = tonumber(arr[i]) or 0
-        i = i + 1
-        irrigation = {}
-        for _ = 1, n do
-            local systemId = arr[i]; i = i + 1
-            if systemId == nil then break end
-            local isActive = (arr[i] or 0) == 1; i = i + 1
-            local tripped  = (arr[i] or 0) == 1; i = i + 1
-            local activity = tonumber(arr[i]) or 0; i = i + 1
-            local pause    = tonumber(arr[i]) or 0; i = i + 1
-            local nextWake = tonumber(arr[i]) or 0; i = i + 1
-            local revision = tonumber(arr[i]) or 0; i = i + 1
-            irrigation[#irrigation + 1] = {
-                systemId = systemId, isActive = isActive, tripped = tripped,
-                activityStateCode = activity, pauseReasonCode = pause,
-                nextWakeKindCode = nextWake, stateRevision = revision,
-            }
+    -- Optional blocks behind their sentinels, in either order, each read once
+    -- (the server writes part B's block, then the irrigation block).
+    for _ = 1, 2 do
+        if arr[i] == CropStressNetworkSyncBridge.WATER_MARKER and water == nil then
+            water, i = readWaterBlock(arr, i)
+        elseif arr[i] == CropStressNetworkSyncBridge.IRR_MARKER and irrigation == nil then
+            irrigation, i = readIrrigationBlock(arr, i)
         end
     end
-    return fieldData, fieldStress, irrigation
+    return fieldData, fieldStress, irrigation, water
 end
 
 -- Append the seven-field public irrigation rows to the moisture payload.
@@ -204,10 +273,25 @@ function CropStressNetworkSyncBridge._onReadState(arr)
 
     -- SCS-046 A: the public irrigation animation rows update on a pure client
     -- regardless of the moisture fine-map barrier (they are not ground truth).
-    local fieldData, fieldStress, irrigation =
+    local fieldData, fieldStress, irrigation, water =
         CropStressNetworkSyncBridge.deserializeFields(arr)
     if mgr.irrigationManager ~= nil then
         mgr.irrigationManager._publicAnimationStates = irrigation or {}
+    end
+
+    -- SCS-274: part B's values have no copy on the fine map, so they apply on
+    -- both paths below (the fine map's stand-down and the moisture mirror), to
+    -- the fields the client already has. A client never computes part B.
+    local function applyWater()
+        for fieldId, row in pairs(water or {}) do
+            local target = mgr.soilSystem.fieldData[fieldId]
+            if target ~= nil then
+                target.lowerMm     = row.lowerMm
+                target.lastKs      = row.lastKs
+                target.stressPoint = row.stressPoint
+                target.rootDeep    = row.rootDeep == true
+            end
+        end
     end
 
     -- SCS-039 v2.1 (SDS 3.8): the NetworkSync aggregate may update legacy scalars
@@ -215,6 +299,7 @@ function CropStressNetworkSyncBridge._onReadState(arr)
     -- barrier has published a current fine map (isMoistureMapCurrent), the mirror
     -- must not fight it; it can never seed fine staging or claim fine currentness.
     if mgr.soilSystem.isMoistureMapCurrent ~= nil and mgr.soilSystem:isMoistureMapCurrent() then
+        applyWater()
         return   -- a current SCS fine map owns the ground; the moisture mirror stands down
     end
 
@@ -235,6 +320,7 @@ function CropStressNetworkSyncBridge._onReadState(arr)
         end
         mgr.stressModifier.fieldStress[fieldId] = fieldStress[fieldId] or 0.0
     end
+    applyWater()
 
     -- Rebuild field map only when fields are ready; on MP join the field manager
     -- may not yet be populated. The field-ready updater handles initial enumeration.

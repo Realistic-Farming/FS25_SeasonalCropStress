@@ -87,7 +87,9 @@ do
   local s = newSoil()
   local d = seedPlainField(s, 1, 0.5)
   s:hourlyUpdate(fakeWeather(1.0, 0.0))
-  T.near("soil.oneHourUnchanged", d.moisture, 0.5 - BASE * LOAM.evapMod, 1e-9)
+  -- SCS-274 (part B): no crop row (Kcb 1.0, h 1.0) on a wet surface uses
+  -- Kcb + Ke = 1.0 + 0.2 = 1.2 x ET0.
+  T.near("soil.oneHourUnchanged", d.moisture, 0.5 - BASE * LOAM.evapMod * 1.2, 1e-9)
 end
 
 do
@@ -103,7 +105,16 @@ do
   many:hourlyUpdate(fakeWeather(1.0, 0.0), 72)
   local skipLoss = 0.7 - d72.moisture
 
-  T.near("soil.skipIs72x", skipLoss, oneHourLoss * 72, 1e-9)
+  -- SCS-274 (part B): the surface dries (Kr) and the crop slows below its
+  -- stress point (Ks), so 72 hours are not 72 x one hour; the skip equals 72
+  -- one-hour ticks (Ks and Kr integrated over the tick; E is taken first in the
+  -- long tick, so it may differ by the TEW bound, never wetter).
+  local steps = newSoil()
+  local dSteps = seedPlainField(steps, 1, 0.7)
+  for _ = 1, 72 do steps:hourlyUpdate(fakeWeather(1.0, 0.0), 1) end
+  local stepLoss = 0.7 - dSteps.moisture
+  T.ok("soil.skipIs72OneHourTicks", math.abs(skipLoss - stepLoss) <= BASE * 19 * 72 * 1.0 / 69.75
+      and skipLoss > oneHourLoss, string.format("skip %.5f vs 72 ticks %.5f", skipLoss, stepLoss))
 end
 
 do
@@ -145,11 +156,17 @@ end
 do
   -- rainHours narrows ONLY the rain term. Evaporation still runs the whole span,
   -- because the record says nothing about temperature.
+  -- SCS-274 (part B): with Kr and Ks the losses are not linear, so the two
+  -- halves are checked apart: the rain over 12 of 48 hours, and transpiration
+  -- (Tp = Kcb x ET0, published per field) over all 48.
   local s = newSoil()
   local d = seedPlainField(s, 1, 0.2)
-  s:hourlyUpdate(fakeWeather(0.5, 1.0), 48, 12)
-  local expected = 0.2 - BASE * 0.5 * 48 + 1.0 * MM * 12
-  T.near("round2.rainHoursNarrowsRainOnly", d.moisture, expected, 1e-9)
+  s:hourlyUpdate(fakeWeather(0.0, 1.0), 48, 12)
+  T.near("round2.rainHoursNarrowsRainOnly", d.moisture, 0.2 + 1.0 * MM * 12, 1e-9)
+  local s2 = newSoil()
+  local d2 = seedPlainField(s2, 1, 0.2)
+  s2:hourlyUpdate(fakeWeather(0.5, 1.0), 48, 12)
+  T.near("round2.evaporationRunsTheWholeSpan", d2.lastTp, 0.5 * 48, 1e-9)
 end
 
 do

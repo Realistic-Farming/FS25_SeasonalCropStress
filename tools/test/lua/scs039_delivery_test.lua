@@ -139,7 +139,16 @@ do
   local lossOne    = 0.80 - oneHour
   local lossThree  = 0.80 - threeHours
   T.ok("seam.threeHoursDriesMore", lossThree > lossOne)
-  T.near("seam.threeHoursIsThreeTimes", lossThree, lossOne * 3, 1e-9)
+  -- SCS-274 (part B): soil evaporation slows as the surface dries (Kr), so three
+  -- hours are not three times one hour; they equal three one-hour ticks.
+  local sys3 = SoilMoistureSystem.new({})
+  sys3.isInitialized = true
+  sys3.fieldData[1] = {
+    fieldId = 1, moisture = 0.80, soilType = "loamy", irrigationGain = 0.0,
+    centerX = 0, centerZ = 0, cells = {}, cellSum = 0, cellCount = 0,
+  }
+  for _ = 1, 3 do sys3:hourlyUpdate(weather, 1) end
+  T.near("seam.threeHoursIsThreeOneHourTicks", threeHours, sys3.fieldData[1].moisture, 1e-6)
 
   -- A garbage elapsed count cannot run time backwards.
   T.near("seam.zeroFloorsToOne", runWith(0), oneHour, 1e-12)

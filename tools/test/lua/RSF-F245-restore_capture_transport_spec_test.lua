@@ -254,7 +254,8 @@ group("N transport", function()
     local ev = CropStressMoistureInitEvent.new(fieldData, { [1] = 0.2 })
     ev:writeStream(s)
     T.eq("N2a the init event writes one row", s.q[1] and s.q[1].v, 1)
-    T.eq("N2b and nothing else beyond it", #s.q, 4)
+    -- SCS-274: a row is the id, moisture, stress and part B's lowerMm, Ks, stress point, deep flag.
+    T.eq("N2b and nothing else beyond it", #s.q, 8)
     T.near("N2c the row's number", s.q[3] and s.q[3].v, 0.4, 1e-12)
 
     g_server = nil
@@ -264,7 +265,7 @@ group("N transport", function()
     g_cropStressManager = { soilSystem = clientSoil, stressModifier = { fieldStress = {} } }
     local rx = CropStressMoistureInitEvent.emptyNew()
     pcall(function() rx:readStream(s) end)
-    T.eq("N2d [the stream drains exactly]", tostring(s.r) .. ":" .. s.typeErrors .. ":" .. s.underflows, "5:0:0")
+    T.eq("N2d [the stream drains exactly]", tostring(s.r) .. ":" .. s.typeErrors .. ":" .. s.underflows, "9:0:0")
     T.near("N2e the client adopts the sent row", clientSoil.fieldData[1].moisture, 0.4, 1e-12)
 
     local run = CropStressMoistureInitEvent.emptyNew()

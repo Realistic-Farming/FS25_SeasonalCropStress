@@ -1,4 +1,4 @@
---!load: src/WaterBalance.lua, src/CropCoefficient.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, tools/test/lua/SCS-273-year_trace.lua, main.lua
+--!load: src/WaterBalance.lua, src/CropCoefficient.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
 -- SCS-273 FIELD WATER IN MILLIMETRES: the hourly path, entered the way the game
 -- enters it. main.lua builds the manager (Mission00.load and friends); every row
 -- below runs CropStressManager:onHourlyTick, which polls WeatherIntegration from
@@ -150,18 +150,29 @@ group("E0 entry", function()
     T.near("E0 maize at full cover has Kcb 1.15", CropCoefficient.forField(mgr.fieldById, 7), 1.15, 1e-12)
 end)
 
-local function atFc() quiet(function() mgr.soilSystem:setMoisture(7, 0.8) end) end
+-- Part B (#274): at field capacity the lower layer is full too and the surface
+-- is wet, and the water a maize field uses is the root zone's (top + lower layer).
+local function atFc()
+    quiet(function() mgr.soilSystem:setMoisture(7, 0.8) end)
+    local d = mgr.soilSystem.fieldData[7]
+    d.lowerMm, d.evapDepl, d.etcRing = W.lowerTawMm(W.soil(d.soilType)), 0, nil
+end
+local function rootMm(fid)
+    return waterMm(fid) + (mgr.soilSystem.fieldData[fid].lowerMm or 0)
+end
 
 group("E1 one day of demand at field capacity", function()
     setClock(4, 15, 0, 30)
     SKY.tMin, SKY.tMax, SKY.rain = 17, 26, 0
     atFc()
-    local before = waterMm(7)
+    local before = rootMm(7)
     for _ = 1, 24 do tick(1) end
-    local lost = before - waterMm(7)
+    local lost = before - rootMm(7)
     local f = W.timeFactor(30)
-    T.ok("E1 loam at FC, 15 June, 17/26 C, maize Kcb 1.15, 30 days per period: one game day takes 4.63 x 1.075 x f mm (within 1%)",
-        math.abs(lost - 4.63 * 1.075 * f) / (4.63 * 1.075 * f) < 0.01, string.format("lost %.3f mm, want %.3f", lost, 4.63 * 1.075 * f))
+    -- Part B restates this row (spec B criterion 5): FAO-56 dual form, maize at
+    -- full cover on a wet surface takes 1.20 x ET0 (part A: #252's 1.075).
+    T.ok("E1 loam at FC, 15 June, 17/26 C, maize Kcb 1.15, 30 days per period: one game day takes 4.63 x 1.20 x f mm (within 1%)",
+        math.abs(lost - 4.63 * 1.20 * f) / (4.63 * 1.20 * f) < 0.01, string.format("lost %.3f mm, want %.3f", lost, 4.63 * 1.20 * f))
 end)
 
 group("E2 the month length", function()
@@ -173,9 +184,9 @@ group("E2 the month length", function()
         mgr.soilSystem._lastSettledDay = env.currentMonotonicDay
         SKY.tMin, SKY.tMax, SKY.rain = 17, 26, 0
         atFc()
-        local before = waterMm(7)
+        local before = rootMm(7)
         for _ = 1, 24 do tick(1) end
-        local lost = before - waterMm(7)
+        local lost = before - rootMm(7)
         local perReal = lost / W.timeFactor(dpp)
         if real == nil then real = perReal end
         T.ok("E2 one game day at " .. dpp .. " days per period takes f x the real-day demand (within 1%)",
@@ -189,9 +200,9 @@ group("E2 the month length", function()
         setClock(4, 1, 0, dpp)
         SKY.tMin, SKY.tMax = 17, 22
         atFc()
-        local before = waterMm(7)
+        local before = rootMm(7)
         for _ = 1, dpp * 24 do tick(1) end
-        month[dpp] = before - waterMm(7)
+        month[dpp] = before - rootMm(7)
     end
     T.ok("E2 one game month moves the same mm at 1 and at 28 days per period (within 1%)",
         math.abs(month[1] - month[28]) / month[28] < 0.01, string.format("%.1f vs %.1f mm", month[1], month[28]))
@@ -236,9 +247,9 @@ group("E15 no ET multiplier in the water path", function()
     local function dayLoss()
         setClock(4, 15, 0, 30)
         atFc()
-        local before = waterMm(7)
+        local before = rootMm(7)
         for _ = 1, 24 do tick(1) end
-        return before - waterMm(7)
+        return before - rootMm(7)
     end
     local s = mgr.settings
     s.difficulty, s.evapotranspiration = "normal", "normal"
@@ -360,22 +371,23 @@ group("E12 the debug line", function()
     mgr.debugMode = false
     local found = false
     for _, line in ipairs(LOG) do
-        if line:find("rain [%d%.]+ mm") and line:find("ET0 [%d%.]+ mm") and line:find("ETc [%d%.]+ mm")
-           and line:find("drain [%d%.]+ mm") and line:find("W [%d%.]+ mm / TAW 155") then
+        if line:find("rain [%d%.]+ mm") and line:find("ET0 [%d%.]+ mm") and line:find("Tp [%d%.]+ mm")
+           and line:find("drain [%d%.]+ mm") and line:find("top [%d%.]+ mm / TAW 155") then
             found = true
         end
     end
-    T.ok("E12 the hourly debug line says rain, ET0, ETc, drainage and W / TAW in mm", found)
+    T.ok("E12 the hourly debug line says rain, ET0, Tp, drainage and top / TAW in mm", found)
 end)
 
 group("E20 the heat-wave simulation dries a whole day of sun per day, hour by hour", function()
     setClock(4, 15, 1, 30)                      -- night: the current hour has no sun
     atFc()
-    local before = waterMm(7)
+    local before = rootMm(7)
     local ran
     quiet(function() ran = mgr:runHeatSimulation(1) end)
-    local lost = before - waterMm(7)
-    local day = mgr.weatherIntegration:getReferenceEtDayMm(26, 38) * 1.075 * W.timeFactor(30)
+    local lost = before - rootMm(7)
+    -- Part B: the dual form's 1.20 x ET0 for maize at full cover on a wet surface.
+    local day = mgr.weatherIntegration:getReferenceEtDayMm(26, 38) * 1.20 * W.timeFactor(30)
     T.ok("E20 [reached] the simulation ran", ran == true)
     T.ok("E20 one simulated day takes the heat day's demand (within 1%), not 24 copies of a night hour",
         math.abs(lost - day) / day < 0.01, string.format("%.2f vs %.2f mm", lost, day))
@@ -398,41 +410,8 @@ group("E21 the forecast adds no rain in a season whose weather has none", functi
     wi.seasonWindows = nil
 end)
 
-group("E12b the whole-year bench (criterion 12)", function()
-    -- One game year of base-map weather drawn by the spec's reference simulation,
-    -- played through the manager's hourly tick. Kcb is the trace's constant.
-    local tr = SCS273Trace
-    env.daylight.latitude = tr.latitude
-    local realForField = CropCoefficient.forField
-    CropCoefficient.forField = function() return tr.kcb end
-    setClock(1, 1, 0, tr.dpp)
-    atFc()
-    local sums, counts = {}, {}
-    local slot, left = 1, tr.slots[1][1]
-    local hoursInYear = 12 * tr.dpp * 24
-    for _ = 1, hoursInYear do
-        local s = tr.slots[slot]
-        -- The hour that elapses carries this slot's weather.
-        SKY.rain, SKY.snow, SKY.tMin, SKY.tMax = s[2], s[3], s[4], s[5]
-        local p = env.currentPeriod
-        tick(1)
-        local v = mgr.soilSystem:getMoisture(7)
-        sums[p] = (sums[p] or 0) + v
-        counts[p] = (counts[p] or 0) + 1
-        left = left - 1
-        if left == 0 and slot < #tr.slots then slot = slot + 1; left = tr.slots[slot][1] end
-    end
-    CropCoefficient.forField = realForField
-    env.daylight.latitude = 40.6
-    SKY.rain, SKY.snow, SKY.tMin, SKY.tMax = 0, 0, 17, 26
-    local worst, worstP = 0, 0
-    for p = 1, 12 do
-        local mean = sums[p] / counts[p]
-        local diff = math.abs(mean - tr.monthly[p])
-        if diff > worst then worst, worstP = diff, p end
-    end
-    T.ok("C12 every monthly mean within 0.02 of the reference simulation (worst period " .. worstP .. ")",
-        worst <= 0.02, string.format("%.4f", worst))
-end)
+-- Part A's criterion 12 (the watersim model A ported on a fixed trace) is
+-- replaced by part B's criterion 14 (the watersim spec model ported on a fixed
+-- trace, SCS-274-water_ks_spec_test.lua): part B changes the demand line.
 
 g_server, g_client, g_fruitTypeManager, FieldState = nil, nil, nil, nil

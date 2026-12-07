@@ -22,12 +22,11 @@
 SoilMoistureSystem = SoilMoistureSystem or {}
 SoilMoistureSystem.__index = SoilMoistureSystem
 
--- SCS-020 TRANSPIRATION FEEDBACK: the share of evapotranspiration attributed to
--- crop transpiration, scaled by the 2m growth family's condition (SF-52/53's
--- published getFieldGrowthSummary). The soil-evaporation share (1 - the share) is
--- never scaled, so a blocked cell keeps its full soil drying; only transpiration
--- scales with the crop's condition. Dials awaiting the spine (neutral defaults).
-SoilMoistureSystem.TRANSPIRATION_SHARE = 0.5
+-- SCS-020 TRANSPIRATION FEEDBACK: crop transpiration (FAO-56 Tp = Kcb x ET0,
+-- part B) is scaled by the 2m growth family's condition (SF-52/53's published
+-- getFieldGrowthSummary). Soil evaporation is never scaled by it, so a blocked
+-- cell keeps its full soil drying; only transpiration scales with the crop's
+-- condition. Dials awaiting the spine (neutral defaults).
 SoilMoistureSystem.BLOCKED_WEIGHT       = 0.5
 SoilMoistureSystem.EXCELLENT_WEIGHT     = 0.25
 SoilMoistureSystem.GROWTH_EVAP_MIN      = 0.25
@@ -48,6 +47,56 @@ end
 -- SCS-273: the soil classes and their water (TAW, water above field capacity,
 -- drainage time constant, infiltration): WaterBalance.SOILS, one table.
 SoilMoistureSystem.SOIL_PARAMS = WaterBalance.SOILS
+
+-- SCS-274: part C's winter state when part C has set none for the tick.
+SoilMoistureSystem.NO_WINTER = { snowCover = false, frozen = false, meltMm = 0 }
+
+-- SCS-274: the stress bands of the value map (spec B section 2): the range
+-- below the crop's stress point is split into this many bands.
+SoilMoistureSystem.KS_BANDS = 8
+
+--- SCS-274: part C sets the tick's winter state before hourlyUpdate:
+--- { snowCover = bool, frozen = bool, meltMm = mm }. Read once by the next tick.
+function SoilMoistureSystem:setWinterTick(state)
+    self.winterTick = (type(state) == "table") and state or nil
+end
+
+--- SCS-274: a field with no lower-layer value yet (a new field or career, an
+--- old save, a save from before part B) starts it at the same share of its TAW
+--- as the top layer's water below field capacity; De starts at 0.
+function SoilMoistureSystem:_ensureLowerLayer(fieldId, data, soil)
+    if type(data.lowerMm) == "number" and data.lowerMm == data.lowerMm then return end
+    soil = soil or WaterBalance.soil(data.soilType)
+    local v = self:_currentAggregate(data)
+    if type(v) ~= "number" then v = data.moisture end
+    local share = math.min(1, WaterBalance.valueToMm(tonumber(v) or 0, soil) / soil.tawMm)
+    data.lowerMm = share * WaterBalance.lowerTawMm(soil)
+    data.evapDepl = data.evapDepl or 0
+end
+
+--- SCS-274: set a field's lower-layer water (mm below field capacity), clamped
+--- to the layer's TAW. The console csSetLowerWater uses it. Returns the value set.
+function SoilMoistureSystem:setLowerWater(fieldId, mm)
+    local d = self.fieldData[fieldId]
+    if d == nil or type(mm) ~= "number" or mm ~= mm then return nil end
+    local cap = WaterBalance.lowerTawMm(WaterBalance.soil(d.soilType))
+    d.lowerMm = math.max(0, math.min(cap, mm))
+    return d.lowerMm
+end
+
+--- SCS-274: positional water lowers the field's surface-layer depletion by its
+--- field-mean mm (a strip on 5 % of the field moves De by 5 % of its mm). Drip
+--- water does not wet the surface (self.dripWrite is set around drip writes).
+function SoilMoistureSystem:_wetSurfaceShare(fieldId, gainMm, unitAreaM2)
+    if self.dripWrite then return end
+    local d = self.fieldData[fieldId]
+    if d == nil or type(gainMm) ~= "number" or gainMm <= 0 then return end
+    local field = self.manager and self.manager.fieldById and self.manager.fieldById[fieldId]
+    local areaHa = field ~= nil and tonumber(field.areaHa) or nil
+    if areaHa == nil or areaHa <= 0 or type(unitAreaM2) ~= "number" or unitAreaM2 <= 0 then return end
+    local share = math.min(1, unitAreaM2 / (areaHa * 10000))
+    d.evapDepl = math.max(0, (d.evapDepl or 0) - gainMm * share)
+end
 
 -- Season-aware starting moisture (used when no saved state exists)
 -- 0=spring, 1=summer, 2=autumn, 3=winter
@@ -294,6 +343,7 @@ function SoilMoistureSystem.new(manager)
     self.rwMoistureSystem = nil
 
     self.irrigationGains = {}  -- fieldId -> total gain per hour
+    self.irrigationGainsDrip = {}  -- SCS-274: fieldId -> the drip share of irrigationGains
 
     -- Per-field cooldown to avoid spamming CS_CRITICAL_THRESHOLD
     self.criticalAlertCooldown = {}  -- fieldId → lastAlertHourKey
@@ -1090,6 +1140,14 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
     local realHours = f * hours
     local rainMm = weather:getRainMm(wetHours, f)
     local et0Mm = weather:getSpanReferenceEt(hours, f, wetHours)
+    -- SCS-274: part C's winter state for this tick (snow cover, frozen ground,
+    -- melt water), set by part C before this call; until part C exists every
+    -- tick is "no snow, not frozen, no melt". Used once, then cleared.
+    local winter = self.winterTick or SoilMoistureSystem.NO_WINTER
+    self.winterTick = nil
+    local winterCovered = winter.snowCover == true
+    local winterFrozen = winter.frozen == true
+    local winterMeltMm = math.max(0, tonumber(winter.meltMm) or 0)
 
     -- currentHour is a direct property on the environment object, not a method call
     local env     = g_currentMission and g_currentMission.environment
@@ -1121,14 +1179,15 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
     for fieldId, data in pairs(self.fieldData) do
         local soil = WaterBalance.soil(data.soilType)
 
-        -- Crop demand this span, mm. sfEvapMod = the per-field organic matter
-        -- modifier from FS25_SoilFertilizer (if present; default 1.0) scales it.
+        -- sfEvapMod = the per-field organic matter modifier from
+        -- FS25_SoilFertilizer (if present; default 1.0). Part B: it scales soil
+        -- evaporation only (a mulch and surface effect), not transpiration.
         local sfEvapMod = sfHasEvap and sfInteg:getFieldEvapMod(fieldId) or 1.0
 
         -- SCS-020 TRANSPIRATION FEEDBACK: a field with cells blocked by SF-52's
         -- viability mask draws less water and stays wetter; a field growing at
-        -- excellent credit draws more and dries faster. Only the transpiration
-        -- share is scaled, never the soil-evaporation share, so a blocked cell
+        -- excellent credit draws more and dries faster. Only transpiration
+        -- (Tp) is scaled, never soil evaporation, so a blocked cell
         -- keeps its full soil drying (the pinned invariant). Duck-typed read of
         -- SF's getFieldGrowthSummary, neutral 1.0 when absent.
         local growthEvapMod = 1.0
@@ -1144,16 +1203,13 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
                 growthEvapMod = SoilMoistureSystem.GROWTH_EVAP_MAX
             end
         end
-        -- SCS-249 CROP WATER USE: the transpiration share follows the crop and its
-        -- growth stage (FAO-56 Kcb, CropCoefficient.lua). No crop gives 0, so a
-        -- fallow field loses only soil evaporation. A crop with no Kcb, or a read
-        -- that fails, gives 1.0. The soil-evaporation share is not scaled.
-        local kcb = 1.0
-        if CropCoefficient ~= nil then
-            kcb = CropCoefficient.forField(self.manager and self.manager.fieldById, fieldId)
-        end
-        local demandMm = WaterBalance.cropDemandMm(et0Mm, kcb, growthEvapMod,
-            SoilMoistureSystem.TRANSPIRATION_SHARE) * sfEvapMod
+        -- SCS-274 (part B): the crop on the ground gives Kcb (FAO-56, #252), its
+        -- height h, its root zone and its p (CropCoefficient.inputsForField). No
+        -- crop gives Kcb 0, so a fallow field loses only soil evaporation.
+        local crop = (CropCoefficient ~= nil)
+            and CropCoefficient.inputsForField(self.manager and self.manager.fieldById, fieldId)
+            or { kcb = 1.0, h = 1.0, deep = false, p = 0.55 }
+        local kcb = crop.kcb
 
         -- SCS-023 v2.3 (SDS 5.2): a per-field disposition map suppresses ONLY the
         -- fields the positional pass accepted or refused this act; every other
@@ -1167,59 +1223,123 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
         end
         -- The field-wide accumulator holds running systems' rates (store per real
         -- hour, IrrigationManager:getStoreRate); the one helper turns them into mm.
-        local irrigMm = 0.0
+        local irrigMm, irrigWetMm = 0.0, 0.0
         local gainRate = self.irrigationGains[fieldId]
         if not suppressForField and gainRate ~= nil and IrrigationManager ~= nil then
             irrigMm = IrrigationManager.applicationMm(gainRate, hours, f)
+            -- SCS-274: drip water does not wet the surface layer (spec B, a
+            -- stated simplification); the rest of the field-wide water does.
+            local dripRate = math.min(gainRate, self.irrigationGainsDrip[fieldId] or 0)
+            irrigWetMm = IrrigationManager.applicationMm(gainRate - dripRate, hours, f)
         end
-        local inMm = rainMm + irrigMm
+        local inMm = rainMm + irrigMm + winterMeltMm
 
         -- RSF-F245: a field with no current value publishes nil, never a number.
         local prevMoisture = self:_currentAggregate(data)
-        local drainMm = 0.0
+
+        -- SCS-274 (part B), spec section 2: the tick's potentials (Tp = Kcb x
+        -- ET0 x growth feedback; Ep = Ke x ET0 x organic matter), p from the
+        -- real-day ETc of the last 24 game hours, the surface layer De (water
+        -- in lowers it; E with Kr), and the crop's root-zone limit L.
+        local tp, ep, few = WaterBalance.potentials(et0Mm, kcb, crop.h, growthEvapMod, sfEvapMod,
+            winterCovered, winterFrozen)
+        data.etcRing = data.etcRing or WaterBalance.newEtcRing()
+        WaterBalance.pushEtc(data.etcRing, tp + ep, f, hours)
+        local p = WaterBalance.adjustedP(crop.p, WaterBalance.dailyEtc(data.etcRing))
+        self:_ensureLowerLayer(fieldId, data, soil)
+        local de = data.evapDepl or 0
+        if not winterFrozen then de = math.max(0, de - (rainMm + winterMeltMm + irrigWetMm)) end
+        local eMm
+        eMm, de = WaterBalance.evaporateIntegrated(ep, de, soil.rewMm, soil.tewMm, few)
+        data.evapDepl = de
+        local limit = WaterBalance.rootZoneLimit(soil, p, crop.deep)
+        local col = { inMm = inMm, e = eMm, tp = tp, limit = limit, lower = data.lowerMm, deep = crop.deep,
+                      soil = soil, realHours = realHours, frozen = winterFrozen }
+
+        local drainMm, taMm, drawMm, eTaken, stepped = 0.0, 0.0, 0.0, 0.0, false
+        local runoffMm, noLosses = 0.0, false
         if self:mapActive() then
-            -- SCS-039 MAP PATH, SCS-273 IN BANDS. The hour's net water is spent in
-            -- whole raw steps of each band (below and above field capacity), the
-            -- remainders carried; then the water above field capacity drains, per
-            -- pixel band. A partial or missing collection keeps the net water
-            -- pending (brief :28): nothing is shifted and nothing is dropped.
-            local moved, drained = self:_mapWaterHour(fieldId, data, soil, inMm - demandMm, realHours)
+            -- SCS-039 MAP PATH, SCS-273 IN BANDS, SCS-274 IN Ks BANDS: the water
+            -- in first (whole raw steps, carried), then the losses band by band
+            -- (each band's Ks at its middle value), then drainage above field
+            -- capacity. A partial or missing collection keeps the water pending
+            -- (brief :28): nothing is shifted and nothing is dropped.
+            local moved, r = self:_mapWaterHour(fieldId, data, soil, col)
             if moved then readableChanged = true end
-            drainMm = drained or 0.0
+            if r ~= nil then
+                drainMm, taMm, drawMm, eTaken, stepped = r.drain, r.ta, r.lowerDraw, r.e, true
+                runoffMm = winterFrozen and inMm or 0.0
+                if r.lossesTaken == false then noLosses = true end
+            end
         elseif data.aggregateState == "UNAVAILABLE" then
             -- RSF-F245: after a native fail-closed, the non-map branches do no
             -- scalar arithmetic for a field that has no current value.
         elseif data.cellCount ~= nil and data.cellCount > 0 then
-            -- Each cell takes the same water in mm; its value follows its own
-            -- position on the curve (below or above field capacity).
+            -- Each cell takes the same water in and the same E (the field's
+            -- surface layer); its Ks follows its own water plus the field's
+            -- lower layer. Lower-layer flows are the mean over the cells.
             -- #282: the ground with no cell takes the same step as every cell, so
             -- the field value (the area-weighted mean) moves by the same water.
             local bg = self:_background(data)
-            local newSum, drainSum = 0, 0
+            local newSum, n = 0, 0
             for cx, row in pairs(data.cells) do
                 for cz, cell in pairs(row) do
-                    local nv, parts = WaterBalance.stepValue(cell.moisture, inMm, demandMm, soil, realHours)
+                    local w, parts = WaterBalance.stepColumn(WaterBalance.valueToMm(cell.moisture, soil), col)
+                    local nv = WaterBalance.mmToValue(w, soil)
                     if nv ~= cell.moisture then readableChanged = true end
                     cell.moisture = nv
                     newSum = newSum + nv
-                    drainSum = drainSum + parts.drain
+                    drainMm, taMm = drainMm + parts.drain, taMm + parts.ta
+                    drawMm, eTaken = drawMm + parts.lowerDraw, eTaken + parts.e
+                    runoffMm = runoffMm + parts.runoff
+                    n = n + 1
                 end
             end
             data.cellSum = newSum
             local bgNew = bg
             if bg ~= nil then
-                bgNew = WaterBalance.stepValue(bg, inMm, demandMm, soil, realHours)
+                local bw = WaterBalance.stepColumn(WaterBalance.valueToMm(bg, soil), col)
+                bgNew = WaterBalance.mmToValue(bw, soil)
                 if bgNew ~= bg then readableChanged = true end
                 data.background = bgNew
             end
             data.moisture = self:_zoneAggregate(data, data.background)
-            drainMm = drainSum / data.cellCount
+            if n > 0 then
+                drainMm, taMm, drawMm, eTaken = drainMm / n, taMm / n, drawMm / n, eTaken / n
+                runoffMm = runoffMm / n
+            end
+            stepped = true
         else
-            local nv, parts = WaterBalance.stepValue(data.moisture, inMm, demandMm, soil, realHours)
+            local w, parts = WaterBalance.stepColumn(WaterBalance.valueToMm(data.moisture, soil), col)
+            local nv = WaterBalance.mmToValue(w, soil)
             if nv ~= data.moisture then readableChanged = true end
             data.moisture = nv
-            drainMm = parts.drain
+            drainMm, taMm, drawMm, eTaken = parts.drain, parts.ta, parts.lowerDraw, parts.e
+            runoffMm = parts.runoff
+            stepped = true
         end
+        -- The lower layer loses the field-mean draw and fills from the
+        -- field-mean drainage; Tp, Ta and Ks are left for spec D's stress hour
+        -- (it runs after this in the same onHourlyTick).
+        local drainOut = drainMm
+        if stepped then
+            data.lowerMm, drainOut = WaterBalance.fillLower(data.lowerMm, drawMm, drainMm, soil)
+            data.lastTp, data.lastTa = tp, taMm
+            data.lastKs = (tp > 0) and math.min(1, taMm / tp) or 1.0
+            if noLosses then
+                -- The map could not count its bands: nothing was taken, so spec
+                -- D's sums get nothing for this tick (the drainage still counts).
+                data.lastTp, data.lastTa = 0.0, 0.0
+            end
+            data.lastE, data.lastDrainOut, data.lastRunoff = eTaken, drainOut, runoffMm
+        else
+            -- No water moved this tick (no current value, or the map kept it
+            -- pending): nothing for spec D's sums.
+            data.lastTp, data.lastTa, data.lastE, data.lastDrainOut = 0.0, 0.0, 0.0, 0.0
+        end
+        data.lastP = p
+        data.stressPoint = WaterBalance.stressValue(limit, crop.deep and data.lowerMm or 0, soil)
+        data.rootDeep = crop.deep == true
 
         -- Publish moisture update event
         if self.manager ~= nil and self.manager.eventBus ~= nil then
@@ -1255,16 +1375,22 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
             end
         end
 
-        -- SCS-273 (wiring row 12): the span's water in mm. ETc is the crop demand;
-        -- drain is the mean drainage of the field's cells; on the map it is the
-        -- drop of the field's mean value in mm (read only with the debug mode on).
+        -- SCS-273 / SCS-274 (part A row 12, part B row 11): the span's water in
+        -- mm. drain is the field-mean drainage out of the top layer (cells: the
+        -- mean of the cells; map: the field-mean of the bands), "out" the part
+        -- that left the root zone below the lower layer.
         if self.manager ~= nil and self.manager.debugMode and prevMoisture ~= nil and agg ~= nil then
             csLog(string.format(
-                "Field %d: rain %.2f mm, irr %.2f mm, ET0 %.2f mm, ETc %.2f mm, drain %.2f mm, "
-                .. "W %.1f mm / TAW %d (%.1f%% -> %.1f%%, kcb=%.2f, f=%.2f, %dh, cells=%d)",
-                fieldId, rainMm, irrigMm, et0Mm, demandMm, drainMm,
-                WaterBalance.valueToMm(agg, soil), soil.tawMm,
-                prevMoisture * 100, agg * 100, kcb, f, hours, data.cellCount or 0
+                "Field %d: rain %.2f mm, irr %.2f mm, melt %.2f mm, ET0 %.2f mm, Kcb %.2f, h %.2f, few %.2f, "
+                .. "Ep %.2f mm, E %.2f mm, De %.1f mm, p %.2f, etcDay %.2f mm, Tp %.2f mm, Ta %.2f mm, Ks %.2f, "
+                .. "drain %.2f mm (out %.2f), top %.1f mm / TAW %d, lower %.1f mm / %.1f%s "
+                .. "(%.1f%% -> %.1f%%, f=%.2f, %dh, cells=%d%s%s)",
+                fieldId, rainMm, irrigMm, winterMeltMm, et0Mm, kcb, crop.h or 0, few, ep, eTaken, data.evapDepl or 0,
+                p, WaterBalance.dailyEtc(data.etcRing) or 0, tp, taMm, data.lastKs or 1,
+                drainMm, drainOut, WaterBalance.valueToMm(agg, soil), soil.tawMm,
+                data.lowerMm or 0, WaterBalance.lowerTawMm(soil), crop.deep and " (drawn)" or "",
+                prevMoisture * 100, agg * 100, f, hours, data.cellCount or 0,
+                winterCovered and ", snow" or "", winterFrozen and ", frozen" or ""
             ))
         end
     end
@@ -1275,80 +1401,167 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
     end
 end
 
---- SCS-273: one span of water on the value map, in bands. netMm is the span's
---- water in minus demand (mm). data.mapPending carries the band below field
---- capacity, data.mapPendingAbove the band above it (each a sub-step remainder in
---- mm); data.mapDrainCarry the drainage bands' remainders (raw steps). Returns
---- moved (readable ground changed) and the field's mean drainage in mm.
+--- SCS-273 / SCS-274: one span of water on the value map, in bands. `col` is
+--- the field's column of spec B (water in, the field's E, Tp, L, the lower
+--- layer, deep, frozen). Order (spec B section 2, build finding 2):
+---   1. the water in, as one whole-field gain in whole raw steps (part A's
+---      plan and carries: data.mapPending below field capacity, saved, and
+---      data.mapPendingAbove above it);
+---   2. the losses: the range below the crop's stress point is split into
+---      KS_BANDS bands, plus one band above it; every band is counted first,
+---      then each band loses E and its own Ta (Ks integrated at the band's middle
+---      value), lowest band first, so a pixel moved down lands in a band that is
+---      done and is never moved twice; each band keeps its own sub-step carry
+---      (data.bandPending);
+---   3. drainage above field capacity (part A's drainage bands).
+--- Returns moved (readable ground changed) and the field means { e, ta,
+--- lowerDraw, drain } (mm), or nil when no losses were taken (missing geometry
+--- or an engine refusal: the water in stays pending, as in part A).
 ---
---- A stated limit: only data.mapPending is saved (the existing #mapPending
---- slot). The above-FC carry (less than one raw step, 4.2 mm on loam, on pixels
---- above field capacity only) and the drainage carries start from 0 after a load.
-function SoilMoistureSystem:_mapWaterHour(fieldId, data, soil, netMm, realHours)
+--- Stated limits: only data.mapPending and data.bandPending are saved; the
+--- above-FC carry and the drainage carries start from 0 after a load (part A).
+function SoilMoistureSystem:_mapWaterHour(fieldId, data, soil, col)
     self:migrateFieldToMap(fieldId)
+    local inMm = col.frozen and 0 or (col.inMm or 0)
     local carryB = data.mapPending or 0
     local carryA = data.mapPendingAbove or 0
     local polys = self:_getCompleteFieldPolygons(fieldId)
     if polys == nil then
-        data.mapPending = carryB + netMm
-        data.mapPendingAbove = carryA + netMm
-        return false, 0
+        data.mapPending = carryB + inMm
+        data.mapPendingAbove = carryA + inMm
+        return false, nil
     end
     local vm = self.valueMap
     local def = CropStressValueMap.LAYER_DEF
     local rawMin, rawMax = CropStressValueMap.RAW_MIN, CropStressValueMap.RAW_MAX
     local encode = function(v) return CropStressValueMap._encode(v, def) end
     local fcRaw = encode(WaterBalance.FC_VALUE)
-    local netOps, newB, newA = WaterBalance.planNetBands(netMm, carryB, carryA, soil, rawMin, fcRaw, rawMax)
     local moved = false
-    if #netOps > 0 then
-        local okOps, partly = vm:applyRawOps(polys, netOps)
+
+    -- 1. Water in.
+    local gainOps, newB, newA = WaterBalance.planNetBands(inMm, carryB, carryA, soil, rawMin, fcRaw, rawMax)
+    if #gainOps > 0 then
+        local okOps, partly = vm:applyRawOps(polys, gainOps)
         if not okOps then
-            -- The engine refused the add path. Give the water back to the carries
-            -- rather than dropping it on the floor; if some bands already moved,
-            -- keep the plan's carries instead (never count the water twice).
+            -- The engine refused the add path. Give the water back to the
+            -- carries rather than dropping it; if some bands already moved, keep
+            -- the plan's carries instead (never count the water twice).
             if partly then
                 data.mapPending, data.mapPendingAbove = newB, newA
                 data.aggregateDirty = true
-                return true, 0
+                return true, nil
             end
-            data.mapPending = carryB + netMm
-            data.mapPendingAbove = carryA + netMm
-            return false, 0
+            data.mapPending = carryB + inMm
+            data.mapPendingAbove = carryA + inMm
+            return false, nil
         end
         moved = true
     end
     data.mapPending, data.mapPendingAbove = newB, newA
-    -- Drainage runs only where water stands above field capacity; a field with
-    -- none keeps no drainage carry (there is nothing for it to drain).
-    local above = vm:countRawInPolygons(polys, fcRaw + 1, rawMax)
-    local drained, drainBefore = 0, nil
-    if above ~= nil and above > 0 then
-        local drainOps, drainCarry = WaterBalance.planDrainBands(data.mapDrainCarry, soil, realHours, encode, rawMax)
-        if #drainOps > 0 then
-            local before = nil
-            if self.manager ~= nil and self.manager.debugMode then
-                local _, mean = vm:readAverageOfPolygons(polys)
-                before = mean
+
+    -- 2. Losses in Ks bands.
+    -- lossesTaken false: the bands could not be counted (an engine refusal or
+    -- no written pixel), so no E or T was taken and spec D gets no Tp this tick.
+    local result = { e = 0.0, ta = 0.0, lowerDraw = 0.0, drain = 0.0, lossesTaken = true }
+    local carries = data.bandPending or {}
+    local nBands = SoilMoistureSystem.KS_BANDS
+    local bands = {}
+    if (col.e or 0) > 0 or (col.tp or 0) > 0 then
+        local sv = WaterBalance.stressValue(col.limit or 0, col.deep and col.lower or 0, soil)
+        local svRaw = (sv ~= nil and (col.tp or 0) > 0) and math.max(rawMin, math.min(fcRaw, encode(sv))) or nil
+        if svRaw ~= nil then
+            local stressCount = vm:countRawInPolygons(polys, rawMin, svRaw)
+            if stressCount ~= nil and stressCount > 0 then
+                local width = svRaw - rawMin + 1
+                for k = 1, nBands do
+                    local lo = rawMin + math.floor((k - 1) * width / nBands)
+                    local hi = rawMin + math.floor(k * width / nBands) - 1
+                    if lo <= hi then
+                        bands[#bands + 1] = { k = k, lo = lo, hi = hi, count = vm:countRawInPolygons(polys, lo, hi) }
+                    end
+                end
             end
+        end
+        bands[#bands + 1] = { k = nBands + 1, lo = (svRaw or (rawMin - 1)) + 1, hi = rawMax,
+                              count = vm:countRawInPolygons(polys, (svRaw or (rawMin - 1)) + 1, rawMax) }
+        local total, unread = 0, false
+        for _, b in ipairs(bands) do
+            if type(b.count) ~= "number" then unread = true end
+            total = total + (tonumber(b.count) or 0)
+        end
+        if unread or total <= 0 then
+            result.lossesTaken = false
+        else
+            local lossOps, newCarries = {}, {}
+            for idx = 1, 2 * (nBands + 1) do newCarries[idx] = carries[idx] or 0 end
+            for _, b in ipairs(bands) do
+                local n = tonumber(b.count) or 0
+                if n > 0 then
+                    local midRaw = (b.lo + math.min(b.hi, rawMax)) / 2
+                    local midMm = WaterBalance.rawToMm(midRaw, soil, rawMin, fcRaw, rawMax)
+                    local _, parts = WaterBalance.stepColumn(midMm, { inMm = 0, e = col.e, tp = col.tp,
+                        limit = col.limit, lower = col.lower, deep = col.deep, soil = soil, realHours = 0 })
+                    local topLoss = parts.e + parts.ta - parts.lowerDraw
+                    result.e = result.e + n * parts.e
+                    result.ta = result.ta + n * parts.ta
+                    result.lowerDraw = result.lowerDraw + n * parts.lowerDraw
+                    local ib, ia = 2 * b.k - 1, 2 * b.k
+                    local ops, cb, ca = WaterBalance.planNetBands(-topLoss, newCarries[ib], newCarries[ia],
+                        soil, rawMin, fcRaw, rawMax)
+                    newCarries[ib], newCarries[ia] = cb, ca
+                    for _, op in ipairs(ops) do
+                        local lo, hi = math.max(op.lo, b.lo), math.min(op.hi, b.hi)
+                        if lo <= hi then
+                            lossOps[#lossOps + 1] = { op = op.op, lo = lo, hi = hi, value = op.value }
+                        end
+                    end
+                end
+            end
+            result.e, result.ta, result.lowerDraw = result.e / total, result.ta / total, result.lowerDraw / total
+            local refused = false
+            if #lossOps > 0 then
+                local okOps, partly = vm:applyRawOps(polys, lossOps)
+                if not okOps and not partly then
+                    -- Refused before any band moved: no water was taken this
+                    -- tick, and the carries stay as they were.
+                    result.e, result.ta, result.lowerDraw, result.lossesTaken = 0.0, 0.0, 0.0, false
+                    refused = true
+                else
+                    moved = true
+                end
+            end
+            if not refused then data.bandPending = newCarries end
+        end
+    end
+
+    -- 3. Drainage runs only where water stands above field capacity (never on
+    -- frozen ground); a field with none keeps no drainage carry.
+    local above = (not col.frozen) and vm:countRawInPolygons(polys, fcRaw + 1, rawMax) or nil
+    if above ~= nil and above > 0 then
+        local drainOps, drainCarry = WaterBalance.planDrainBands(data.mapDrainCarry, soil, col.realHours, encode, rawMax)
+        if #drainOps > 0 then
+            -- The field-mean drainage feeds the lower layer: drainage keeps every
+            -- pixel at or above field capacity, where the value is linear in mm,
+            -- so the drop of the mean value gives the mean mm exactly.
+            local _, before = vm:readAverageOfPolygons(polys)
             if vm:applyRawOps(polys, drainOps) then
                 moved = true
-                drainBefore = before
+                local _, after = vm:readAverageOfPolygons(polys)
+                if type(before) == "number" and type(after) == "number" and before > after then
+                    result.drain = (before - after) / (1 - WaterBalance.FC_VALUE) * soil.aboveFcMm
+                end
             end
         end
         data.mapDrainCarry = drainCarry
     elseif above == 0 then
         data.mapDrainCarry = nil
     end
-    if not moved then return false, 0 end
+    if not moved then return false, result end
     -- The bands move pixels by different amounts, so the field value is read
     -- back from the map (the derived aggregate), not shifted by one delta.
     data.aggregateDirty = true
     self:_refreshFieldAggregate(fieldId, data)
-    if drainBefore ~= nil and type(data.moisture) == "number" then
-        drained = math.max(0, WaterBalance.valueToMm(drainBefore, soil) - WaterBalance.valueToMm(data.moisture, soil))
-    end
-    return true, drained
+    return true, result
 end
 
 -- Returns moisture (0.0–1.0) for a field, or nil if unknown.
@@ -2186,6 +2399,15 @@ function SoilMoistureSystem:_applyRawWaterAtCell(fieldId, x, z, gain)
     local revBefore = self.moistureRevision or 1
     local accepted = self:_rawWaterStore(fieldId, x, z, gain)
     if accepted ~= true then return false, false end
+    -- SCS-274: the place's water wets the field's surface layer by its share of
+    -- the field (one 2 m pixel on the map, one cell on the cell store).
+    local unit
+    if self:mapActive() and self.valueMap ~= nil and (self.valueMap.resolution or 0) > 0 then
+        unit = (self.valueMap.terrainSize / self.valueMap.resolution) ^ 2
+    else
+        unit = (self:getCellSize() or 0) ^ 2
+    end
+    self:_wetSurfaceShare(fieldId, gain, unit)
     local readableChanged = (self.moistureRevision or 1) ~= revBefore
     -- SCS-041 §3: readable water landing before the config freezes pins the
     -- mission UNCAPPED, so a cap can never appear after uncapped water landed.
@@ -3959,6 +4181,10 @@ end
 
 function SoilMoistureSystem:onIrrigationStarted(data)
     self.irrigationGains[data.fieldId] = (self.irrigationGains[data.fieldId] or 0) + data.ratePerHour
+    -- SCS-274: the drip share of the gain (it does not wet the surface layer).
+    if data.drip == true then
+        self.irrigationGainsDrip[data.fieldId] = (self.irrigationGainsDrip[data.fieldId] or 0) + data.ratePerHour
+    end
 end
 
 function SoilMoistureSystem:onIrrigationStopped(data)
@@ -3966,6 +4192,11 @@ function SoilMoistureSystem:onIrrigationStopped(data)
     -- (e.g. if stopped fires twice or the rate differs from what was added).
     local remaining = math.max(0, (self.irrigationGains[data.fieldId] or 0) - data.ratePerHour)
     self.irrigationGains[data.fieldId] = (remaining > 0.001) and remaining or nil
+    if data.drip == true or remaining <= 0.001 then
+        local dripLeft = math.max(0, (self.irrigationGainsDrip[data.fieldId] or 0)
+            - ((data.drip == true) and data.ratePerHour or 0))
+        self.irrigationGainsDrip[data.fieldId] = (remaining > 0.001 and dripLeft > 0.001) and dripLeft or nil
+    end
 end
 
 -- Detect soil type from FS25 map metadata.

@@ -219,6 +219,31 @@ end
 -- before the millimetre model and is reset once at load (decision A-8).
 SaveLoadHandler.WATER_MODEL = "mm1"
 
+--- SCS-274 (part B): the value map's Ks band carries (mm, one per band and
+--- side) as one string "c1;c2;...". nil when there are none.
+function SaveLoadHandler.packBandPending(carries)
+    if type(carries) ~= "table" then return nil end
+    local parts, any = {}, false
+    for k = 1, #carries do
+        local v = tonumber(carries[k]) or 0
+        if v ~= v then v = 0 end
+        if v ~= 0 then any = true end
+        parts[k] = string.format("%.4f", v)
+    end
+    return any and table.concat(parts, ";") or nil
+end
+
+function SaveLoadHandler.unpackBandPending(packed)
+    if type(packed) == "table" then packed = SaveLoadHandler.packBandPending(packed) end
+    if type(packed) ~= "string" or packed == "" then return nil end
+    local out = {}
+    for part in string.gmatch(packed, "[^;]+") do
+        local v = tonumber(part)
+        out[#out + 1] = (v ~= nil and v == v) and v or 0
+    end
+    return (#out > 0) and out or nil
+end
+
 --- The water model the loaded save carried (any staged surface), or nil.
 function SaveLoadHandler:getLoadedWaterModel()
     if type(self._staged) ~= "table" then return nil end
@@ -314,6 +339,12 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
             -- like the positional store. Zero is written explicitly so a cleared
             -- carry is not mistaken for a pre-feature save.
             setFloat(key .. "#mapPending", data.mapPending or 0)
+            -- SCS-274 (part B): the lower layer (mm below field capacity), the
+            -- surface layer's depletion De (mm) and the Ks band carries.
+            if type(data.lowerMm) == "number" then setFloat(key .. "#lowerMm", data.lowerMm) end
+            if type(data.evapDepl) == "number" then setFloat(key .. "#evapDepl", data.evapDepl) end
+            local bands = SaveLoadHandler.packBandPending(data.bandPending)
+            if bands ~= nil then setString(key .. "#bandPending", bands) end
             i = i + 1
         end
 
@@ -547,6 +578,9 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
             cells      = getString(key .. "#cells", nil),
             background = (hasKey(key .. "#background") == true) and getFloat(key .. "#background", nil) or nil,
             mapPending = getFloat(key .. "#mapPending", nil),
+            lowerMm    = getFloat(key .. "#lowerMm", nil),        -- SCS-274
+            evapDepl   = getFloat(key .. "#evapDepl", nil),
+            bandPending = getString(key .. "#bandPending", nil),
         }
         i = i + 1
     end
@@ -635,6 +669,10 @@ function SaveLoadHandler:buildStateTable()
             if data.mapPending ~= nil and data.mapPending ~= 0 then
                 entry.mapPending = data.mapPending
             end
+            -- SCS-274 (part B): the same three values as the own-XML rows.
+            if type(data.lowerMm) == "number" then entry.lowerMm = data.lowerMm end
+            if type(data.evapDepl) == "number" then entry.evapDepl = data.evapDepl end
+            entry.bandPending = SaveLoadHandler.packBandPending(data.bandPending)
             -- SCS-018 3.8: packed cell leaf rides the ledger table (nil when no cells).
             if soilSystem.packCells ~= nil then
                 entry.cells = soilSystem:packCells(fieldId)
@@ -1669,12 +1707,31 @@ function SaveLoadHandler:restoreMissionWater(ctx)
                 end
             end
             if f.mapPending ~= nil then d.mapPending = f.mapPending end
+            -- SCS-274 (part B): a row without the lower layer (an old save, or a
+            -- save from before part B) leaves it unset; the first hour starts it
+            -- by the rule of spec B section 2 (SoilMoistureSystem:_ensureLowerLayer).
+            local lower = tonumber(f.lowerMm)
+            if lower ~= nil and lower == lower then
+                d.lowerMm = math.max(0, lower)
+            else
+                d.lowerMm = nil
+                result.lowerMissing = (result.lowerMissing or 0) + 1
+            end
+            local de = tonumber(f.evapDepl)
+            d.evapDepl = (de ~= nil and de == de) and math.max(0, de) or 0
+            d.bandPending = SaveLoadHandler.unpackBandPending(f.bandPending)
             result.fieldsApplied = result.fieldsApplied + 1
         else
             result.fieldsIgnored = result.fieldsIgnored + 1
             csLog(string.format("SaveLoadHandler: saved field %s is not in the current map population; row ignored",
                 tostring(fieldId)))
         end
+    end
+    -- SCS-274: one line when saved rows had no lower layer (a save from before
+    -- part B); those fields start it by the rule at their first hour.
+    if (result.lowerMissing or 0) > 0 then
+        csLog(string.format("SaveLoadHandler: %d saved fields have no lower-layer water (a save from before part B); "
+            .. "each starts it at the share of its top layer", result.lowerMissing))
     end
 
     -- 2. The selected envelope's aggregate, revision and cursor install after

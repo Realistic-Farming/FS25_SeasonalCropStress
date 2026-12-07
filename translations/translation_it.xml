@@ -98,6 +98,8 @@
     <text name="cs_rec_warning"         text="Campo %d al %.0f%% di umidità - irrigazione consigliata entro 24h."/>
     <text name="cs_rec_ok"              text="Tutti i campi entro un intervallo di umidità accettabile."/>
     <text name="cs_rec_forecast"        text="Previsione: ~ G+1 %.0f%%  G+2 %.0f%%  G+3 %.0f%%"/>
+    <text name="cs_rec_subsoil_supplying" text="[EN] Field %d: topsoil dry, subsoil still supplying the crop."/>
+    <text name="cs_root_zone_mm"        text="[EN] Root zone %d mm of %d mm"/>
     <text name="cs_rec_systems_running" text="%d sistema/i di irrigazione attivo/i."/>
     <text name="cs_rec_no_systems"      text="Nessun sistema di irrigazione attivo."/>
     <text name="cs_rec_all_healthy"     text="Tutti i campi sembrano sani."/>

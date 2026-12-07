@@ -195,4 +195,26 @@ group("c18b the band carries keep sub-step losses over many ticks", function()
         budget < -3 and math.abs(change - budget) <= (SoilMoistureSystem.KS_BANDS + 1) * stepB)
 end)
 
+group("an engine that cannot count the bands takes nothing and adds nothing to spec D", function()
+    local sys, vm, grid, wi, d = newWorld(20)
+    F245H.paint(grid, -8, -8, 8, 8, rawOf(0.30))
+    d.aggregateDirty = true
+    local realCount = vm.countRawInPolygons
+    vm.countRawInPolygons = function() return nil end
+    local before = pixelAt(grid, 0.5, 0.5)
+    hour(sys, wi, 1)
+    vm.countRawInPolygons = realCount
+    T.ok("no band counted: Tp and Ta 0 for spec D", d.lastTp == 0 and d.lastTa == 0)
+    T.eq("no band counted: no pixel moved", pixelAt(grid, 0.5, 0.5), before)
+    local realApply = vm.applyRawOps
+    local carries = d.bandPending
+    vm.applyRawOps = function() return false, false end      -- no rain: the only ops are the losses
+    env.daysPerPeriod = 1                                      -- one hour is 30 real hours: whole raw steps
+    hour(sys, wi, 1)
+    env.daysPerPeriod = 30
+    vm.applyRawOps = realApply
+    T.ok("a refused loss apply: Tp and Ta 0, carries kept", d.lastTp == 0 and d.lastTa == 0 and d.bandPending == carries,
+        string.format("Tp %s Ta %s carries %s %s", tostring(d.lastTp), tostring(d.lastTa), tostring(d.bandPending), tostring(carries)))
+end)
+
 T.summary()

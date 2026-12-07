@@ -13,6 +13,10 @@
 --   farmlandId : UInt16
 --   moisture   : Float32  (0.0–1.0)
 --   stress     : Float32  (0.0–1.0)
+--   lowerMm    : Float32  (SCS-274: lower layer water, mm; -1 = none yet)
+--   ks         : Float32  (SCS-274: Ks, 0..1; -1 = none yet)
+--   stressPoint: Float32  (SCS-274: 0..1; -1 = none)
+--   rootDeep   : Bool     (SCS-274: the crop draws the lower layer)
 -- ============================================================
 
 local function csLog(msg)
@@ -21,6 +25,17 @@ local function csLog(msg)
     else
         print("[CropStress] " .. tostring(msg))
     end
+end
+
+-- SCS-274: a part B value that is nil goes on the wire as -1 (all real values
+-- are 0 or more) and comes back as nil.
+local function toWire(v)
+    if type(v) ~= "number" or v ~= v then return -1 end
+    return v
+end
+local function fromWire(v)
+    if type(v) ~= "number" or v < 0 then return nil end
+    return v
 end
 
 CropStressMoistureInitEvent = CropStressMoistureInitEvent or {}
@@ -68,6 +83,10 @@ function CropStressMoistureInitEvent:writeStream(streamId, connection)
         streamWriteUInt16(streamId, fid)
         streamWriteFloat32(streamId, entry.moisture)
         streamWriteFloat32(streamId, stress)
+        streamWriteFloat32(streamId, toWire(entry.lowerMm))
+        streamWriteFloat32(streamId, toWire(entry.lastKs))
+        streamWriteFloat32(streamId, toWire(entry.stressPoint))
+        streamWriteBool(streamId, entry.rootDeep == true)
     end
 end
 
@@ -79,13 +98,28 @@ function CropStressMoistureInitEvent:readStream(streamId, connection)
         local fid      = streamReadUInt16(streamId)
         local moisture = streamReadFloat32(streamId)
         local stress   = streamReadFloat32(streamId)
-        self.fieldData[fid]   = { moisture = moisture }
+        local lowerMm  = fromWire(streamReadFloat32(streamId))
+        local ks       = fromWire(streamReadFloat32(streamId))
+        local point    = fromWire(streamReadFloat32(streamId))
+        local deep     = streamReadBool(streamId)
+        self.fieldData[fid]   = { moisture = moisture, lowerMm = lowerMm, lastKs = ks,
+                                  stressPoint = point, rootDeep = deep == true }
         self.fieldStress[fid] = stress
     end
     self:run(connection)
 end
 
 -- ── Execution (runs on the receiving side) ────────────────
+
+--- SCS-274: copy a received row's part B values into the client's field entry.
+--- A nil value (sent as -1) clears the client's copy, as the server has none.
+--- A client never computes part B; these copies are all it has.
+function CropStressMoistureInitEvent.applyFieldWater(target, row)
+    target.lowerMm     = row.lowerMm
+    target.lastKs      = row.lastKs
+    target.stressPoint = row.stressPoint
+    target.rootDeep    = row.rootDeep == true
+end
 
 function CropStressMoistureInitEvent:run(connection)
     -- Server never processes events it sent itself
@@ -105,6 +139,7 @@ function CropStressMoistureInitEvent:run(connection)
         elseif existing ~= nil then
             -- Preserve soilType and other local data; update only simulation values
             existing.moisture = entry.moisture
+            CropStressMoistureInitEvent.applyFieldWater(existing, entry)
         else
             -- Field not yet enumerated locally — create a minimal entry.
             -- [SCS-036] NO soilType key: an absent key is detectable and the
@@ -114,6 +149,7 @@ function CropStressMoistureInitEvent:run(connection)
             -- already lands missing classes on loam, so the join window behaves
             -- identically to today and the first rebuild makes the value right.
             mgr.soilSystem.fieldData[fid] = { moisture = entry.moisture }
+            CropStressMoistureInitEvent.applyFieldWater(mgr.soilSystem.fieldData[fid], entry)
         end
         mgr.stressModifier.fieldStress[fid] = self.fieldStress[fid] or 0.0
         applied = applied + 1

@@ -781,6 +781,7 @@ function IrrigationManager:activateSystem(id)
                 placeableId = id,
                 fieldId     = fieldId,
                 ratePerHour = effectiveRate,
+                drip        = system.type == "drip",   -- SCS-274: drip does not wet the surface
             })
         end
     end
@@ -810,6 +811,7 @@ function IrrigationManager:deactivateSystem(id, reason)
                 placeableId = id,
                 fieldId     = fieldId,
                 ratePerHour = system.effectiveRatePerField[fieldId] or 0,
+                drip        = system.type == "drip",
             })
         end
     end
@@ -903,7 +905,7 @@ function IrrigationManager:applyOneTimeIrrigation(systemId)
                     local dx = entry.wx - x0
                     local dz = entry.wz - z0
                     if dx * dx + dz * dz <= r2 then
-                        soilSystem:applyWaterAtCell(fieldId, entry.wx, entry.wz, effectiveRate)
+                        IrrigationManager.applySystemWater(soilSystem, system, fieldId, entry.wx, entry.wz, effectiveRate)
                     end
                 end
             elseif system.type == "drip" then
@@ -916,7 +918,7 @@ function IrrigationManager:applyOneTimeIrrigation(systemId)
                 for _, entry in ipairs(self:_parcelCells(fieldId, soilSystem:getCellSize())) do
                     local dsq = pointSegDistSq(entry.wx, entry.wz, startX, startZ, endX, endZ)
                     if dsq <= half * half then
-                        soilSystem:applyWaterAtCell(fieldId, entry.wx, entry.wz, effectiveRate)
+                        IrrigationManager.applySystemWater(soilSystem, system, fieldId, entry.wx, entry.wz, effectiveRate)
                     end
                 end
             else
@@ -1141,7 +1143,7 @@ function IrrigationManager:_applyOneShotGain(system, gain)
                     hit = pointSegDistSq(entry.wx, entry.wz, startX, startZ, endX, endZ) <= (spacing * 0.5) ^ 2
                 end
                 if hit then
-                    local accepted = soilSystem:applyWaterAtCell(fieldId, entry.wx, entry.wz, gain)
+                    local accepted = IrrigationManager.applySystemWater(soilSystem, system, fieldId, entry.wx, entry.wz, gain)
                     if accepted then count = count + 1 end
                 end
             end
@@ -1764,6 +1766,17 @@ end
 ---   by another farm is POSITIONAL_REFUSED with no write. A literal true receipt
 ---   from applyWaterAtCell is Accepted; false, nil or any other non-true is
 ---   Refused. A valid unresolved leaf is literal true, never "no target".
+--- SCS-274: one positional write of a system's water. Drip water does not wet
+--- the surface layer (spec B), so the soil system is told for the write.
+function IrrigationManager.applySystemWater(soilSystem, system, fieldId, wx, wz, gain)
+    local drip = system ~= nil and system.type == "drip"
+    if drip then soilSystem.dripWrite = true end
+    local ok, accepted = pcall(soilSystem.applyWaterAtCell, soilSystem, fieldId, wx, wz, gain)
+    if drip then soilSystem.dripWrite = nil end
+    if not ok then error(accepted, 0) end
+    return accepted
+end
+
 function IrrigationManager:applyGainToSystemCoverage(system, gain)
     if system == nil or gain <= 0 then
         return { wholeActLegacy = false, fields = {} }
@@ -1808,7 +1821,7 @@ function IrrigationManager:applyGainToSystemCoverage(system, gain)
                         inside = pointSegDistSq(entry.wx, entry.wz,
                             startX, startZ, endX, endZ) <= half * half
                     end
-                    if inside and soilSystem:applyWaterAtCell(fieldId, entry.wx, entry.wz, gain) == true then
+                    if inside and IrrigationManager.applySystemWater(soilSystem, system, fieldId, entry.wx, entry.wz, gain) == true then
                         accepted = accepted + 1
                     end
                 end

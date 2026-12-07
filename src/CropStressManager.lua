@@ -1091,6 +1091,8 @@ function CropStressManager:resetOldWaterModel()
         end
         soil:_markAggregateCurrent(d, start)
         d.mapPending, d.mapPendingAbove, d.mapDrainCarry = 0, nil, nil
+        -- SCS-274: the lower layer restarts by part B's rule at the first hour.
+        d.lowerMm, d.evapDepl, d.bandPending, d.etcRing = nil, 0, nil, nil
         count = count + 1
     end
     if unpainted > 0 then
@@ -1462,8 +1464,42 @@ function CropStressManager:getFieldWater(fieldId, x, z)
     if type(v) ~= "number" then return nil end
     local d = self.soilSystem.fieldData[fieldId]
     local soil = WaterBalance.soil(d ~= nil and d.soilType or nil)
-    return { mm = WaterBalance.valueToMm(v, soil), tawMm = soil.tawMm, aboveFcMm = soil.aboveFcMm,
-             fieldCapacity = WaterBalance.FC_VALUE }
+    local mm = WaterBalance.valueToMm(v, soil)
+    -- SCS-274 (part B, section 8): the lower layer and the root zone. The root
+    -- zone is the top layer plus, for a deep-rooted crop, the lower layer. With a
+    -- position, the top layer is the cell or pixel there and the lower layer is
+    -- the field's. lowerMm, ks and stressPoint are nil before the field's first
+    -- part B hour (stressPoint is also nil when no top value stresses the crop).
+    local lowerMm = (d ~= nil and type(d.lowerMm) == "number") and d.lowerMm or nil
+    local lowerTawMm = WaterBalance.lowerTawMm(soil)
+    local deep = d ~= nil and d.rootDeep == true
+    return { mm = mm, tawMm = soil.tawMm, aboveFcMm = soil.aboveFcMm,
+             fieldCapacity = WaterBalance.FC_VALUE,
+             lowerMm = lowerMm, lowerTawMm = lowerTawMm, rootDeep = deep,
+             rootZoneMm = mm + ((deep and lowerMm) or 0),
+             rootZoneTawMm = soil.tawMm + (deep and lowerTawMm or 0),
+             ks = self:getKs(fieldId), stressPoint = self:getStressPoint(fieldId) }
+end
+
+--- SCS-274 (part B, section 8): the field's water stress coefficient Ks from its
+--- last part B hour, 0..1 (1 = the crop transpires at its full rate). nil before
+--- the field's first part B hour, for an unknown field, or while switched off.
+function CropStressManager:getKs(fieldId)
+    if self:isSwitchedOff() then return nil end
+    local d = self.soilSystem ~= nil and self.soilSystem.fieldData[fieldId] or nil
+    if d == nil or type(d.lastKs) ~= "number" then return nil end
+    return d.lastKs
+end
+
+--- SCS-274 (part B, section 8): the top-layer value (0..1, the published scale)
+--- below which the crop's transpiration falls (Ks < 1). For a deep-rooted crop it
+--- moves with the lower layer. nil when no top value stresses the crop, before
+--- the field's first part B hour, for an unknown field, or while switched off.
+function CropStressManager:getStressPoint(fieldId)
+    if self:isSwitchedOff() then return nil end
+    local d = self.soilSystem ~= nil and self.soilSystem.fieldData[fieldId] or nil
+    if d == nil or type(d.stressPoint) ~= "number" then return nil end
+    return d.stressPoint
 end
 
 -- True when SCS is charging irrigation operating costs (the player has not disabled
@@ -1683,6 +1719,7 @@ function CropStressManager:consoleHelp()
     print("=== FS25_SeasonalCropStress Debug Commands ===")
     print("  csStatus               — Print system status overview")
     print("  csSetMoisture <id> <v> — Set field moisture (0.0-1.0)")
+    print("  csSetLowerWater <id> <mm> — Set the lower-layer water (mm)")
     print("  csForceStress <id>     — Force max stress on a field")
     print("  csSimulateHeat <days>  — Simulate heat wave for N in-game days")
     print("  csDebugLog             — Toggle verbose debug logging")
@@ -1890,6 +1927,23 @@ function CropStressManager:consoleSetMoisture(fieldIdStr, valueStr)
     end
 end
 
+--- SCS-274 (debug): set a field's lower-layer water, mm below field capacity
+--- (0 to the layer's TAW). Server only; clients get it with the next push.
+function CropStressManager:consoleSetLowerWater(fieldIdStr, mmStr)
+    local fieldId = tonumber(fieldIdStr)
+    local mm = tonumber(mmStr)
+    if fieldId == nil or mm == nil then
+        print("Usage: csSetLowerWater <fieldId> <mm>")
+        return
+    end
+    local set = self.soilSystem ~= nil and self.soilSystem:setLowerWater(fieldId, mm) or nil
+    if set ~= nil then
+        print(string.format("Field %d lower-layer water set to %.1f mm", fieldId, set))
+    else
+        print(string.format("Field %d not found in moisture data", fieldId))
+    end
+end
+
 function CropStressManager:consoleForceStress(fieldIdStr)
     local fieldId = tonumber(fieldIdStr)
     if fieldId == nil then
@@ -1915,6 +1969,12 @@ function CropStressManager:pushMoistureToClients()
             self.soilSystem.fieldData,
             self.stressModifier.fieldStress
         ), false)
+        -- SCS-274 (part B, row 8b): the part B values of the fields that changed
+        -- since the last send. The broadcast above already carries the same
+        -- values for every field (see CropStressFieldWaterEvent's header).
+        if CropStressFieldWaterEvent ~= nil then
+            CropStressFieldWaterEvent.broadcastChanged(self)
+        end
     end
 end
 

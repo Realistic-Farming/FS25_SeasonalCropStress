@@ -98,6 +98,8 @@
     <text name="cs_rec_warning"         text="Mark %d har %.0f%% fugtighed - vanding anbefales inden for 24 timer."/>
     <text name="cs_rec_ok"              text="Alle marker ligger inden for et acceptabelt fugtighedsniveau."/>
     <text name="cs_rec_forecast"        text="Prognose: ~ T+1 %.0f%%  T+2 %.0f%%  T+3 %.0f%%"/>
+    <text name="cs_rec_subsoil_supplying" text="[EN] Field %d: topsoil dry, subsoil still supplying the crop."/>
+    <text name="cs_root_zone_mm"        text="[EN] Root zone %d mm of %d mm"/>
     <text name="cs_rec_systems_running" text="%d vandingssystem(er) aktive."/>
     <text name="cs_rec_no_systems"      text="Ingen vandingssystemer aktive."/>
     <text name="cs_rec_all_healthy"     text="Alle marker ser sunde ud."/>
