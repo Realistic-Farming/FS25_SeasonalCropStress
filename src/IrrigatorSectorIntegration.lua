@@ -5,11 +5,11 @@
 -- The stock sprayer work area is a RECTANGLE swept by a moving vehicle. A
 -- Rainstar stands still and throws a PIE SECTOR, so processSprayerArea cannot
 -- describe where its water lands. This is the thin server-side sector sampler
--- George asked for: it converts flow over the swept sector into millimetres,
--- turns millimetres into the suite's 0-1 moisture fraction with the SAME
--- constant the sprayer path already uses, and writes through the SAME certified
--- door (SoilMoistureSystem:applyWaterAtCell). No second moisture store, no
--- ported Sherman simulation, no densmap writes.
+-- George asked for: it spreads the litres thrown over the swept sector
+-- (SoilMoistureSystem:spreadLitres), turns them into the suite's 0-1 moisture
+-- fraction with the SAME constant the sprayer path defines, and writes through
+-- the SAME certified door (SoilMoistureSystem:applyWaterAtCell), one write per
+-- cell. No second moisture store, no ported Sherman simulation, no densmap writes.
 --
 -- Authority: server only. Clients read moisture through the normal Esc/HUD path
 -- after the existing dirty/sync tick, exactly like the sprayer and Irrigate Now.
@@ -36,9 +36,11 @@ end
 IrrigatorSectorIntegration.TICK_MS      = 500    -- server sample cadence
 IrrigatorSectorIntegration.FLOW_LPS     = 20.0   -- liters/second while running
 IrrigatorSectorIntegration.RADIUS_M     = 28.0   -- throw radius
-IrrigatorSectorIntegration.SECTOR_DEG   = 200.0  -- swept arc, centred on forward
-IrrigatorSectorIntegration.RINGS        = 3      -- sample rings across the radius
-IrrigatorSectorIntegration.SPOKES       = 8      -- sample spokes across the arc
+IrrigatorSectorIntegration.SECTOR_DEG   = 200.0  -- modelled wetted arc, centred on the sector axis
+                                                 -- (the gun sweeps 220 degrees; the 200 degree arc
+                                                 -- is a simplification kept for the water model spec)
+IrrigatorSectorIntegration.GUN_MAPPING  = "Regner_vis" -- the turning gun; its parent is the mount
+IrrigatorSectorIntegration.MAX_STEP_M   = 2.0    -- sample spacing cap (spreadLitres)
 
 function IrrigatorSectorIntegration.new(manager)
     local self = setmetatable({}, IrrigatorSectorIntegration)
@@ -57,6 +59,9 @@ function IrrigatorSectorIntegration.new(manager)
     -- running or not. Kept so the Esc PIVOT card keeps showing the Rainstar seat
     -- when the rig is present but not spraying.
     self._presentFields = {}
+    -- vehicle -> true: Rainstars that have spreadLitres bins in the soil system,
+    -- so a vehicle that is gone has its bins dropped.
+    self._binVehicles = {}
     return self
 end
 
@@ -91,23 +96,22 @@ local function resolveWaterFillUnit(vehicle, waterIndex)
     return 1
 end
 
---- Sample points across the pie sector, in world space.
---- Rings x spokes is deliberately coarse: cell size is ~10 m and the radius is
---- ~28 m, so this lands on distinct cells without a per-square-metre sweep.
-local function sectorPoints(ox, oz, dirX, dirZ, radius, sectorDeg, rings, spokes)
-    local pts = {}
-    local baseAng = math.atan2(dirX, dirZ)
-    local half = math.rad(sectorDeg) * 0.5
-    for r = 1, rings do
-        -- Ring radii biased outward so area per sample stays comparable.
-        local rr = radius * (r / rings)
-        for s = 1, spokes do
-            local f = (spokes == 1) and 0.5 or ((s - 1) / (spokes - 1))
-            local ang = baseAng - half + (2 * half * f)
-            pts[#pts + 1] = { ox + math.sin(ang) * rr, oz + math.cos(ang) * rr }
-        end
+--- The node of an i3d mapping name, or nil.
+local function mappedNode(vehicle, name)
+    local mappings = vehicle.i3dMappings
+    local entry = mappings ~= nil and mappings[name] or nil
+    local node = entry ~= nil and entry.nodeId or nil
+    if node == nil or node == 0 then return nil end
+    return node
+end
+
+--- True when the node is the root node of one of the vehicle's components.
+local function isComponentNode(vehicle, node)
+    if node == nil or node == 0 or vehicle.components == nil then return false end
+    for _, c in ipairs(vehicle.components) do
+        if c ~= nil and c.node == node then return true end
     end
-    return pts
+    return false
 end
 
 ---@param dt number frame delta in ms (from CropStressManager:update)
@@ -129,7 +133,7 @@ function IrrigatorSectorIntegration:update(dt)
     self._presentFields = {}
 
     local soilSystem = self.manager ~= nil and self.manager.soilSystem or nil
-    local canWrite = soilSystem ~= nil and type(soilSystem.applyWaterAtCell) == "function"
+    local canWrite = soilSystem ~= nil and type(soilSystem.spreadLitres) == "function"
 
     local vehicleSystem = mission.vehicleSystem
     local vehicles = (vehicleSystem ~= nil and vehicleSystem.vehicles) or mission.vehicles
@@ -137,12 +141,24 @@ function IrrigatorSectorIntegration:update(dt)
 
     local waterIndex = self:_waterIndex()
     local anyApplied = false
+    local seen = {}
 
     for _, vehicle in pairs(vehicles) do
         if vehicle ~= nil and IrrigatorSectorIntegration.matchesType(vehicle.typeName) then
+            seen[vehicle] = true
             self:_recordPresence(vehicle)
             if canWrite then
                 anyApplied = self:_tickVehicle(vehicle, soilSystem, waterIndex, elapsedMs) or anyApplied
+            end
+        end
+    end
+
+    -- A Rainstar that left the vehicle list (sold, deleted) drops its bins.
+    for vehicle in pairs(self._binVehicles) do
+        if not seen[vehicle] then
+            self._binVehicles[vehicle] = nil
+            if soilSystem ~= nil and type(soilSystem.forgetLitreBins) == "function" then
+                soilSystem:forgetLitreBins(vehicle)
             end
         end
     end
@@ -174,18 +190,51 @@ function IrrigatorSectorIntegration:_tickVehicle(vehicle, soilSystem, waterIndex
         return false
     end
 
-    -- Origin + facing. Prefer the nozzle node so the sector starts at the gun,
-    -- and fall back to the root so a re-exported model cannot break the tick.
-    local node = vehicle.rootNode
-    if type(vehicle.getRootNode) == "function" then node = vehicle:getRootNode() or node end
+    -- Origin and facing of the sector. The gun (`Regner_vis`) carries the nozzle
+    -- 0.9 m off its pivot, on its -X side (`sprayerNozzleOutlet`, `effectMesh`, and
+    -- the model's own 55 m work area). `regnerSweepAnim` turns the gun from -20 to
+    -- 200 degrees on its mount. Measured in game: over one sweep the spray node's
+    -- heading turned 218 degrees and its position moved about 1.7 m. The sector is
+    -- one fixed area, so it must not follow the turning nozzle:
+    --   origin = the gun's pivot, which the sweep does not move;
+    --   facing = the +Z axis of the gun's mount (the gun cart's pendulum, a vehicle
+    --            component). That is the jet's heading at the gun's rest angle of
+    --            90 degrees, the middle of the sweep: away from the reel, with the
+    --            dry wedge on the hose side. The mount, not the reel body: in
+    --            Workmode the cart turns freely on its joint.
+    -- The gun is found by its i3d mapping, which every machine loads (the spray
+    -- effect nodes load on clients only). Each lookup falls back so a re-exported
+    -- model cannot break the tick:
+    --   origin: the gun pivot (mapping, else the spray node's parent), then the
+    --           spray node, then the reel body;
+    --   facing: the mount's +Z (only when it is a vehicle component), then the
+    --           reel body's +Z, then the jet's heading (the spray node's -Z).
+    local root = vehicle.rootNode
+    if type(vehicle.getRootNode) == "function" then root = vehicle:getRootNode() or root end
+    local spray = nil
     if vehicle.spec_sprayer ~= nil and vehicle.spec_sprayer.effects ~= nil then
         local eff = vehicle.spec_sprayer.effects[1]
-        if eff ~= nil and eff.node ~= nil then node = eff.node end
+        if eff ~= nil and eff.node ~= nil then spray = eff.node end
     end
-    if node == nil then return false end
+    local pivot = mappedNode(vehicle, IrrigatorSectorIntegration.GUN_MAPPING)
+    if pivot == nil and spray ~= nil and getParent ~= nil then pivot = getParent(spray) end
+    if pivot == 0 then pivot = nil end
+    local mount = pivot ~= nil and getParent ~= nil and getParent(pivot) or nil
+    if not isComponentNode(vehicle, mount) then mount = nil end
+    local originNode = pivot or spray or root
+    if originNode == nil then return false end
 
-    local ox, _, oz = getWorldTranslation(node)
-    local dirX, _, dirZ = localDirectionToWorld(node, 0, 0, 1)
+    local ox, _, oz = getWorldTranslation(originNode)
+    local dirX, dirZ = 0, 0
+    for _, n in ipairs({ mount or false, root or false }) do
+        if n and dirX * dirX + dirZ * dirZ < 1e-6 then
+            dirX, _, dirZ = localDirectionToWorld(n, 0, 0, 1)
+        end
+    end
+    if dirX * dirX + dirZ * dirZ < 1e-6 and spray ~= nil then
+        -- Neither frame has a heading on the ground: use the jet's own (-Z).
+        dirX, _, dirZ = localDirectionToWorld(spray, 0, 0, -1)
+    end
 
     -- Liters delivered this tick, scaled by the sim clock so a fast timescale
     -- waters proportionally rather than in real seconds.
@@ -205,35 +254,34 @@ function IrrigatorSectorIntegration:_tickVehicle(vehicle, soilSystem, waterIndex
     if area <= 0 then return false end
     local mm = liters / area
 
-    -- Same constant the sprayer path uses: one store, one conversion.
+    -- The litre-to-moisture constant the sprayer path defines (0.0024 per litre
+    -- per m2). This path uses it as is; the sprayer path multiplies its own gain by 5.
     local perLiter = (SprayerIntegration ~= nil and SprayerIntegration.MOISTURE_PER_LITER_PER_SQM)
         or 0.0024
-    local gain = mm * perLiter
-    if gain <= 0 then return false end
 
-    local pts = sectorPoints(ox, oz, dirX, dirZ, radius, sectorDeg,
-        IrrigatorSectorIntegration.RINGS, IrrigatorSectorIntegration.SPOKES)
+    -- Each moisture cell under the sector gets the litres that land on the field
+    -- part of its ground, in one write (SoilMoistureSystem:spreadLitres). Water
+    -- that lands outside every field outline (a road, a yard) wets nothing.
+    local grain = type(soilSystem.getWaterGrainAt) == "function" and soilSystem:getWaterGrainAt(ox, oz) or nil
+    local step = math.min(IrrigatorSectorIntegration.MAX_STEP_M, (grain or 10) * 0.5)
+    local footprint = { kind = "sector", x = ox, z = oz, dirX = dirX, dirZ = dirZ,
+        radius = radius, arcDeg = sectorDeg, cacheKey = vehicle }
+    self._binVehicles[vehicle] = true
+    local watered, written, landed = soilSystem:spreadLitres({ footprint }, liters, step, perLiter)
 
+    -- Only a field that took water counts as irrigated by this Rainstar.
     local applied = false
-    for _, p in ipairs(pts) do
-        local x, z = p[1], p[2]
-        local farmland = g_farmlandManager ~= nil
-            and g_farmlandManager:getFarmlandAtWorldPosition(x, z) or nil
-        if farmland ~= nil then
-            -- Off-field samples are simply skipped: applyWaterAtCell no-ops on an
-            -- unknown fieldId, so water thrown at a road wets nothing. That is the
-            -- honest outcome rather than crediting it to the nearest field.
-            soilSystem:applyWaterAtCell(farmland.id, x, z, gain)
-            self._activeWateredFields[farmland.id] = true
-            local vehSet = self._activeVehiclesByField[farmland.id]
-            if vehSet == nil then vehSet = {}; self._activeVehiclesByField[farmland.id] = vehSet end
-            vehSet[vehicle] = true
-            applied = true
-        end
+    for fieldId in pairs(watered) do
+        self._activeWateredFields[fieldId] = true
+        local vehSet = self._activeVehiclesByField[fieldId]
+        if vehSet == nil then vehSet = {}; self._activeVehiclesByField[fieldId] = vehSet end
+        vehSet[vehicle] = true
+        applied = true
     end
 
-    if not applied then return false end
-
+    -- The tank pays when the throw reaches any farmland, in a field or not (the
+    -- rule before this change); water outside every field outline is lost.
+    if not landed then return false end
     -- Drain what we delivered, on the server, through the normal fill unit API.
     if type(vehicle.addFillUnitFillLevel) == "function" then
         local farmId = vehicle:getOwnerFarmId()
@@ -245,10 +293,10 @@ function IrrigatorSectorIntegration:_tickVehicle(vehicle, soilSystem, waterIndex
 
     if self.manager ~= nil and self.manager.debugMode then
         print(string.format(
-            "[CropStress] Irrigator sector @(%.1f,%.1f): %.1f L over %.0f m2 = %.3f mm, +%.5f moisture x%d cells",
-            ox, oz, liters, area, mm, gain, #pts))
+            "[CropStress] Irrigator sector @(%.1f,%.1f): %.1f L over %.0f m2 = %.3f mm, %.1f L accepted on fields",
+            ox, oz, liters, area, mm, written))
     end
-    return true
+    return applied
 end
 
 --- Farmland ids an active vehicle irrigator watered on the last tick.
@@ -298,6 +346,13 @@ function IrrigatorSectorIntegration:stopForField(fieldId)
 end
 
 function IrrigatorSectorIntegration:delete()
+    local soilSystem = self.manager ~= nil and self.manager.soilSystem or nil
+    if soilSystem ~= nil and type(soilSystem.forgetLitreBins) == "function" then
+        for vehicle in pairs(self._binVehicles) do
+            soilSystem:forgetLitreBins(vehicle)
+        end
+    end
+    self._binVehicles = {}
     self.isInitialized = false
     self._activeWateredFields = {}
     self._activeVehiclesByField = {}

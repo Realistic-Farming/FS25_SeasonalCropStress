@@ -101,7 +101,8 @@ end
 -- CELL GRID HELPERS (SCS-018)
 -- Cells align to SoilFertilizer's zone grid by shared formula:
 --   cellSize = max(10, floor(terrainSize / 4096) * 10)
--- 10m on a 4x map, 20m at 8x, 40m at 16x. Key by nested integer
+-- 10m on a 2 km or 4 km map, 20m on an 8 km map (16x), 40m only on a 16 km
+-- terrain. Key by nested integer
 -- coordinates, NEVER encode into one number (brief 3.1).
 -- ============================================================
 function SoilMoistureSystem:getCellSize()
@@ -340,6 +341,9 @@ function SoilMoistureSystem.new(manager)
     -- polygon, is kept only for the single-polygon seeds the bench uses.
     self._fieldVerts = {}      -- fieldId -> parcel polygon collection cache
     self._mapSeeded  = {}      -- fieldId -> true once migrated onto the map
+    -- SCS-T7: spreadLitres bins, per caller key (a Rainstar vehicle). Weak keys,
+    -- mission-only memory; cleared on fail-closed and by forgetLitreBins.
+    self:_dropLitreBins()
     -- RSF-F245/F247 mission-only server memory (never saved, never sent; emptied
     -- by delete). _restoreRows: fieldId -> { valueInstalled } for the fields a
     -- saved row installed this load. _restoredMoisture: fieldId -> { value, kind }
@@ -582,6 +586,8 @@ function SoilMoistureSystem:_collectAndCacheGeometry(fieldId)
     else
         self._fieldVerts[fieldId] = { polys = polys }
     end
+    -- SCS-T7: a complete outline can differ from the one cached bins were built on.
+    self:_dropLitreBins()
     self:_onGeometryCollected(fieldId)
     -- MAINTENANCE row 91: a relief pass the field-ready updater asked for while this
     -- parcel's collection was refused or partial runs now, once, on THIS machine.
@@ -999,6 +1005,8 @@ function SoilMoistureSystem:enumerateFields()
                 aggregateDirty = true,
             }
             count = count + 1
+            -- SCS-T7: a new field can lie under a parked Rainstar's cached bins.
+            self:_dropLitreBins()
         elseif fid ~= nil and self.fieldData[fid] ~= nil and self.fieldData[fid].soilType == nil then
             -- [SCS-036] THE BACKFILL: a record that EXISTS but has no soilType
             -- (a pre-fix client, or a wire handler that joined without one)
@@ -1540,6 +1548,8 @@ function SoilMoistureSystem:_failNativeClosed(reason)
     if self.providerMode ~= "TRUTH" then return end   -- once only, from current TRUTH
     self.providerMode = "UNAVAILABLE_PENDING_RELOAD"
     self._nativeFailedReason = reason
+    -- SCS-T7: spreadLitres bins hold map pixels; the store mode changed, so drop them.
+    self:_dropLitreBins()
     -- The revision is intentionally NOT advanced and the pending stores are left
     -- exactly as they are. The native handle is retained (not nil-ed) so teardown
     -- can still release the carrier; mapActive() is what detaches the reads.
@@ -1917,8 +1927,12 @@ function SoilMoistureSystem:_rawWaterStore(fieldId, x, z, gain)
         d.cellCount = d.cellCount + 1
         d.cellSum = d.cellSum + cell.moisture
     end
-    cell.moisture = math.max(0.0, math.min(1.0, cell.moisture + gain))
-    d.cellSum = d.cellSum + gain
+    -- SCS-T7: the running sum takes the change the cell really made. A cell at the
+    -- 1.0 ceiling takes less than the gain; adding the full gain made the field
+    -- aggregate drift above the mean of its cells.
+    local before = cell.moisture
+    cell.moisture = math.max(0.0, math.min(1.0, before + gain))
+    d.cellSum = d.cellSum + (cell.moisture - before)
     if d.cellSum > d.cellCount then d.cellSum = d.cellCount end
     -- Vera F1 (BUILD 19:44): keep the field scalar level with the cell aggregate.
     -- Readers are split: getMoisture/getFieldAggregate compute from cells, but the
@@ -2074,6 +2088,13 @@ function SoilMoistureSystem:_resolveProviderCell(worldX, worldZ)
         centerX = (cx + 0.5) * cs, centerZ = (cz + 0.5) * cs,
         cellKey = string.format("ZONE:%g:%d:%d", cs, cx, cz),
     }
+end
+
+-- SCS-T7: the spreadLitres bins (SoilMoistureSpread.lua) are dropped from here,
+-- where the store, a field or an outline changes.
+--- Drop every cached bin plan (a store, field or outline change).
+function SoilMoistureSystem:_dropLitreBins()
+    self._litreBinCache = setmetatable({}, { __mode = "k" })
 end
 
 -- SCS-041 §5: read local soil compaction (0..100) at a provider-cell centre
@@ -3757,6 +3778,7 @@ function SoilMoistureSystem:delete()
     self._lastGoodFingerprint = {}
     self._geometryRetryHour   = {}
     self._onceLogged          = {}
+    self:_dropLitreBins()
     self.isInitialized = false
 end
 

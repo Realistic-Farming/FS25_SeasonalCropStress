@@ -198,3 +198,14 @@
 - [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
 - [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
 - [~] Owed: multiplayer; a harvest on a contract field.
+
+## 2026-12-07: the Rainstar writes the water it throws (prerequisite of #273 to #276)
+
+- [x] `src/SoilMoistureSpread.lua` (new, loaded after `SoilMoistureSystem.lua`): `spreadLitres(footprints, litres, step, moisturePerLitre)` for sector and parallelogram footprints, one `applyWaterAtCell` call for each field and cell, kept bins per Rainstar; `getWaterGrainAt`, `forgetLitreBins`.
+- [x] `src/SoilMoistureSystem.lua`: `_rawWaterStore` adds the real cell change to `cellSum`; the kept bins drop on fail-closed, a collected outline, a new field and `delete`; the cell size comment corrected (also `ROADMAP.md`).
+- [x] `src/IrrigatorSectorIntegration.lua`: the 24-point loop replaced by `spreadLitres`; the sector sits at the gun pivot (i3d mapping `Regner_vis`) on the mount's +Z; a field is marked only when the door accepted water for it; the tank drain rule is unchanged.
+- [x] Bar 129 of 129, battery 41 of 41, full suite 3622 assertions in 87 files; in game on cells and on the 2 m map against development (single player).
+- [ ] The field value in the zone store is the mean of the cells that exist (`getFieldAggregate`): a separate change.
+- [ ] Asleep (time scale 5000), one Rainstar tick asks for 51,500 L and empties the tank: for the water model spec.
+- [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
+- [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.

@@ -56,6 +56,9 @@ source(modDir .. "src/SoilFineSnapshot.lua")
 
 -- Core simulation
 source(modDir .. "src/SoilMoistureSystem.lua")
+-- SCS-T7: spreadLitres, one write per moisture cell for a machine's footprint
+-- (adds methods to SoilMoistureSystem, so it loads right after it).
+source(modDir .. "src/SoilMoistureSpread.lua")
 -- RSF-F247: the parcel probe, fill, ground check and member anchor (adds methods
 -- to SoilMoistureSystem, so it loads right after it).
 source(modDir .. "src/SoilMoistureGround.lua")
