@@ -35,6 +35,11 @@ FILES = {
     "SMS": os.path.join(ROOT, "src", "SoilMoistureSystem.lua"),
     "SLH": os.path.join(ROOT, "src", "SaveLoadHandler.lua"),
     "WI": os.path.join(ROOT, "src", "WeatherIntegration.lua"),
+    "MGR": os.path.join(ROOT, "src", "CropStressManager.lua"),
+    "EV": os.path.join(ROOT, "src", "events", "CropStressFieldWaterEvent.lua"),
+    "INIT": os.path.join(ROOT, "src", "events", "CropStressMoistureInitEvent.lua"),
+    "NSB": os.path.join(ROOT, "src", "integrations", "CropStressNetworkSyncBridge.lua"),
+    "CC": os.path.join(ROOT, "src", "CropConsultant.lua"),
 }
 
 MUTATIONS = [
@@ -86,6 +91,22 @@ MUTATIONS = [
      [('    if not a.frozen and w > taw then\n', '    if w > taw then\n', 1)]),
     ('K23', 'the growth feedback scales soil evaporation too', 'WB',
      [('    local ep = et0 * math.min(kcMax - k, few * kcMax) * (evapMod or 1.0)\n', '    local ep = et0 * math.min(kcMax - k, few * kcMax) * (evapMod or 1.0) * (growth or 1.0)\n', 1)]),
+    ('K24', 'the changed-fields event never sent', 'MGR',
+     [('            CropStressFieldWaterEvent.broadcastChanged(self)\n', '', 1)]),
+    ('K25', 'the event sends every field every hour', 'EV',
+     [('            if last == nil\n', '            if true\n', 1)]),
+    ('K26', 'the event ignores a changed deep-root flag', 'EV',
+     [('               or now.rootDeep ~= last.rootDeep then\n', '               then\n', 1)]),
+    ('K27', 'the join event drops the deep-root flag', 'INIT',
+     [('        streamWriteBool(streamId, entry.rootDeep == true)\n', '        streamWriteBool(streamId, false)\n', 1)]),
+    ('K28', 'the client keeps a stale value when the server has none', 'INIT',
+     [('    target.stressPoint = row.stressPoint\n', '    target.stressPoint = row.stressPoint or target.stressPoint\n', 1)]),
+    ('K29', 'the bridge applies no part B values under a current fine map', 'NSB',
+     [('        applyWater()\n        return', '        return', 1)]),
+    ('K30', 'the bridge drops the part B block', 'NSB',
+     [('    if anyWater then\n', '    if false then\n', 1)]),
+    ('K31', 'subsoil advice for a shallow crop', 'CC',
+     [('    if fw == nil or fw.rootDeep ~= true then return false end\n', '    if fw == nil then return false end\n', 1)]),
 ]
 
 

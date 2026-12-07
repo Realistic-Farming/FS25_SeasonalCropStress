@@ -336,6 +336,8 @@ do
     T.eq("C4 client: deep crop, top 20 %, Ks 1: topsoil dry, subsoil still supplying",
         CropConsultant.isSubsoilSupplying(client, 3, client:getMoisture(3)), true)
     T.eq("C5 client: shallow crop: no subsoil line", CropConsultant.isSubsoilSupplying(client, 5, 0.10), false)
+    local shallowFull = newManager({ [4] = { moisture = 0.10, soilType = "loamy", lowerMm = 60, lastKs = 1.0, rootDeep = false } })
+    T.eq("C5a shallow crop at Ks 1: no subsoil line", CropConsultant.isSubsoilSupplying(shallowFull, 4, 0.10), false)
     local deepStressed = newManager({ [4] = { moisture = 0.10, soilType = "loamy", lowerMm = 5, lastKs = 0.8, stressPoint = 0.3, rootDeep = true } })
     T.eq("C5b deep crop with Ks 0.8: no subsoil line", CropConsultant.isSubsoilSupplying(deepStressed, 4, 0.10), false)
     T.eq("C5c deep crop at Ks 1 with the top above the critical moisture: no subsoil line",
