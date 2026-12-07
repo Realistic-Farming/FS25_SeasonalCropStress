@@ -254,3 +254,12 @@
 - [ ] #263: whichever merges second adds its land gate to `mowerKeepFor`.
 - [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check.
 - [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).
+
+## 2026-12-06: the part-mowed forage field (#262, #278)
+
+- [x] `src/ForageLedger.lua` (new): cells, parts (cohorts), marking, the charge of a cut, the hourly pass per part (the narrowed regrowth reset, merge, fold, the shown value), pack and unpack with signed cell indices.
+- [x] `src/CropStressModifier.lua`: the mower, cutter and new mulcher layers mark and charge; `droughtIncrement` is the one stress formula of the field hour and of each part; `resetStress` drops the parts. `src/CropStressManager.lua`: `csForceStress` drops the parts; the `getYieldKeepFactor` comment. `src/SaveLoadHandler.lua`: `forageLedger` on the XML rows and the StateLedger table, installed by the restore barrier. `main.lua`: sources the new file.
+- [x] Bar 57 of 57, battery 20 of 20.
+- [ ] #263: whichever merges second adds its land gate to `ForageLedger.processHour` and to the marks.
+- [ ] `SaveLoadHandler.lua` and `CropStressManager.lua` are over 1500 lines; this change adds only wiring there (the ledger is its own file).
+- [~] Owed: multiplayer; the frame cost on a large field at high time scale.

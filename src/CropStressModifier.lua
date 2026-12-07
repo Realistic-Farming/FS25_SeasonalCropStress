@@ -259,7 +259,20 @@ function CropStressModifier:hourlyUpdate(elapsedHours)
     for fieldId, data in pairs(soilSystem.fieldData) do
         local field = fieldById[fieldId]
         if field ~= nil and data.aggregateState ~= "UNAVAILABLE" and type(data.moisture) == "number" then
-            self:processFieldStress(field, fieldId, data.moisture, hours)
+            -- #262: a forage field mowed in parts runs one hour per part.
+            local split = false
+            if ForageLedger ~= nil and ForageLedger.get(self, fieldId) ~= nil and ForageLedger.isLive() then
+                local ok, handled = pcall(ForageLedger.processHour, self, field, fieldId, data.moisture, hours)
+                if ok then
+                    split = handled == true
+                elseif not CropStressModifier._ledgerErrorLogged then
+                    CropStressModifier._ledgerErrorLogged = true
+                    csLog("Forage ledger hour failed (field " .. tostring(fieldId) .. "): " .. tostring(handled))
+                end
+            end
+            if not split then
+                self:processFieldStress(field, fieldId, data.moisture, hours)
+            end
         end
         -- If field not in map this tick, skip silently — map will be rebuilt on next lateInitialize
     end
@@ -339,21 +352,8 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
 
     -- Below critical moisture threshold → accumulate stress
     if moisture < window.criticalMoisture then
-        local hours        = math.max(1, math.floor(tonumber(elapsedHours) or 1))
-        local deficit      = window.criticalMoisture - moisture
-        local deficitRatio = deficit / window.criticalMoisture
-        local rateMultiplier = (self.rateMultiplier or 1.0) * (self.rweMultiplier or 1.0)
-        -- stressRatePerHour is per hour by its own name, so the elapsed count is a
-        -- plain multiply. The min(1.0) cap below still bounds a long catch-up.
-        local stressIncrease = window.stressRatePerHour * deficitRatio * rateMultiplier * hours
-
-        -- Soil-moisture coupling (B3.5): at moisture extremes effective nutrient
-        -- uptake is reduced, so the same deficit stresses the crop harder. The
-        -- availability factor (0.5..1.0, neutral 1.0) divides the accrual.
-        local availability = self:_nutrientAvailability(fieldId, moisture)
-        if availability < 1.0 then
-            stressIncrease = stressIncrease / availability
-        end
+        local hours = math.max(1, math.floor(tonumber(elapsedHours) or 1))
+        local stressIncrease = self:droughtIncrement(cropName, growthState, moisture, fieldId, hours)
 
         local prev = self.fieldStress[fieldId] or 0.0
         self.fieldStress[fieldId] = math.min(1.0, prev + stressIncrease)
@@ -371,6 +371,33 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     -- stress". A standalone waterlog stress term would break that contract, so
     -- it stays a future refinement at assembly; the coupling here is the
     -- drought side, where the deficit model already runs.
+end
+
+--- The drought stress one field part gains over `hours` at growth state `growthState`
+--- and `moisture`: 0 outside the crop's window or at or above its threshold. The one
+--- formula of the field hour (processFieldStress) and of each part of a field mowed in
+--- parts (#262, ForageLedger.processHour).
+function CropStressModifier:droughtIncrement(cropName, growthState, moisture, fieldId, hours)
+    local inWindow, window = CropStressModifier.isInCriticalWindow(cropName, growthState)
+    if not inWindow or window == nil or type(moisture) ~= "number" or moisture >= window.criticalMoisture then
+        return 0
+    end
+    hours = math.max(1, math.floor(tonumber(hours) or 1))
+    local deficit      = window.criticalMoisture - moisture
+    local deficitRatio = deficit / window.criticalMoisture
+    local rateMultiplier = (self.rateMultiplier or 1.0) * (self.rweMultiplier or 1.0)
+    -- stressRatePerHour is per hour by its own name, so the elapsed count is a
+    -- plain multiply. The caller's min(1.0) cap still bounds a long catch-up.
+    local stressIncrease = window.stressRatePerHour * deficitRatio * rateMultiplier * hours
+
+    -- Soil-moisture coupling (B3.5): at moisture extremes effective nutrient
+    -- uptake is reduced, so the same deficit stresses the crop harder. The
+    -- availability factor (0.5..1.0, neutral 1.0) divides the accrual.
+    local availability = self:_nutrientAvailability(fieldId, moisture)
+    if availability < 1.0 then
+        stressIncrease = stressIncrease / availability
+    end
+    return stressIncrease
 end
 
 --- [SF-73] The availability base from Soil's crop-relative FIELD_REPORT
@@ -454,6 +481,7 @@ function CropStressModifier:getStress(fieldId)
 end
 
 function CropStressModifier:resetStress(fieldId)
+    if ForageLedger ~= nil then ForageLedger.clear(self, fieldId) end   -- #262
     self.fieldStress[fieldId] = 0.0
     self.lastFruitTypeIndex[fieldId] = nil
 end
@@ -461,6 +489,17 @@ end
 -- Returns estimated yield impact as a display string, e.g. "-18%".
 -- Uses the instance method (not the class constant) so the player's
 -- configured max yield loss setting is reflected in dialog display.
+--- The keep factor for a stress value: 1 - stress x maxYieldLoss, within 0..1 (1 in the
+--- unused RW mode). The same formula as CropStressManager:getYieldKeepFactor, for the
+--- charge of one part of a field mowed in parts (#262); change both together.
+function CropStressModifier:keepForStress(stress)
+    if self.rwModeActive then return 1.0 end
+    local keep = 1.0 - ((stress or 0) * self:getMaxYieldLoss())
+    if keep < 0.0 then return 0.0 end
+    if keep > 1.0 then return 1.0 end
+    return keep
+end
+
 function CropStressModifier:getYieldImpactString(fieldId)
     local stress = self:getStress(fieldId)
     local loss = stress * self:getMaxYieldLoss() * 100
@@ -534,7 +573,21 @@ function CropStressModifier.installHarvestHook()
             local multAreaBefore = spec ~= nil and spec.workAreaParameters ~= nil
                 and spec.workAreaParameters.lastMultiplierArea or 0
 
+            -- #262 part-mowed field: a direct-cut header on forage marks and charges
+            -- like a mower (read the cells before the cut, mark the cut ones after).
+            local forage = nil
+            if ForageLedger ~= nil and g_server ~= nil and workArea ~= nil then
+                local okPre, made = pcall(function()
+                    local xs, _, zs = getWorldTranslation(workArea.start)
+                    local xw, _, zw = getWorldTranslation(workArea.width)
+                    local xh, _, zh = getWorldTranslation(workArea.height)
+                    return ForageLedger.beforeCut(nil, xs, zs, xw, zw, xh, zh)
+                end)
+                if okPre then forage = made end
+            end
+
             local lastArea, totalArea = superFunc(self, workArea, dt)
+            if forage ~= nil then pcall(ForageLedger.afterCut, forage, lastArea) end
 
             -- Why this reports instead of returning silently: this hook spent its whole
             -- life installed-but-never-called, and when the install was finally fixed it
@@ -596,6 +649,13 @@ function CropStressModifier.installHarvestHook()
             end
 
             local stress = stressModifier:getStress(fieldId)
+            -- #262: on a forage field mowed in parts, the part this header cuts.
+            -- The part is found at the footprint centre, as for the mower; its field can
+            -- differ from the start-corner field above when the header crosses a border.
+            if forage ~= nil and forage.charge ~= nil then
+                local part = ForageLedger.chargeStress(stressModifier, forage.charge)
+                if part ~= nil then stress = part end
+            end
             if stress <= 0.01 then
                 -- The id-space trap: csForceStress writes whatever number was typed, while
                 -- this resolves g_farmlandManager:getFarmlandAtWorldPosition(...).id. If
@@ -711,7 +771,8 @@ end
 --      frame, on the server, with changedArea > 0 and a forage fruit, note the cut.
 --   L3 g_currentMission.getHarvestScaleMultiplier (an instance field on each mission):
 --      after the original, take the noted cut (once) and, if it is the same fruit,
---      multiply the result by the field's keep factor, the number the HUD and PDA show.
+--      multiply the result by the keep factor: the field's, the number the HUD and PDA
+--      show, or on a field mowed in parts the part's that is cut (ForageLedger).
 -- Each layer calls its original exactly once with the same arguments and returns all of
 -- its values. This mod's own code in L2 and L3 runs under pcall; L1 only sets two fields.
 -- ============================================================
@@ -731,7 +792,8 @@ CropStressModifier._mowerWrappers = CropStressModifier._mowerWrappers or setmeta
 CropStressModifier._mowerHookMission = nil
 -- The vehicle whose work areas are being processed now, or nil.
 CropStressModifier._mowerFrame = nil
--- The last mower cut: { fruit, x, z, vehicle }, used once by the next multiplier call.
+-- The last mower cut: { fruit, x, z, vehicle, charge }, used once by the next multiplier
+-- call (charge: the part of a field mowed in parts, from ForageLedger.beforeCut).
 CropStressModifier._mowerCut = nil
 -- The live crop of each field, read once per game hour: field -> { stamp, fruitTypeIndex }.
 CropStressModifier._mowerCropCache = setmetatable({}, { __mode = "k" })
@@ -766,7 +828,7 @@ end
 --- The keep factor for one mower cut of `fruitTypeIndex` at world position (x, z).
 --- Returns keep (1 = unchanged), then the reason, field id and stress when it is 1.
 ---@return number keep, string|nil reason, number|nil fieldId, number|nil stress
-function CropStressModifier.mowerKeepFor(fruitTypeIndex, x, z)
+function CropStressModifier.mowerKeepFor(fruitTypeIndex, x, z, charge)
     local mgr = g_cropStressManager
     if mgr == nil or not mgr.isInitialized or mgr.stressModifier == nil then
         return 1, "manager not initialized"
@@ -781,12 +843,26 @@ function CropStressModifier.mowerKeepFor(fruitTypeIndex, x, z)
     local field = mgr.fieldById ~= nil and mgr.fieldById[fieldId] or nil
     if field == nil then return 1, "no field on this farmland", fieldId end
     local sm = mgr.stressModifier
-    if mowerFieldCrop(field) ~= fruitTypeIndex then
+    -- A charge from the part ledger has checked the fruit at the cut cells already; the
+    -- label of a field in parts may read anything (a bare spot, another part's state).
+    if (charge == nil or charge.fieldId ~= fieldId) and mowerFieldCrop(field) ~= fruitTypeIndex then
         return 1, "the field's crop is not the mowed fruit", fieldId
     end
+    -- #262 part-mowed field: the cut is charged the stress of the part it cuts. An unsplit
+    -- field's part is the field.
     local stress = sm:getStress(fieldId)
+    local partStress = nil
+    if charge ~= nil and charge.fieldId == fieldId and ForageLedger ~= nil then
+        partStress = ForageLedger.chargeStress(sm, charge)
+    end
+    if partStress ~= nil then stress = partStress end
     if stress <= 0.01 then return 1, "stress at or below 0.01", fieldId, stress end
-    local keep = mgr:getYieldKeepFactor(fieldId)
+    local keep
+    if partStress ~= nil then
+        keep = sm:keepForStress(partStress)
+    else
+        keep = mgr:getYieldKeepFactor(fieldId)
+    end
     if type(keep) ~= "number" then return 1, "no keep factor", fieldId, stress end
     if keep >= 1 then return 1, "keep factor 1", fieldId, stress end
     if not CropStressModifier._loggedFirstMowerReduction or mgr.debugMode then
@@ -798,7 +874,7 @@ function CropStressModifier.mowerKeepFor(fruitTypeIndex, x, z)
 end
 
 -- L2: note a mower cut. Only inside a mower frame, on the server, when area was cut.
-local function noteMowerCut(fruitTypeIndex, changedArea, xw, zw, xh, zh)
+local function noteMowerCut(fruitTypeIndex, changedArea, xw, zw, xh, zh, pre)
     local vehicle = CropStressModifier._mowerFrame
     if vehicle == nil or g_server == nil then return end
     if type(changedArea) ~= "number" or changedArea <= 0 then return end
@@ -806,7 +882,8 @@ local function noteMowerCut(fruitTypeIndex, changedArea, xw, zw, xh, zh)
     if not CropStressModifier.isMowerForage(fruitTypeIndex) then return end
     -- The work area is a parallelogram (start, width, height corners); its centre is the
     -- midpoint of the width and height corners. The charge is read there.
-    CropStressModifier._mowerCut = { fruit = fruitTypeIndex, x = (xw + xh) / 2, z = (zw + zh) / 2, vehicle = vehicle }
+    CropStressModifier._mowerCut = { fruit = fruitTypeIndex, x = (xw + xh) / 2, z = (zw + zh) / 2, vehicle = vehicle,
+        charge = pre ~= nil and pre.charge or nil }
 end
 
 -- Reasons that are normal play (the gate is locked by default, most grass has no stress):
@@ -822,7 +899,7 @@ CropStressModifier._mowerReasonLogged = {}
 
 -- L3: the keep factor of the noted cut, and a line when a forage cut is not reduced.
 local function mowerKeepForCut(cut)
-    local keep, reason, fieldId, stress = CropStressModifier.mowerKeepFor(cut.fruit, cut.x, cut.z)
+    local keep, reason, fieldId, stress = CropStressModifier.mowerKeepFor(cut.fruit, cut.x, cut.z, cut.charge)
     if reason ~= nil then
         local quiet = CropStressModifier.MOWER_QUIET_REASONS[reason] == true
         local debugOn = g_cropStressManager ~= nil and g_cropStressManager.debugMode == true
@@ -881,9 +958,16 @@ function CropStressModifier.installMowerHook(mission)
     if not wrappers[cutFn] then
         local w = function(...)
             CropStressModifier._mowerCut = nil
+            local fruitTypeIndex, xs, zs, xw, zw, xh, zh = ...
+            -- #262 part-mowed field: read the cells before the cut, mark the cut ones after.
+            local pre = nil
+            if CropStressModifier._mowerFrame ~= nil and ForageLedger ~= nil then
+                local okPre, made = pcall(ForageLedger.beforeCut, fruitTypeIndex, xs, zs, xw, zw, xh, zh)
+                if okPre then pre = made end
+            end
             local r = packValues(cutFn(...))
-            local fruitTypeIndex, _, _, xw, zw, xh, zh = ...
-            pcall(noteMowerCut, fruitTypeIndex, r[1], xw, zw, xh, zh)
+            if pre ~= nil then pcall(ForageLedger.afterCut, pre, r[1]) end
+            pcall(noteMowerCut, fruitTypeIndex, r[1], xw, zw, xh, zh, pre)
             return unpack(r, 1, r.n)
         end
         wrappers[w] = true
@@ -925,6 +1009,27 @@ function CropStressModifier.installMowerHook(mission)
         wrappers[w] = true
         mission.getHarvestScaleMultiplier = w
         added[#added + 1] = "getHarvestScaleMultiplier"
+    end
+
+    -- L4 (#262 part-mowed field): a mulcher also puts standing grass into the cut state.
+    -- Marking only; a mulcher drops no litres. FSDensityMapUtil.updateMulcherArea(xs, zs,
+    -- xw, zw, xh, zh) has no fruit argument (Mulcher.md:819): the fruit is read at the centre.
+    local mulchFn = FSDensityMapUtil.updateMulcherArea
+    if type(mulchFn) == "function" and not wrappers[mulchFn] then
+        local w = function(...)
+            local pre = nil
+            if ForageLedger ~= nil then
+                local xs, zs, xw, zw, xh, zh = ...
+                local okPre, made = pcall(ForageLedger.beforeCut, nil, xs, zs, xw, zw, xh, zh)
+                if okPre then pre = made end
+            end
+            local r = packValues(mulchFn(...))
+            if pre ~= nil then pcall(ForageLedger.afterCut, pre, r[1]) end
+            return unpack(r, 1, r.n)
+        end
+        wrappers[w] = true
+        FSDensityMapUtil.updateMulcherArea = w
+        added[#added + 1] = "FSDensityMapUtil.updateMulcherArea"
     end
 
     CropStressModifier._mowerHookMission = mission

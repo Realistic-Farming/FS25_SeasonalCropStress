@@ -257,3 +257,11 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-262-mower_drought_loss_entry_test.lua`, 67 of 67 (development passes 38 and fails 27); battery `tools/test/mutate_scs262_mower_loss.py`, 19 of 19 killed; full suite 3560 assertions, 0 failed, 87 files.
 - [x] In game (FS25 1.25.1.0, single player, stress set to 1.0 on a test segment against stress-0 segments): a mower from the savegame, a spawned mower and a mower bought in the shop each gave 0.70 of the litres per cut area (development: about 1.0); after a save and reload 0.70; with Soil Fertilizer 0.70; with Precision Farming 0.70; with the gate locked about 1.0. A direct-cut forage header takes one reduction (the cutter's), not two.
 - [~] Not proved: multiplayer; a contract mowing job; alfalfa and clover (no map on the test machine has them); the size of a real loss in normal play (it needs the water model).
+
+## 2026-12-06: a grass field mowed in parts keeps one drought stress per part (#262, #278)
+
+- [x] When a grass field is mowed in parts across growth periods, each part keeps its own drought stress: a mowed strip starts its own regrowth cycle, standing grass keeps its stress until it is cut, and each cut takes the loss of the part it cuts. Before, the stress hour read one point of the field, so mowing round that point and sleeping past a period end could remove the loss of the whole field (with the #264 reset), or a regrown strip was charged the old cycle's stress again.
+- [x] The HUD, the PDA and the published stress show the loss of the parts that are ready to cut. A fully mowed field shows 0 at the next game hour.
+- [x] Mowers, direct-cut headers and mulchers mark the cut cells. The parts are saved on both save surfaces. Behind the same release-gate row as the mower loss.
+- [x] Tests: new bar `SCS-262-part_mowed_field_entry_test.lua`, 57 of 57; battery `tools/test/mutate_scs262_part_mowed.py`, 20 of 20 killed (the first mutant is the mower hook without this change); full suite 3617 assertions, 0 failed, 88 files.
+- [~] Not proved: multiplayer; alfalfa and clover; a real drought before the water model.
