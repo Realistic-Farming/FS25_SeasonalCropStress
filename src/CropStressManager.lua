@@ -497,7 +497,11 @@ function CropStressManager:applySettings()
     end
     self.soilSystem:setCriticalThreshold(self.settings.criticalThreshold)
     self.stressModifier:setRateMultiplier(self.settings:getDifficultyStressMultiplier())
-    self.stressModifier:setMaxYieldLoss(self.settings.maxYieldLoss)
+    -- Part D: on the server (once the saved sums are restored) a changed cap
+    -- recomputes each field's published stress; clients then get it at once.
+    if self.stressModifier:setMaxYieldLoss(self.settings.maxYieldLoss) then
+        self:pushMoistureToClients()
+    end
     self.irrigationManager:setCostsEnabled(self.settings.irrigationCosts)
     self.consultant:setAlertsEnabled(self.settings.alertsEnabled)
     self.consultant:setAlertCooldown(self.settings.alertCooldown)
@@ -1029,6 +1033,12 @@ function CropStressManager:tryRestoreMissionWater()
     -- here (after the barrier applied them, before a fresh map seeds from them).
     self:resetOldWaterModel()
 
+    -- Part D: the saved drought sums are in (or reset, or there were none):
+    -- recompute each field's published stress from them, on the server only.
+    if g_server ~= nil and self.stressModifier ~= nil and type(self.stressModifier.markSumsRestored) == "function" then
+        self.stressModifier:markSumsRestored()
+    end
+
     -- SCS-039: a FRESH native map seeds once from the fallback store so the
     -- overlay is not blank until the first write. A map restored from its own
     -- generation image is skipped: it is already the per-pixel truth.
@@ -1101,8 +1111,19 @@ function CropStressManager:resetOldWaterModel()
     soil._mapWaterPending = {}
     if type(soil._absorption) == "table" then soil._absorption.cells = {} end
     if self.stressModifier ~= nil and type(self.stressModifier.fieldStress) == "table" then
-        for fieldId in pairs(self.stressModifier.fieldStress) do
-            self.stressModifier.fieldStress[fieldId] = 0
+        local sm = self.stressModifier
+        local ids = {}
+        for fieldId in pairs(sm.fieldStress) do ids[fieldId] = true end
+        -- Part D: the drought sums and the forced flags go with the stress.
+        for _, t in ipairs({ sm.sumTp or {}, sm.sumD or {}, sm.forced or {} }) do
+            for fieldId in pairs(t) do ids[fieldId] = true end
+        end
+        for fieldId in pairs(ids) do
+            if type(sm.clearDrought) == "function" then
+                sm:clearDrought(fieldId)
+            else
+                sm.fieldStress[fieldId] = 0
+            end
         end
     end
     csLog(string.format("CropStressManager: save from the old water model: %d fields reset once to the "
@@ -1234,9 +1255,10 @@ function CropStressManager:getMoisture(fieldId, x, z)
     return self.soilSystem:getMoisture(fieldId, x, z)
 end
 
--- Stress (0.0-1.0) for a field; 0.0 if the field is not tracked.
--- NOTE: this is a MOISTURE-DROUGHT scalar ONLY. CropStressModifier accumulates
--- it purely from moisture deficit inside critical growth windows and folds NO
+-- Stress (0.0-1.0) for a field; 0.0 if the field is not tracked. It is the
+-- drought loss as a share of the cap (keep = 1 - stress x maxYieldLoss).
+-- NOTE: this is a WATER-DROUGHT scalar ONLY. Part D builds it from the crop's
+-- transpiration shortfall (part B's Ks) inside its drought window and folds NO
 -- temperature term, so a well-irrigated field in a heatwave reports ~0.0.
 -- Heat-driven consumers (SCS-010 market heat, SCS-013 livestock heat) must read
 -- getTemperature/getEvaporativeDemand below, never getStress, for heat.
@@ -1950,8 +1972,15 @@ function CropStressManager:consoleForceStress(fieldIdStr)
         print("Usage: csForceStress <fieldId>")
         return
     end
-    self.stressModifier.fieldStress[fieldId] = 1.0
-    print(string.format("Field %d stress forced to maximum (1.0)", fieldId))
+    -- Part D: a forced flag holds the loss at the cap until the field's next reset
+    -- (sowing, regrowth, no crop); writing fieldStress alone would be diluted by
+    -- the next drought hour. Server only: the sums live there.
+    if not self.stressModifier:forceStress(fieldId) then
+        print("csForceStress runs on the server only")
+        return
+    end
+    self:pushMoistureToClients()
+    print(string.format("Field %d stress forced to maximum (1.0) until its next sowing, regrowth or no crop", fieldId))
 end
 
 --- Push updated moisture/stress to all connected clients (server). When the

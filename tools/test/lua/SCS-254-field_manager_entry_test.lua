@@ -98,8 +98,11 @@ mission.missionDynamicInfo = mission.missionDynamicInfo or { isMultiplayer = fal
 g_settingsHub = nil
 
 local function stress7() return mgr.stressModifier.fieldStress[7] or 0 end
-local function hour(moisture)
+-- Part D: a dry hour is part B's Tp of the tick with a shortfall (Ta < Tp).
+local function hour(moisture, tp, ta)
     quiet(function() mgr.soilSystem:setMoisture(7, moisture) end)
+    local d = mgr.soilSystem.fieldData[7]
+    d.lastTp, d.lastTa = tp or 1.0, ta or 0.25
     quiet(function() mgr.stressModifier:hourlyUpdate(1) end)
 end
 
@@ -121,17 +124,26 @@ group("A254 the hourly stress runs in FS25", function()
     mgr.stressModifier.fieldStress[7] = 0
     T.eq("A254 before any stress a cut yields in full", cut(), 10)
     hour(0.15)
-    -- maize: 0.006 per hour * (0.40 - 0.15) / 0.40 = 0.00375, divided by the drought
-    -- availability at 0.15 (0.5 + 0.5 * 0.15 / 0.30 = 0.75, no Soil): 0.005
-    T.near("A254 one hour on dry maize in its window, no mission field manager: stress 0.005", stress7(), 0.005, 1e-9)
+    -- Part D, maize Ky 1.0: Tp 1 mm, Ta 0.25 mm, shortfall 0.75 mm under the 100 mm
+    -- floor: loss 0.0075, stress 0.0075 / 0.30 = 0.025
+    T.near("A254 one hour on dry maize in its window, no mission field manager: stress 0.025", stress7(), 0.025, 1e-9)
     hour(0.15)
-    T.near("A254 a second hour adds the same again", stress7(), 0.010, 1e-9)
+    T.near("A254 a second hour adds the same again", stress7(), 0.050, 1e-9)
 
-    -- The manager's hourly tick, the call the game's update loop makes.
+    -- The manager's hourly tick, the call the game's update loop makes. Its soil
+    -- hour sets Tp and Ta itself; the stub below only makes this one tick's water
+    -- short (the double's sky gives no demand), after the real soil hour has run.
     mission.isMissionStarted = true
     quiet(function() mgr.soilSystem:setMoisture(7, 0.15) end)
     local before = stress7()
+    local realSoilHour = mgr.soilSystem.hourlyUpdate
+    mgr.soilSystem.hourlyUpdate = function(self, ...)
+        local r = realSoilHour(self, ...)
+        self.fieldData[7].lastTp, self.fieldData[7].lastTa = 1.0, 0.25
+        return r
+    end
     quiet(function() mgr:onHourlyTick(1) end)
+    mgr.soilSystem.hourlyUpdate = realSoilHour
     T.ok("A254 the manager's hourly tick adds stress", stress7() > before, string.format("%.4f to %.4f", before, stress7()))
 
     for _ = 1, 20 do hour(0.15) end

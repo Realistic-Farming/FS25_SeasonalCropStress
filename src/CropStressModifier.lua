@@ -1,13 +1,23 @@
 -- ============================================================
 -- CropStressModifier.lua
--- Tracks accumulated yield stress per field and hooks into the
--- harvesting pipeline to reduce yield proportionally.
+-- The drought yield loss per field, and the harvest hook that takes it.
 --
--- Stress accumulates each in-game hour when:
---   • The field has a crop in a "critical growth window" AND
---   • Soil moisture is below the crop's criticalMoisture threshold
+-- Water model part D (#261): the loss is FAO-33's yield response to the
+-- crop's transpiration shortfall (FAO-56 eq. 90, 1 - Ya/Ym = Ky (1 - ETa/ETm)).
+-- Each SCS hour, a field whose crop is in its drought window adds part B's
+-- transpiration amounts for the tick (SoilMoistureSystem sets lastTp, lastTa
+-- in mm before this hour runs) to two sums:
+--   sumTp += Tp
+--   sumD  += Ky_w x m x (Tp - Ta)    m = difficulty x events x nutrients
+-- loss       = min(cap, sumD / max(sumTp, TP_FLOOR_MM))
+-- fieldStress = loss / cap           (the published value every reader uses)
+-- so keep = 1 - fieldStress x cap = 1 - loss at the harvest and mower cut.
+-- The sums reset at sowing, at regrowth (#264: the growth state goes down)
+-- and with no crop; not at the window's end. They do not move while growth
+-- is disabled. Server only; clients read the synced fieldStress.
 --
--- At harvest, yield is reduced by: stress * MAX_YIELD_LOSS (factory 30%, settings clamp 30-75%)
+-- At harvest, yield is reduced by the loss (1 - getYieldKeepFactor), at most the
+-- maxYieldLoss ceiling (factory 30%, settings clamp 30-75%).
 --
 -- HARVEST HOOK IMPLEMENTATION NOTES:
 --   Wraps Cutter.processCutterArea with Utils.overwrittenFunction and scales
@@ -41,14 +51,15 @@ end
 -- considered together rather than alone. This is a DEFAULT, not new machinery.
 CropStressModifier.MAX_YIELD_LOSS = 0.30
 
--- Soil-moisture coupling (B3.5): the moisture-extreme bands and the waterlog
--- stress rate. Availability is reduced at these extremes (drought < 30%, waterlog
--- > 90%); the magnitudes are balance-pass numbers.
-CropStressModifier.EXTREME_DROUGHT      = 0.30
-CropStressModifier.EXTREME_WATERLOG     = 0.90
-CropStressModifier.WATERLOG_STRESS_RATE = 0.001
+-- Part D: the floor under the window's potential transpiration, mm (part B's
+-- decision B-4). The first wilted hours of a window do not show as a full loss:
+-- 10 mm of Tp all short on maize reads 10 %, not the cap.
+CropStressModifier.TP_FLOOR_MM = 100
 
--- Crop stress configuration (matches cropStressDefaults.xml)
+-- Part D: a crop with Ks below this in its window gets the CRITICAL alert.
+CropStressModifier.KS_CRITICAL = 0.5
+
+-- Crop drought windows (config/cropStressDefaults.xml documents the same table).
 -- key = lowercase FS25 fruit type name (g_fruitTypeManager:getFruitTypeByIndex(i).name,
 -- e.g. "MAIZE" -> maize). Look windows up through CropStressModifier.getCropWindow,
 -- never by indexing this table directly: it lowercases and resolves aliases.
@@ -68,56 +79,70 @@ CropStressModifier.WATERLOG_STRESS_RATE = 0.001
 -- Maize is the one exception to "last green state": its span ends at harvestReadyGreen
 -- (silking and early grain fill) and leaves out harvestReadyGreen2 (late dent), where a
 -- deficit costs little.
--- Crops without a span keep their numeric windows, unchanged.
+-- Crops without a span keep their numeric windows.
+--
+-- Part D: `ky` is the FAO-33 yield response factor of the window (Ky_w). Sources:
+--   stage values, the mean of the window's stages (FAO Water Reports Y3655E Table 1;
+--   maize from FAO-33 via Payero et al., USDA-ARS): wheat and spelt 0.55 (winter wheat
+--   development 0.6, mid-season 0.5), maize 1.0 (flowering 1.5, yield formation 0.5),
+--   soybean 0.9 (0.8, 1.0), sunflower 0.9 (1.0, 0.8), potato 0.7 (mid-season), pinto
+--   and green bean 0.9 (beans 1.1, 0.75), cotton 0.5 (development), sugarcane 0.5;
+--   seasonal only (FAO-56 Table 24; it overstates a short window): sugar beet 1.0,
+--   sorghum 0.9, pea 1.15, onion 1.1, alfalfa 1.1;
+--   no FAO value (decision D-5, an estimate): barley, oat, rye, triticale 0.55 (as
+--   winter wheat), millet 0.9 (as sorghum), every other crop 1.0;
+--   grass 0.45 (forage decision D3: today's grass loss size, about half of Ky 1.0).
+-- Rice and long-grain rice have ky 0: no part D loss. They grow in paddies with the
+-- engine's own water height, which a store at field capacity cannot judge.
 local CEREAL_SPAN = { first = "greenMiddle2", last = "greenBig2" }
 CropStressModifier.CROP_WINDOWS = {
     -- Base game crops
-    wheat        = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.35, stressRatePerHour = 0.003 },
-    barley       = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.30, stressRatePerHour = 0.003 },
-    maize        = { stages = {4,5},     span = { first = "greenBig", last = "harvestReadyGreen" }, criticalMoisture = 0.40, stressRatePerHour = 0.006 },
-    canola       = { stages = {6,7,8},   span = CEREAL_SPAN, criticalMoisture = 0.45, stressRatePerHour = 0.005 },
-    sunflower    = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.30, stressRatePerHour = 0.002 },
-    soybean      = { stages = {4,5,6},   span = CEREAL_SPAN, criticalMoisture = 0.40, stressRatePerHour = 0.004 },
-    sugarbeet    = { stages = {2,3,4},   criticalMoisture = 0.50, stressRatePerHour = 0.005 },
-    potato       = { stages = {4,5},     span = { first = "greenMiddle", last = "greenBig" }, criticalMoisture = 0.55, stressRatePerHour = 0.006 },
+    wheat        = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
+    barley       = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
+    maize        = { stages = {4,5},     span = { first = "greenBig", last = "harvestReadyGreen" }, ky = 1.0 },
+    canola       = { stages = {6,7,8},   span = CEREAL_SPAN, ky = 1.0 },
+    sunflower    = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.9 },
+    soybean      = { stages = {4,5,6},   span = CEREAL_SPAN, ky = 0.9 },
+    sugarbeet    = { stages = {2,3,4},   ky = 1.0 },
+    potato       = { stages = {4,5},     span = { first = "greenMiddle", last = "greenBig" }, ky = 0.7 },
     -- Small grains (rye, spelt and triticale are not base-game crops: the wheat span)
-    oat          = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, criticalMoisture = 0.30, stressRatePerHour = 0.003 },
-    rye          = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.25, stressRatePerHour = 0.002 },
-    spelt        = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.35, stressRatePerHour = 0.003 },
-    triticale    = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.30, stressRatePerHour = 0.003 },
+    oat          = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, ky = 0.55 },
+    rye          = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
+    spelt        = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
+    triticale    = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
     -- Drought-tolerant row crops
-    sorghum      = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, criticalMoisture = 0.25, stressRatePerHour = 0.002 },
-    millet       = { stages = {3,4,5},   criticalMoisture = 0.25, stressRatePerHour = 0.002 },
+    sorghum      = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, ky = 0.9 },
+    millet       = { stages = {3,4,5},   ky = 0.9 },
     -- High-water row crops. Rice is not changed by #251: base-game rice grows in flooded
     -- paddies with the engine's own water rules (rice.xml min/maxWaterLitersPerSqm), which
     -- this mod's soil moisture does not model. Its window needs its own review (its
     -- state 5 is harvestReady, so {3,4,5} still holds the ripe state).
-    rice         = { stages = {3,4,5},   criticalMoisture = 0.70, stressRatePerHour = 0.008 },
-    ricelonggrain = { stages = {3,4,5},  criticalMoisture = 0.70, stressRatePerHour = 0.008 },
-    sugarcane    = { stages = {3,4,5},   criticalMoisture = 0.55, stressRatePerHour = 0.006 },
-    cotton       = { stages = {3,4,5},   criticalMoisture = 0.45, stressRatePerHour = 0.005 },
+    rice         = { stages = {3,4,5},   ky = 0 },
+    ricelonggrain = { stages = {3,4,5},  ky = 0 },
+    sugarcane    = { stages = {3,4,5},   ky = 0.5 },
+    cotton       = { stages = {3,4,5},   ky = 0.5 },
     -- Legumes
-    pintobean    = { stages = {3,4},     criticalMoisture = 0.40, stressRatePerHour = 0.004 },
-    pea          = { stages = {2,3},     criticalMoisture = 0.40, stressRatePerHour = 0.004 },
-    lentil       = { stages = {2,3},     criticalMoisture = 0.35, stressRatePerHour = 0.003 },
+    pintobean    = { stages = {3,4},     ky = 0.9 },
+    pea          = { stages = {2,3},     ky = 1.15 },
+    lentil       = { stages = {2,3},     ky = 1.0 },
     -- Forage & cover crops
-    alfalfa      = { stages = {2,3,4},   criticalMoisture = 0.45, stressRatePerHour = 0.004 },
-    clover       = { stages = {2,3},     criticalMoisture = 0.45, stressRatePerHour = 0.003 },
-    grass        = { stages = {1,2,3},   criticalMoisture = 0.35, stressRatePerHour = 0.002 },
-    buckwheat    = { stages = {2,3,4},   criticalMoisture = 0.40, stressRatePerHour = 0.004 },
+    alfalfa      = { stages = {2,3,4},   ky = 1.1 },
+    clover       = { stages = {2,3},     ky = 1.0 },
+    grass        = { stages = {1,2,3},   ky = 0.45 },
+    buckwheat    = { stages = {2,3,4},   ky = 1.0 },
     -- Industrial / specialty
-    hemp         = { stages = {2,3,4},   criticalMoisture = 0.45, stressRatePerHour = 0.004 },
-    miscanthus   = { stages = {2,3,4},   criticalMoisture = 0.30, stressRatePerHour = 0.002 },
-    poplar       = { stages = {2,3},     criticalMoisture = 0.40, stressRatePerHour = 0.003 },
-    mint         = { stages = {2,3,4},   criticalMoisture = 0.55, stressRatePerHour = 0.005 },
+    hemp         = { stages = {2,3,4},   ky = 1.0 },
+    miscanthus   = { stages = {2,3,4},   ky = 1.0 },
+    poplar       = { stages = {2,3},     ky = 1.0 },
+    mint         = { stages = {2,3,4},   ky = 1.0 },
     -- Root vegetables
-    onion        = { stages = {2,3,4},   criticalMoisture = 0.50, stressRatePerHour = 0.005 },
-    carrot       = { stages = {2,3,4},   criticalMoisture = 0.45, stressRatePerHour = 0.004 },
-    beetroot     = { stages = {2,3,4},   criticalMoisture = 0.50, stressRatePerHour = 0.005 },
-    parsnip      = { stages = {2,3,4},   criticalMoisture = 0.45, stressRatePerHour = 0.004 },
+    onion        = { stages = {2,3,4},   ky = 1.1 },
+    carrot       = { stages = {2,3,4},   ky = 1.0 },
+    beetroot     = { stages = {2,3,4},   ky = 1.0 },
+    parsnip      = { stages = {2,3,4},   ky = 1.0 },
     -- Leafy / pod vegetables
-    spinach      = { stages = {1,2,3},   criticalMoisture = 0.50, stressRatePerHour = 0.005 },
-    greenbean    = { stages = {2,3,4},   criticalMoisture = 0.45, stressRatePerHour = 0.004 },
+    spinach      = { stages = {1,2,3},   ky = 1.0 },
+    greenbean    = { stages = {2,3,4},   ky = 0.9 },
 }
 
 -- Other names a map or mod may use for a crop above -> its canonical key. An alias
@@ -196,6 +221,46 @@ function CropStressModifier.isInCriticalWindow(name, growthState)
         if growthState == s then return true, window end
     end
     return false, window
+end
+
+--- Part D: the display threshold of a crop, on the published 0..1 scale (0 =
+--- wilting point, 0.8 = field capacity): 0.8 x (1 - p), the value below which a
+--- crop on a 1.0 m root zone transpires below its full rate. p is part B's
+--- (CropCoefficient, FAO-56 Table 22, at ETc 5 mm per day), looked up by the
+--- window's own key, so an alias (corn, silagemaize) gets its crop's p. A crop
+--- with no row: CropCoefficient's default p. nil without a window.
+---@param name string|nil fruit type name
+---@return number|nil
+function CropStressModifier.displayCriticalMoisture(name)
+    local window = CropStressModifier.getCropWindow(name)
+    if window == nil then return nil end
+    local p = 0.55
+    if CropCoefficient ~= nil and type(CropCoefficient.getRow) == "function" then
+        local key = name:lower()
+        key = CropStressModifier.CROP_WINDOW_ALIASES[key] or key
+        local row = CropCoefficient.getRow(key)
+        if row ~= nil and type(row.p) == "number" then
+            p = row.p
+        elseif type(CropCoefficient.DEFAULT_INPUTS) == "table" and type(CropCoefficient.DEFAULT_INPUTS.p) == "number" then
+            p = CropCoefficient.DEFAULT_INPUTS.p
+        end
+    end
+    local fc = (WaterBalance ~= nil and type(WaterBalance.FC_VALUE) == "number") and WaterBalance.FC_VALUE or 0.8
+    return fc * (1 - p)
+end
+
+--- Part D: true while the game's growth is disabled (GrowthMode.DISABLED, read
+--- through g_currentMission.growthSystem:getGrowthMode()). The drought sums do not
+--- move then: no crop leaves its state, and a player could otherwise pause growth
+--- after a drought and irrigate to dilute it. A missing system or a failed read
+--- counts as growth running.
+function CropStressModifier.isGrowthDisabled()
+    local mission = g_currentMission
+    if mission == nil or GrowthMode == nil or GrowthMode.DISABLED == nil then return false end
+    local gs = mission.growthSystem
+    if type(gs) ~= "table" or type(gs.getGrowthMode) ~= "function" then return false end
+    local ok, mode = pcall(gs.getGrowthMode, gs)
+    return ok and mode == GrowthMode.DISABLED
 end
 
 -- Whether the harvest hook has been installed (static flag, module-level)
@@ -285,6 +350,18 @@ function CropStressModifier.new(manager)
     -- sets it again.
     self.lastGrowthState = {}
 
+    -- Part D: the drought sums of the field's current crop, mm, server only.
+    -- sumTp: potential transpiration in the drought window. sumD: the shortfall
+    -- (Tp - Ta), each tick's amount times the crop's Ky_w and the multiplier m of
+    -- that tick, so the loss is sumD / max(sumTp, floor) with no crop read.
+    self.sumTp = {}
+    self.sumD = {}
+    -- Part D: csForceStress holds the loss at the cap until the next reset.
+    self.forced = {}
+    -- Part D: false until the saved sums are restored (or there are none to
+    -- restore). Before that, a cap change does not recompute fieldStress.
+    self.sumsReady = false
+
     -- When FS25_RealisticWeather is present, its getHarvestScaleMultiplier hook
     -- handles the yield penalty. We skip our Cutter.processCutterArea reduction
     -- to avoid stacking. Stress still accumulates for HUD display.
@@ -315,9 +392,9 @@ end
 -- HOURLY STRESS ACCUMULATION
 -- Called by CropStressManager:onHourlyTick()
 -- ============================================================
---- SCS-037: `elapsedHours` is how many in-game hours this tick stands for. Stress
---- is a PER-HOUR accrual, so a three-day skip must accrue three days of it rather
---- than one hour. Defaults to 1, which is arithmetically identical to what shipped.
+--- SCS-037: `elapsedHours` is how many in-game hours this tick stands for. Part D
+--- does not multiply by it: part B's Tp and Ta are already the totals of the
+--- whole span (a 72-hour tick adds what 72 one-hour ticks add).
 ---@param elapsedHours number|nil
 function CropStressModifier:hourlyUpdate(elapsedHours)
     if not self.isInitialized then return end
@@ -335,10 +412,12 @@ function CropStressModifier:hourlyUpdate(elapsedHours)
     local fieldById = (self.manager ~= nil) and self.manager.fieldById or {}
 
     -- RSF-F245 item 6: refresh before reading the slots; a field with no current
-    -- value is skipped this hour (no drought, waterlog or nutrient change).
+    -- value is skipped this hour (no sums, no reset).
     if type(soilSystem.refreshForPublication) == "function" then
         soilSystem:refreshForPublication()
     end
+    -- Part D: read once for the whole hour.
+    self._growthDisabledThisHour = CropStressModifier.isGrowthDisabled()
     for fieldId, data in pairs(soilSystem.fieldData) do
         local field = fieldById[fieldId]
         if field ~= nil and data.aggregateState ~= "UNAVAILABLE" and type(data.moisture) == "number" then
@@ -346,9 +425,69 @@ function CropStressModifier:hourlyUpdate(elapsedHours)
         end
         -- If field not in map this tick, skip silently — map will be rebuilt on next lateInitialize
     end
+    self._growthDisabledThisHour = nil
 end
 
----@param elapsedHours number|nil  SCS-037: hours this accrual covers (default 1)
+--- Part D: clear a field's drought state (sums, forced flag, published stress).
+--- Sowing, regrowth, no crop, resetStress and the old-water-model reset use it.
+function CropStressModifier:clearDrought(fieldId)
+    self.fieldStress[fieldId] = 0
+    self.sumTp[fieldId] = nil
+    self.sumD[fieldId] = nil
+    self.forced[fieldId] = nil
+end
+
+--- Part D: the field's loss as a share of the yield (0..cap) from its sums. A
+--- forced field is at the cap.
+---@return number
+function CropStressModifier:getDroughtLoss(fieldId)
+    local cap = self:getMaxYieldLoss()
+    if self.forced[fieldId] then return cap end
+    local tp = self.sumTp[fieldId] or 0
+    local d = self.sumD[fieldId] or 0
+    if d <= 0 then return 0 end
+    return math.min(cap, d / math.max(tp, CropStressModifier.TP_FLOOR_MM))
+end
+
+--- Part D: set the published stress (loss / cap) of one field from its sums.
+--- Server only: a client has no sums and reads the synced value.
+function CropStressModifier:refreshStress(fieldId)
+    local cap = self:getMaxYieldLoss()
+    self.fieldStress[fieldId] = math.min(1.0, self:getDroughtLoss(fieldId) / cap)
+end
+
+--- Part D: refreshStress for every field with sums, a forced flag or a
+--- published stress. Server only, and only once the saved sums are restored;
+--- returns true when it ran.
+function CropStressModifier:refreshAll()
+    if g_server == nil or not self.sumsReady then return false end
+    local ids = {}
+    for id in pairs(self.fieldStress) do ids[id] = true end
+    for id in pairs(self.sumTp) do ids[id] = true end
+    for id in pairs(self.sumD) do ids[id] = true end
+    for id in pairs(self.forced) do ids[id] = true end
+    for id in pairs(ids) do self:refreshStress(id) end
+    return true
+end
+
+--- Part D: the restore barrier has applied the saved sums (or found none); from
+--- now on a cap change recomputes fieldStress. Recomputes every field once.
+function CropStressModifier:markSumsRestored()
+    self.sumsReady = true
+    return self:refreshAll()
+end
+
+--- Part D (console csForceStress): hold the field's loss at the cap until its
+--- next reset (sowing, regrowth, no crop). Server only.
+function CropStressModifier:forceStress(fieldId)
+    if g_server == nil or type(fieldId) ~= "number" then return false end
+    self.forced[fieldId] = true
+    self:refreshStress(fieldId)
+    return true
+end
+
+---@param elapsedHours number|nil  SCS-037: hours this tick covers; part D reads
+---  part B's span totals, so it is not used for the sums
 function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsedHours)
     -- Mission and NPC land has no owning farm, so the player cannot irrigate it. It never
     -- accrues drought stress, and a value it was already holding (the land was sold, or a
@@ -368,12 +507,13 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     local fruitTypeIndex, liveGrowthState = CropStressModifier.readFieldCrop(field)
     if fruitTypeIndex == nil then return end
 
+    local debug = self.manager ~= nil and self.manager.debugMode
     if fruitTypeIndex == 0 then
-        -- No crop on this field — reset any accumulated stress so next season starts clean
-        if (self.fieldStress[fieldId] or 0) > 0 then
-            self.fieldStress[fieldId] = 0
-            if self.manager ~= nil and self.manager.debugMode then
-                csLog(string.format("Field %d: no crop — stress reset to 0", fieldId))
+        -- No crop on this field: clear the sums and the stress so the next crop starts clean
+        if (self.fieldStress[fieldId] or 0) > 0 or self.sumTp[fieldId] ~= nil or self.forced[fieldId] then
+            self:clearDrought(fieldId)
+            if debug then
+                csLog(string.format("Field %d: no crop — drought sums and stress reset to 0", fieldId))
             end
         end
         -- Clear the last-seen crop and growth state so the next planting is fresh
@@ -383,15 +523,15 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     end
 
     -- Detect crop change: player planted a new crop after harvest.
-    -- The old fruitTypeIndex → new fruitTypeIndex transition means any stress
-    -- accumulated for the previous crop must not carry over to the new one.
+    -- The old fruitTypeIndex → new fruitTypeIndex transition means the sums and
+    -- the stress of the previous crop must not carry over to the new one.
     local lastIndex = self.lastFruitTypeIndex[fieldId]
     if lastIndex ~= nil and lastIndex ~= fruitTypeIndex then
         local prevStress = self.fieldStress[fieldId] or 0
-        self.fieldStress[fieldId] = 0
-        if self.manager ~= nil and self.manager.debugMode then
+        self:clearDrought(fieldId)
+        if debug then
             csLog(string.format(
-                "Field %d: crop changed (fti %d → %d) — stress reset from %.3f to 0",
+                "Field %d: crop changed (fti %d → %d) — drought sums and stress reset from %.3f to 0",
                 fieldId, lastIndex, fruitTypeIndex, prevStress
             ))
         end
@@ -431,53 +571,57 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     if lastGrowth ~= nil and growthState < lastGrowth
         and CropStressModifier.isTerminalState(fruitType, lastGrowth) then
         local prevStress = self.fieldStress[fieldId] or 0
-        self.fieldStress[fieldId] = 0
-        if self.manager ~= nil and self.manager.debugMode then
+        self:clearDrought(fieldId)
+        if debug then
             csLog(string.format(
-                "Field %d: growth restarted from stage %d to %d, stress reset from %.3f to 0",
+                "Field %d: growth restarted from stage %d to %d, drought sums and stress reset from %.3f to 0",
                 fieldId, lastGrowth, growthState, prevStress
             ))
         end
     end
     self.lastGrowthState[fieldId] = growthState
 
-    -- Check if in a critical growth window
+    -- Part D: the sums move only inside the crop's drought window, only for a crop
+    -- that takes a part D loss (rice: ky 0), and not while growth is disabled.
+    -- Outside the window they stay as they are: the loss is set when the window
+    -- closes and is kept to the harvest.
     if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end
+    local ky = tonumber(window.ky) or 0
+    if ky <= 0 then return end
+    local frozen = self._growthDisabledThisHour
+    if frozen == nil then frozen = CropStressModifier.isGrowthDisabled() end
+    if frozen then return end
 
-    -- Below critical moisture threshold → accumulate stress
-    if moisture < window.criticalMoisture then
-        local hours        = math.max(1, math.floor(tonumber(elapsedHours) or 1))
-        local deficit      = window.criticalMoisture - moisture
-        local deficitRatio = deficit / window.criticalMoisture
-        local rateMultiplier = (self.rateMultiplier or 1.0) * (self.rweMultiplier or 1.0)
-        -- stressRatePerHour is per hour by its own name, so the elapsed count is a
-        -- plain multiply. The min(1.0) cap below still bounds a long catch-up.
-        local stressIncrease = window.stressRatePerHour * deficitRatio * rateMultiplier * hours
+    -- Part B's transpiration amounts of this tick (mm, already the span's totals
+    -- and already x f), set by SoilMoistureSystem:hourlyUpdate earlier in the
+    -- same onHourlyTick.
+    local soil = self.manager ~= nil and self.manager.soilSystem or nil
+    local data = soil ~= nil and soil.fieldData ~= nil and soil.fieldData[fieldId] or nil
+    if data == nil then return end
+    local tp = tonumber(data.lastTp) or 0
+    local ta = tonumber(data.lastTa) or 0
+    if tp ~= tp or ta ~= ta or tp <= 0 then return end
+    local short = math.max(0, tp - math.max(0, ta))
 
-        -- Soil-moisture coupling (B3.5): at moisture extremes effective nutrient
-        -- uptake is reduced, so the same deficit stresses the crop harder. The
-        -- availability factor (0.5..1.0, neutral 1.0) divides the accrual.
-        local availability = self:_nutrientAvailability(fieldId, moisture)
-        if availability < 1.0 then
-            stressIncrease = stressIncrease / availability
-        end
+    -- m, per tick: difficulty x world events x nutrients. An event or a setting
+    -- that changes mid-window changes only the hours after it.
+    local m = (self.rateMultiplier or 1.0) * (self.rweMultiplier or 1.0)
+        / self:_nutrientAvailability(fieldId)
 
-        local prev = self.fieldStress[fieldId] or 0.0
-        self.fieldStress[fieldId] = math.min(1.0, prev + stressIncrease)
+    self.sumTp[fieldId] = (self.sumTp[fieldId] or 0) + tp
+    self.sumD[fieldId] = (self.sumD[fieldId] or 0) + ky * m * short
+    self:refreshStress(fieldId)
 
-        if self.manager ~= nil and self.manager.debugMode then
-            csLog(string.format(
-                "Stress Field %d (%s stage %d): +%.4f over %dh → total %.3f (moisture %.1f%% < %.0f%%)",
-                fieldId, cropName, growthState, stressIncrease, hours,
-                self.fieldStress[fieldId], moisture * 100, window.criticalMoisture * 100
-            ))
-        end
+    if debug then
+        local sumTp, sumD = self.sumTp[fieldId], self.sumD[fieldId]
+        csLog(string.format(
+            "Drought field %d (%s stage %d): Tp %.2f mm, Ta %.2f mm, sumTp %.1f mm, sumD %.2f mm, "
+            .. "deficit %.3f, Ky %.2f, m %.2f, loss %.1f%% (moisture %.1f%%)",
+            fieldId, cropName, growthState, tp, ta, sumTp, sumD,
+            sumD / ky / math.max(sumTp, CropStressModifier.TP_FLOOR_MM), ky, m,
+            self:getDroughtLoss(fieldId) * 100, (tonumber(moisture) or 0) * 100
+        ))
     end
-    -- NOTE (waterlog > 90%): the brief names waterlog as an uptake-reducing
-    -- extreme, but the shipped model's contract is "no drying deficit, no
-    -- stress". A standalone waterlog stress term would break that contract, so
-    -- it stays a future refinement at assembly; the coupling here is the
-    -- drought side, where the deficit model already runs.
 end
 
 --- [SF-73] The availability base from Soil's crop-relative FIELD_REPORT
@@ -512,14 +656,15 @@ function CropStressModifier.relationshipAvailability(rel)
     return approach
 end
 
--- The effective nutrient-availability factor for a field, 0.5..1.0 (neutral 1.0).
--- The soil-moisture coupling: at moisture extremes (drought < 30%, waterlog >
--- 90%) uptake is reduced, and a field whose SF nutrients sit below the crop's
--- window is hit harder. A pull-only read of SF; SF absent or a nil read is
--- neutral, and this never writes SF (the single-writer firewall). [SF-73] A
--- complete crop-relative FIELD_REPORT decides the base; without one, the whole
--- legacy Poor count of getFieldInfo does, unchanged.
-function CropStressModifier:_nutrientAvailability(fieldId, moisture)
+-- The nutrient-availability factor for a field, 0.70..1.0 (neutral 1.0). Part D
+-- divides each tick's shortfall by it (the nutrient part of m): a field whose SF
+-- nutrients sit below the crop's window loses more for the same water shortfall.
+-- A pull-only read of SF; SF absent or a nil read is neutral, and this never
+-- writes SF (the single-writer firewall). [SF-73] A complete crop-relative
+-- FIELD_REPORT decides; without one, the legacy Poor count of getFieldInfo does.
+-- Part D removed the moisture-extreme term (below 0.30 and above 0.90): part B's
+-- Ks already falls as the store empties, and the extra divide counted dryness twice.
+function CropStressModifier:_nutrientAvailability(fieldId)
     local availability = 1.0
     pcall(function()
         local sf = g_currentMission ~= nil and g_currentMission.soilFertilityManager
@@ -542,14 +687,11 @@ function CropStressModifier:_nutrientAvailability(fieldId, moisture)
         end
         availability = (poor == 3) and 0.70 or (poor > 0) and 0.85 or 1.0
     end)
-    -- The moisture-extreme penalty scales the availability down toward its floor.
-    if moisture < CropStressModifier.EXTREME_DROUGHT then
-        local dryness = math.max(0, CropStressModifier.EXTREME_DROUGHT - moisture)
-        availability = availability * (0.5 + 0.5 * (moisture / CropStressModifier.EXTREME_DROUGHT))
-    elseif moisture > CropStressModifier.EXTREME_WATERLOG then
-        availability = availability * 0.75
+    if type(availability) ~= "number" or availability ~= availability or availability < 0.70 then
+        availability = 0.70
+    elseif availability > 1.0 then
+        availability = 1.0
     end
-    if availability < 0.5 then availability = 0.5 end
     return availability
 end
 
@@ -561,7 +703,7 @@ function CropStressModifier:getStress(fieldId)
 end
 
 function CropStressModifier:resetStress(fieldId)
-    self.fieldStress[fieldId] = 0.0
+    self:clearDrought(fieldId)
     self.lastFruitTypeIndex[fieldId] = nil
     if self.lastGrowthState ~= nil then self.lastGrowthState[fieldId] = nil end
 end
@@ -1148,9 +1290,17 @@ function CropStressModifier:setRWEMultiplier(multiplier)
     self.rweMultiplier = multiplier or 1.0
 end
 
--- Set maximum yield loss from settings
+-- Set maximum yield loss from settings. Part D (decision D-3): the cap is a
+-- ceiling on the loss, not a slope. On the server, once the saved sums are
+-- restored, a changed cap recomputes every field's published stress (loss / cap),
+-- so keep = 1 - loss is the same at every cap below the loss. A client only
+-- stores the cap: it has no sums and waits for the server's stress push.
+-- Returns true when the published stress was recomputed.
 function CropStressModifier:setMaxYieldLoss(loss)
+    local before = self.maxYieldLoss
     self.maxYieldLoss = math.max(0.30, math.min(0.75, loss or CropStressModifier.MAX_YIELD_LOSS))
+    if before == self.maxYieldLoss then return false end
+    return self:refreshAll()
 end
 
 -- Override MAX_YIELD_LOSS for settings compatibility

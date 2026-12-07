@@ -264,21 +264,22 @@ end
 -- =========================================================
 -- 4. STRESS ACCUMULATION (CropStressModifier)
 -- =========================================================
-local function newModifier()
-  local m = { debugMode = false }
+-- Part D (water model, #261): the stress hour reads part B's Tp and Ta of the tick,
+-- which are already the totals of the whole span. So the catch-up is carried by
+-- the soil hour, and the stress hour must NOT multiply by the elapsed count again.
+local function newModifier(tp, ta)
+  local m = { debugMode = false, soilSystem = { fieldData = { [1] = { lastTp = tp, lastTa = ta } } } }
   local mod = CropStressModifier.new(m)
   mod.isInitialized = true
   return mod
 end
 
--- A field whose crop sits in a critical window, well below threshold.
+-- A field whose crop sits in a critical window.
 local function stressField(cropName, stage)
   return { fieldState = { fruitTypeIndex = 7, growthState = stage } }
 end
 
 do
-  -- Drive processFieldStress directly: it is the arithmetic under test, and it
-  -- avoids standing up g_fruitTypeManager's whole surface for a multiply.
   local wheat = CropStressModifier.CROP_WINDOWS.wheat
   T.ok("stress.wheatWindowExists", wheat ~= nil, "CROP_WINDOWS.wheat missing")
 
@@ -287,33 +288,28 @@ do
   }
 
   local stage = wheat.stages[1]
-  -- Just under the threshold (0.9 x) and above the soil-moisture coupling's
-  -- drought band (0.30), so this bar pins the elapsed-hour arithmetic with the
-  -- coupling neutral rather than entangled with it.
-  local moisture = wheat.criticalMoisture * 0.9
-  local deficitRatio = (wheat.criticalMoisture - moisture) / wheat.criticalMoisture
+  -- One hour: 1 mm wanted, 0.5 mm given. Wheat Ky 0.55 x 0.5 mm short under the
+  -- 100 mm floor = a 0.00275 loss, stress 0.00275 / 0.30.
+  local one = newModifier(1.0, 0.5)
+  one:processFieldStress(stressField("wheat", stage), 1, 0.2)
+  T.near("stress.oneHour", one.fieldStress[1], 0.55 * 0.5 / 100 / 0.30, 1e-9)
 
-  local one = newModifier()
-  one:processFieldStress(stressField("wheat", stage), 1, moisture)
-  T.near("stress.oneHourUnchanged", one.fieldStress[1],
-         wheat.stressRatePerHour * deficitRatio, 1e-9)
-
-  -- Six hours accrue six times as much (chosen small enough not to hit the cap).
-  local six = newModifier()
-  six:processFieldStress(stressField("wheat", stage), 1, moisture, 6)
-  T.near("stress.sixHoursIs6x", six.fieldStress[1],
-         wheat.stressRatePerHour * deficitRatio * 6, 1e-9)
+  -- A six-hour tick: the soil hour hands over six hours of Tp and Ta. Six times
+  -- the one hour, not 36 times (the span totals are not multiplied again).
+  local six = newModifier(6.0, 3.0)
+  six:processFieldStress(stressField("wheat", stage), 1, 0.2, 6)
+  T.near("stress.sixHourTickIs6x", six.fieldStress[1], 6 * one.fieldStress[1], 1e-9)
 
   -- The 1.0 cap still bounds a full-week catch-up.
-  local week = newModifier()
-  week:processFieldStress(stressField("wheat", stage), 1, moisture, 168)
+  local week = newModifier(168.0, 0.0)
+  week:processFieldStress(stressField("wheat", stage), 1, 0.05, 168)
   T.ok("stress.capHolds", week.fieldStress[1] <= 1.0,
        "stress exceeded 1.0: " .. tostring(week.fieldStress[1]))
 
-  -- A field ABOVE its threshold accrues nothing, however long the skip.
-  local none = newModifier()
+  -- A crop that got all its water accrues nothing, however long the skip.
+  local none = newModifier(168.0, 168.0)
   none:processFieldStress(stressField("wheat", stage), 1, 1.0, 168)
-  T.eq("stress.noDeficitNoStress", none.fieldStress[1], nil)
+  T.eq("stress.noDeficitNoStress", none.fieldStress[1] or 0, 0)
 
   g_fruitTypeManager = nil
 end

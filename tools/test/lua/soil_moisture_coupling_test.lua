@@ -1,7 +1,7 @@
 -- soil_moisture_coupling_test.lua
--- Arrow-2 (compaction sharpens the wet/dry swing) + the soil-moisture coupling
--- (moisture extremes reduce effective nutrient uptake, so the same deficit
--- stresses the crop harder). All SCS-side reads of SF's getFieldInfo, never a
+-- Arrow-2 (compaction sharpens the wet/dry swing) + the nutrient coupling (poor
+-- nutrients make the same water shortfall cost more yield; part D removed the
+-- moisture-extreme term). All SCS-side reads of SF's getFieldInfo, never a
 -- write: the single-writer firewall holds.
 --
 --!load: src/SoilFertilizerIntegration.lua, src/CropStressModifier.lua
@@ -64,24 +64,16 @@ do
   g_currentMission.soilFertilityManager = nil
 end
 
--- Drought extreme (< 30%) reduces availability.
+-- Part D (water model, #261): the moisture-extreme term is gone. Part B's Ks
+-- already falls as the store empties; dividing the shortfall again below 0.30
+-- (or above 0.90) counted dryness twice. Availability is the nutrient part only.
 do
   local m = cm()
-  local dry = m:_nutrientAvailability(1, 0.10)
-  local wet = m:_nutrientAvailability(1, 0.50)
-  T.ok('avail.droughtReducesUptake', dry < wet)
-  T.ok('avail.droughtStaysAboveFloor', dry >= 0.5)
+  T.eq('avail.noDroughtTerm', m:_nutrientAvailability(1, 0.10), m:_nutrientAvailability(1, 0.50))
+  T.eq('avail.noWaterlogTerm', m:_nutrientAvailability(1, 0.95), m:_nutrientAvailability(1, 0.50))
 end
 
--- Waterlog extreme (> 90%) reduces availability.
-do
-  local m = cm()
-  local wl = m:_nutrientAvailability(1, 0.95)
-  local n  = m:_nutrientAvailability(1, 0.50)
-  T.ok('avail.waterlogReducesUptake', wl < n)
-end
-
--- Poor NPK on top of drought reduces availability further than drought alone.
+-- Poor NPK lowers availability (three Poor keep 0.70), at any moisture.
 do
   local m = cm()
   g_currentMission.soilFertilityManager = { soilSystem = {
@@ -89,19 +81,19 @@ do
       nitrogen = { status = "Poor" }, phosphorus = { status = "Poor" }, potassium = { status = "Poor" },
     } end,
   } }
-  local poorDry = m:_nutrientAvailability(1, 0.10)
+  local poor = m:_nutrientAvailability(1, 0.10)
   g_currentMission.soilFertilityManager = nil
-  local goodDry = m:_nutrientAvailability(1, 0.10)   -- SF absent -> neutral base, drought only
-  T.ok('avail.poorNutrientsHitHarder', poorDry < goodDry)
+  local good = m:_nutrientAvailability(1, 0.10)   -- SF absent -> neutral
+  T.near('avail.poorNutrientsHitHarder', poor, 0.70, 1e-12)
+  T.eq('avail.noSFNeutral', good, 1.0)
 end
 
--- SF absent entirely: neutral base, drought extreme still applies (the coupling
--- is moisture-first, nutrients sharpen it).
+-- SF absent entirely: neutral at every moisture.
 do
   local m = cm()
   g_currentMission.soilFertilityManager = nil
   T.eq('avail.noSFStillNeutralAtNormal', m:_nutrientAvailability(1, 0.5), 1.0)
-  T.ok('avail.noSFDroughtStillBites', m:_nutrientAvailability(1, 0.05) < 1.0)
+  T.eq('avail.noSFNeutralWhenDry', m:_nutrientAvailability(1, 0.05), 1.0)
 end
 
 T.summary()

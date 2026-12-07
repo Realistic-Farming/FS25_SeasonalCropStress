@@ -104,8 +104,12 @@ mission.fieldManager = nil      -- FS25: there is no mission field manager
 g_settingsHub = nil
 
 local function stress7() return mgr.stressModifier.fieldStress[7] or 0 end
-local function hour(moisture)
+-- Part D: the hour reads part B's Tp and Ta of the tick (default: 1 mm wanted,
+-- 0.25 mm given, a dry hour).
+local function hour(moisture, tp, ta)
     quiet(function() mgr.soilSystem:setMoisture(7, moisture) end)
+    local d = mgr.soilSystem.fieldData[7]
+    d.lastTp, d.lastTa = tp or 1.0, ta or 0.25
     quiet(function() mgr.stressModifier:processFieldStress(mgr.fieldById[7], 7, moisture, 1) end)
 end
 local function hudRow(fid)
@@ -128,15 +132,15 @@ end)
 
 -- #256: stress reads the ground, not the stale shared state.
 group("B256 stress reads the crop on the ground now", function()
-    -- maize stage 4 or 5 at 0.15: 0.006 per hour * (0.40 - 0.15) / 0.40 = 0.00375, divided
-    -- by the drought availability at 0.15 (0.5 + 0.5 * 0.15 / 0.30 = 0.75, no Soil): 0.005
+    -- Part D, maize stage 4 or 5 (Ky 1.0), Tp 1 mm, Ta 0.25 mm: a 0.75 mm shortfall
+    -- under the 100 mm floor is a loss of 0.0075, stress 0.0075 / 0.30 = 0.025
     -- The shared state says no crop (what the player's field held at load); the ground
     -- has maize in its window. The old reader saw no crop and did nothing.
     FIELD7.fieldState = staleState(0, 0)
     setGround(100, 100, MAIZE, 5)
     mgr.stressModifier.fieldStress[7], mgr.stressModifier.lastFruitTypeIndex[7] = 0, nil
     hour(0.15)
-    T.near("B256 stale says no crop, ground has maize stage 5: stress builds", stress7(), 0.005, 1e-9)
+    T.near("B256 stale says no crop, ground has maize stage 5: stress builds", stress7(), 0.025, 1e-9)
 
     -- The shared state says maize in its window; the ground was harvested and worked
     -- (no crop). The old reader went on stressing a crop that is gone.
@@ -158,7 +162,7 @@ group("B256 stress reads the crop on the ground now", function()
     hour(0.15)
     mgr.stressModifier.fieldStress[7] = 0.4
     setGround(100, 100, SOY, 4)
-    hour(0.50)                           -- soybean at 0.50 is above its 0.40 threshold
+    hour(0.50, 1.0, 1.0)                 -- soybean at 0.50 gets all its water (Ks 1)
     T.eq("B256 maize to soybean on the ground, stale holds maize: the old crop's stress resets", stress7(), 0)
 end)
 

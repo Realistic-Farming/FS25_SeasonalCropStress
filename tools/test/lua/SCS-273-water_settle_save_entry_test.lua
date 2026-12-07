@@ -76,6 +76,10 @@ local function loadWith(snapshot, opts)
     soil:_absorptionState().cells["ZONE:10:1:1"] = { windowId = 5, used = 0.01, capacity = 0.018 }
     mgr.stressModifier.fieldStress = mgr.stressModifier.fieldStress or {}
     mgr.stressModifier.fieldStress[7] = 0.4
+    -- Part D: the stress of a live field comes from its drought sums (the barrier
+    -- recomputes it from them): 24 mm short of 200 mm on maize is a 12 % loss,
+    -- 0.4 of the 0.30 cap.
+    mgr.stressModifier.sumTp[7], mgr.stressModifier.sumD[7] = 200, 24
     if snapshot ~= nil then
         q(function() mgr.saveLoad:stageSnapshot(snapshot, "XML") end)
     end

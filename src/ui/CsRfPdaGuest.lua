@@ -270,13 +270,13 @@ end
 --- point (getStressPoint) once the field has had a part B hour. A field with a Ks
 --- and no stress point has no top value that stresses its crop (a deep-rooted
 --- crop on a full lower layer): no threshold. Before any part B value, the
---- crop window's fixed threshold.
-local function criticalMoistureFor(mgr, fieldId, window)
+--- crop's display threshold 0.8 x (1 - p) (part D).
+local function criticalMoistureFor(mgr, fieldId, cropName)
     local point = type(mgr.getStressPoint) == "function" and mgr:getStressPoint(fieldId) or nil
     if type(point) == "number" then return point end
     local ks = type(mgr.getKs) == "function" and mgr:getKs(fieldId) or nil
     if type(ks) == "number" then return nil end
-    return window.criticalMoisture
+    return CropStressModifier.displayCriticalMoisture(cropName)
 end
 
 --- Sensitive growth window + moisture threshold from CropStressModifier.CROP_WINDOWS.
@@ -311,10 +311,10 @@ local function getSensitiveWindowInfo(fieldId)
     end
     local growthState = liveGrowthState or 0
     if growthState == 0 then
-        return false, criticalMoistureFor(mgr, fieldId, window), true, growthState
+        return false, criticalMoistureFor(mgr, fieldId, ft.name), true, growthState
     end
     local inWindow = CropStressModifier.isInCriticalWindow(ft.name, growthState)
-    return inWindow, criticalMoistureFor(mgr, fieldId, window), true, growthState
+    return inWindow, criticalMoistureFor(mgr, fieldId, ft.name), true, growthState
 end
 
 --- One first-action tip for the selected field (Samantha ladder + George APIs).

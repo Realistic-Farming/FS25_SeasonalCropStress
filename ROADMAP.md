@@ -319,3 +319,27 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-273-*` (6 files, 222 assertions; on the #249 head the 6 files fail: 14 passed and 37 failed before two of them stop at load); a whole game year against the reference simulation within 0.02 of each monthly mean; batteries `tools/test/mutate_scs273_*.py`, 58 mutants; full suite 3812 assertions, 0 failed, 93 files.
 - [ ] Do not release this alone: with part A only, summer crops (maize, soybean, sunflower, potato) lose 26 to 29% in a normal year. It ships with parts B and C of the water model and the stress calibration.
 - [~] Not proved: in game (owed), multiplayer, a southern map.
+
+## 2026-12-03: drought windows on stem extension to grain fill (#251)
+
+- [x] A drought in late spring and early summer now costs cereal yield, and a drought in July and August costs soybean and sunflower yield. Autumn wheat, barley and canola no longer take drought stress in winter, and oat and sorghum no longer take it when ripe.
+- [x] The changed windows are spans of growth-state names, resolved to the numbers of the loaded fruit type, so a map that renumbers or skips states still meets them. A fruit type without the names uses the base-game numbers, with one log line.
+- [x] Tests: new bar `SCS-251-drought_windows_spec_test.lua`, 40 of 40; battery `tools/test/mutate_scs251_drought_windows.py`, 13 of 13 killed; full suite 3533 assertions, 0 failed, 87 files, on development with #266 and #267.
+- [x] In game (FS25 1.25.1.0, single player, real growth from a direct-seeding call in early autumn to mid summer, moisture held at 0.10 for the test): 10 of 10 checks pass on this build; development with #266 and #267 fails the 6 window checks.
+- [~] Not proved: multiplayer; a map with other state names (the fallback is tested offline only).
+- [~] Not changed: rice (its paddy water is the engine's own; its window still holds its ripe state), sugar beet, pea, the vegetables, grass, forage crops, poplar, long-grain rice.
+
+## 2026-12-05: stress resets when the next crop or regrowth starts (#257, R-88)
+
+- [x] The engine's cut states sit above the growing states (maize: growing 1 to 7, cut 9 and 10; grass: growing 1 to 4, cut 5), so a harvest raises the growth state. The stress is kept while the cut crop stands, because the accrual reads one point of the field and every cutter pass of one harvest must see the same stress.
+- [x] The hourly accrual remembers the last growth state per field and clears the stress when the state goes back down. That is the next crop sown on the stubble, or the regrowth of grass, alfalfa and clover starting, so stress does not carry into either. The cutter hook is left alone: one harvest makes many passes, and resetting there would cut only the first.
+- [x] Tests: a production-entry bar follows the engine's real state sequence for maize (5, 7, cut 10, sown again at 1) and for grass (3, 4, cut 5, regrowth at 2), plus bare ground and the explicit reset helper. Removing the reset fails the restart rows; resetting on any change of state fails the cut-state rows.
+- The in-game check is the TESTING row for this PR.
+
+## 2026-12-07: drought loss from the crop's real water shortfall (part D of #261)
+
+- [x] The drought loss of a crop is now FAO-33's yield response to the water it did not get: Ky of the crop's window times the share of its potential transpiration that the soil did not give during its drought window (part B's Ks). The moisture thresholds, the per-hour rates and the extra drought multiplier below 30% are gone.
+- [x] The loss does not depend on the month length. Later rain or irrigation in the window lowers it; the loss when the window closes stays to the harvest. The first 100 mm of the window count as a full window, so a few dry hours read small.
+- [x] Max Yield Loss is a ceiling only. Difficulty and world events act on each hour's shortfall. Nothing builds while growth is disabled. Rice takes no loss of this kind (paddy crop).
+- [x] Inside a crop's window the consultant alert follows Ks (WARNING below 1, CRITICAL below 0.5). The Critical Threshold setting now sets the soil-water alerts outside the window only.
+- [ ] Do not release this without parts A to C. Not proved in game. Market Dynamics must read the loss, not fieldStress, before release (spec D section 8).

@@ -86,7 +86,10 @@ local CATEGORIES = {
         accent = C.sim_accent,
         sections = {
             { header = "Core Systems",       items = { "enabled", "difficulty" } },
-            { header = "Yield & Thresholds", items = { "maxYieldLoss", "criticalThreshold" } },
+            { header = "Yield",              items = { "maxYieldLoss" } },
+            -- Part D (decision D-6): the threshold no longer touches yield; it sets
+            -- the soil-water alerts outside a crop's drought window.
+            { header = "Soil Water Alerts",  items = { "criticalThreshold" } },
             { header = "Finance",            items = { "irrigationCosts", "finiteWater" } },
         },
     },
@@ -115,21 +118,21 @@ local SETTINGS_META = {
     },
     difficulty = {
         label = "Difficulty",
-        desc  = "How aggressively crops accumulate water stress",
+        desc  = "How much yield a water shortfall costs (Easy x0.5, Hard x1.5)",
         stype = "multi",
         opts  = { "Easy", "Normal", "Hard" },
         vals  = { "easy", "normal", "hard" },
     },
     maxYieldLoss = {
         label = "Max Yield Loss",
-        desc  = "Maximum harvest reduction from accumulated crop stress",
+        desc  = "Ceiling on the harvest loss from drought",
         stype = "multi",
         opts  = { "30%", "45%", "60%", "75%" },
         vals  = { 0.30, 0.45, 0.60, 0.75 },
     },
     criticalThreshold = {
         label = "Critical Threshold",
-        desc  = "Moisture level that triggers stress accumulation",
+        desc  = "Moisture level for the critical soil-water alert outside a crop's drought window",
         stype = "multi",
         opts  = { "15%", "25%", "35%" },
         vals  = { 0.15, 0.25, 0.35 },

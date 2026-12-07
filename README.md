@@ -18,7 +18,7 @@
 
 **FS25 farms look lush even when your crops are quietly dying of thirst. This mod changes that.**
 
-Real soil moisture physics. Heat evaporates. Rain replenishes. Sandy soil drains fast; clay holds longer. When moisture drops below critical thresholds during the windows that matter most — wheat during heading, corn during pollination — stress accumulates and your yield shrinks. Place a center-pivot irrigator, schedule it, and protect what you've grown.
+Real soil moisture physics. Heat evaporates. Rain replenishes. Sandy soil drains fast; clay holds longer. When the soil cannot give a crop all the water it wants during the windows that matter most — wheat during heading, corn during pollination — the crop loses yield in proportion to the water it missed. Place a center-pivot irrigator, schedule it, and protect what you've grown.
 
 `Singleplayer` • `Multiplayer (host-authoritative)` • `Persistent saves` • `EN / DE / FR / IT / NL / PL`
 
@@ -47,18 +47,18 @@ Every field independently tracks its moisture level (0–100%) driven by real in
 
 Each crop in the table has a critical growth window where water is essential. For most crops it runs from stem extension (or bud, or tuber start) to the end of grain, seed or tuber fill. Let them dry out and pay at harvest.
 
-| Crop | Critical Window (growth stages) | Moisture Threshold |
+| Crop | Critical Window (growth stages) | Yield response (Ky) |
 |---|---|---|
-| 🌾 Wheat | Stem extension to grain fill (green middle 2 to green big 2) | 35% |
-| 🌾 Barley | Stem extension to grain fill (green middle 2 to green big 2) | 30% |
-| 🌽 Maize | Tasselling and silking (green big to harvest-ready green) | 40% |
-| 🌼 Canola | Bolting to flowering and pod fill (green middle 2 to green big 2) | 45% |
-| 🌻 Sunflower | Bud to seed fill (green middle 2 to green big 2) | 30% |
-| 🫘 Soybean | Flowering to seed fill (green middle 2 to green big 2) | 40% |
-| 🟣 Sugar Beet | Early growth (stages 2 to 4) | 50% |
-| 🥔 Potato | Tuber start and bulking (green middle to green big) | 55% |
+| 🌾 Wheat | Stem extension to grain fill (green middle 2 to green big 2) | 0.55 |
+| 🌾 Barley | Stem extension to grain fill (green middle 2 to green big 2) | 0.55 |
+| 🌽 Maize | Tasselling and silking (green big to harvest-ready green) | 1.0 |
+| 🌼 Canola | Bolting to flowering and pod fill (green middle 2 to green big 2) | 1.0 |
+| 🌻 Sunflower | Bud to seed fill (green middle 2 to green big 2) | 0.9 |
+| 🫘 Soybean | Flowering to seed fill (green middle 2 to green big 2) | 0.9 |
+| 🟣 Sugar Beet | Early growth (stages 2 to 4) | 1.0 |
+| 🥔 Potato | Tuber start and bulking (green middle to green big) | 0.7 |
 
-For the crops above, a crop in its winter state or its ripe (harvest-ready) state takes no drought stress. Maize can be chopped for silage at harvest-ready green, which is still inside its window (silking). Stress accumulates each in-game hour when moisture is below the threshold during a critical window. At harvest, yield is reduced proportionally: by default up to **30% loss** at maximum stress (the Max Yield Loss setting goes up to 75%). Fields with no stress harvest at full yield.
+For the crops above, a crop in its winter state or its ripe (harvest-ready) state takes no drought loss. Maize can be chopped for silage at harvest-ready green, which is still inside its window (silking). Inside the window the mod adds up the water the crop wanted (potential transpiration) and the water the soil gave it (FAO-56 Ks). The loss is Ky times the share the crop missed (FAO-33), with the first 100 mm of the window counted as a full window. It can fall again when later rain or irrigation covers the rest of the window, and it is kept from the window's end to the harvest. The Max Yield Loss setting (30% by default, up to 75%) is a ceiling on the loss. Fields with no shortfall harvest at full yield.
 
 ### 💦 Irrigation Infrastructure
 
@@ -105,10 +105,10 @@ Open via **ESC → Settings → Game Settings → Seasonal Crop Stress**.
 | Setting | Options | Notes |
 |---|---|---|
 | **Enable mod** | On / Off | Stops simulation and hides HUD when disabled |
-| **Difficulty** | Easy / Normal / Hard | Scales stress rate and evaporation speed |
+| **Difficulty** | Easy / Normal / Hard | Scales the yield cost of a water shortfall (x0.5 / x1 / x1.5) |
 | **Evaporation Rate** | Slow / Normal / Fast | Fine-tune independently of difficulty |
-| **Max Yield Loss** | 30% / 45% / 60% / 75% | Cap how much drought can hurt your harvest |
-| **Critical Threshold** | 15% / 25% / 35% | Moisture level that triggers stress accumulation |
+| **Max Yield Loss** | 30% / 45% / 60% / 75% | Ceiling on the harvest loss from drought |
+| **Critical Threshold** | 15% / 25% / 35% | Moisture level of the critical alert outside a crop's drought window |
 | **Irrigation Costs** | On / Off | Enable or disable hourly running costs |
 | **Crop Alerts** | On / Off | Toggle the alert system entirely |
 | **Alert Cooldown** | 4h / 8h / 12h / 24h | Control how often the same field can alert |
@@ -190,7 +190,7 @@ Open the developer console with the **`~`** key:
 | `csHelp` | — | List all Crop Stress commands |
 | `csStatus` | — | System overview: fields, moisture, stress totals |
 | `csSetMoisture` | `<fieldId> <0-1>` | Manually set a field's moisture level |
-| `csForceStress` | `<fieldId>` | Force maximum stress on a field |
+| `csForceStress` | `<fieldId>` | Hold a field's loss at the cap until its next sowing or regrowth (server) |
 | `csSimulateHeat` | `[days]` | Simulate N days of extreme heat (no rain) |
 | `csDebugLog` | — | Toggle verbose debug logging to `log.txt` |
 

@@ -10,10 +10,16 @@
 -- With FS25_NPCFavor:  forwards alerts to NPCIntegration which
 --                      presents them as NPC dialog from Alex Chen.
 --
--- Alert severity levels:
+-- Alert severity levels, outside a crop's drought window (soil-water advice):
 --   INFO     (40-50% moisture) — "monitor conditions"          4s
 --   WARNING  (25-40% moisture) — "irrigation recommended"      6s
---   CRITICAL (<25% moisture)  — "irrigate NOW!"               10s + auto-show HUD
+--   CRITICAL (at or below the Critical Threshold setting, plus Soil Fertilizer's
+--            pH and compaction offsets) — "irrigate NOW!" 10s + auto-show HUD
+-- Inside a crop's drought window (water model part D, spec section 6) the alert
+-- follows the crop's water stress coefficient Ks from part B, because the yield
+-- is lost from Ks < 1: WARNING while Ks < 1 (below 0.8 x (1 - p) on a 1.0 m root
+-- zone), CRITICAL while Ks < 0.5. hourlyEvaluate gives them; the moisture-band
+-- alerts stay silent for that field.
 -- ============================================================
 
 CropConsultant = CropConsultant or {}
@@ -156,9 +162,19 @@ function CropConsultant:hourlyEvaluate()
         if self:isOwnedByLocalPlayer(fieldId) and data.aggregateState ~= "UNAVAILABLE"
            and type(data.moisture) == "number" then
             local moisture = data.moisture
+            -- Part D: a crop in its drought window is judged by its Ks.
+            local inWindow = self:windowAlert(fieldId, moisture)
+            if inWindow == "WARNING" or inWindow == "CRITICAL" then
+                local cooldownKey = fieldId .. (inWindow == "CRITICAL" and "_critical" or "_warning")
+                local lastAlert   = self.alertCooldowns[cooldownKey] or -999
+                if (hourKey - lastAlert) >= cooldownHours then
+                    self.alertCooldowns[cooldownKey] = hourKey
+                    self:showAlert(fieldId, moisture, inWindow, self:getCropName(fieldId))
+                end
+            end
 
             -- Only evaluate INFO range here (WARNING covered by band-crossing in onMoistureUpdated)
-            if moisture >= CropConsultant.SEVERITY_WARNING_MAX
+            if inWindow == nil and moisture >= CropConsultant.SEVERITY_WARNING_MAX
             and moisture <= CropConsultant.SEVERITY_INFO_MAX then
                 -- Only alert if stress is actively accumulating (crop in critical window)
                 local stress = 0
@@ -201,6 +217,8 @@ function CropConsultant:onCriticalThreshold(data)
     -- critical event for a field with no current value). Tested before the
     -- cooldown so an event with no number never uses up the field's cooldown.
     if type(data.moistureLevel) ~= "number" then return end
+    -- Part D: a crop in its drought window gets its alert from hourlyEvaluate (Ks).
+    if self:windowAlert(fieldId, data.moistureLevel) ~= nil then return end
 
     local cooldownHours = self.alertCooldown or CropConsultant.COOLDOWN_HOURS
     local cooldownKey = fieldId .. "_critical"
@@ -229,6 +247,8 @@ function CropConsultant:onMoistureUpdated(data)
     if type(data.previous) ~= "number" or type(data.current) ~= "number" then return end
     local previous = data.previous
     local current  = data.current
+    -- Part D: a crop in its drought window gets its alert from hourlyEvaluate (Ks).
+    if self:windowAlert(fieldId, current) ~= nil then return end
 
     -- Trigger when crossing INTO the warning band from healthy
     if previous >= CropConsultant.SEVERITY_WARNING_MAX
@@ -306,6 +326,38 @@ function CropConsultant:showAlert(fieldId, moisture, severity, cropName)
             cropName = cropName,
         })
     end
+end
+
+-- ============================================================
+-- PART D (spec section 6): ALERTS INSIDE A CROP'S DROUGHT WINDOW
+-- ============================================================
+--- nil when the field's crop is not in its drought window (no crop, an unread
+--- point, a crop with no window or no part D loss, outside the window); else
+--- "CRITICAL" (Ks < 0.5), "WARNING" (Ks < 1) or "NONE". Ks is part B's value of
+--- the field's last hour (the server's, on a client). Before the field's first
+--- part B hour there is no Ks: WARNING when `moisture` is below the crop's
+--- display threshold 0.8 x (1 - p).
+---@return string|nil
+function CropConsultant:windowAlert(fieldId, moisture)
+    local mgr = self.manager
+    if mgr == nil or CropStressModifier == nil then return nil end
+    local field = self:getFieldObject(fieldId)
+    if field == nil then return nil end
+    local fti, growthState = CropStressModifier.readFieldCrop(field)
+    if type(fti) ~= "number" or fti <= 0 or type(growthState) ~= "number" or g_fruitTypeManager == nil then return nil end
+    local ft = g_fruitTypeManager:getFruitTypeByIndex(fti)
+    if ft == nil or type(ft.name) ~= "string" then return nil end
+    local inWindow, window = CropStressModifier.isInCriticalWindow(ft.name, growthState)
+    if not inWindow or window == nil or (tonumber(window.ky) or 0) <= 0 then return nil end
+    local ks = type(mgr.getKs) == "function" and mgr:getKs(fieldId) or nil
+    if type(ks) == "number" then
+        if ks < CropStressModifier.KS_CRITICAL then return "CRITICAL" end
+        if ks < CropConsultant.KS_FULL then return "WARNING" end
+        return "NONE"
+    end
+    local point = CropStressModifier.displayCriticalMoisture(ft.name)
+    if type(moisture) == "number" and type(point) == "number" and moisture < point then return "WARNING" end
+    return "NONE"
 end
 
 -- ============================================================

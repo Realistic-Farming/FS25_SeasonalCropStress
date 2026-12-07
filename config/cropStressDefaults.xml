@@ -69,54 +69,56 @@
             names, resolved to the numbers of the loaded fruit type; stages then holds the numbers it gives
             on the base-game tables, and is used only when a map does not define those names.
         This file is documentation: the mod reads CROP_WINDOWS in src/CropStressModifier.lua.
-        criticalMoisture: moisture fraction below which stress accumulates.
-        stressRatePerHour: stress accumulated per hour of deficit (0.0-1.0 scale).
+        ky (water model part D): the FAO-33 yield response factor of the window. The loss is
+            ky x the share of the crop's potential transpiration that the soil did not give in the
+            window (part B's Ks), floored at 100 mm of potential transpiration and capped by Max
+            Yield Loss. Rice and long-grain rice: 0, no part D loss (paddy crops).
     -->
     <cropStressWindows>
         <!-- Base game crops -->
-        <crop name="wheat"      stages="5,6,7"   criticalMoisture="0.35" stressRatePerHour="0.003"/>
-        <crop name="barley"     stages="5,6,7"   criticalMoisture="0.30" stressRatePerHour="0.003"/>
-        <crop name="maize"      stages="4,5"     criticalMoisture="0.40" stressRatePerHour="0.006"/>
-        <crop name="canola"     stages="6,7,8"   criticalMoisture="0.45" stressRatePerHour="0.005"/>
-        <crop name="sunflower"  stages="5,6,7"   criticalMoisture="0.30" stressRatePerHour="0.002"/>
-        <crop name="soybean"    stages="4,5,6"   criticalMoisture="0.40" stressRatePerHour="0.004"/>
-        <crop name="sugarbeet"  stages="2,3,4"   criticalMoisture="0.50" stressRatePerHour="0.005"/>
-        <crop name="potato"     stages="4,5"     criticalMoisture="0.55" stressRatePerHour="0.006"/>
+        <crop name="wheat"      stages="5,6,7"   ky="0.55"/>
+        <crop name="barley"     stages="5,6,7"   ky="0.55"/>
+        <crop name="maize"      stages="4,5"     ky="1.0"/>
+        <crop name="canola"     stages="6,7,8"   ky="1.0"/>
+        <crop name="sunflower"  stages="5,6,7"   ky="0.9"/>
+        <crop name="soybean"    stages="4,5,6"   ky="0.9"/>
+        <crop name="sugarbeet"  stages="2,3,4"   ky="1.0"/>
+        <crop name="potato"     stages="4,5"     ky="0.7"/>
         <!-- Small grains -->
-        <crop name="oat"        stages="3,4"     criticalMoisture="0.30" stressRatePerHour="0.003"/>
-        <crop name="rye"        stages="5,6,7"   criticalMoisture="0.25" stressRatePerHour="0.002"/>
-        <crop name="spelt"      stages="5,6,7"   criticalMoisture="0.35" stressRatePerHour="0.003"/>
-        <crop name="triticale"  stages="5,6,7"   criticalMoisture="0.30" stressRatePerHour="0.003"/>
+        <crop name="oat"        stages="3,4"     ky="0.55"/>
+        <crop name="rye"        stages="5,6,7"   ky="0.55"/>
+        <crop name="spelt"      stages="5,6,7"   ky="0.55"/>
+        <crop name="triticale"  stages="5,6,7"   ky="0.55"/>
         <!-- Drought-tolerant row crops -->
-        <crop name="sorghum"    stages="3,4"     criticalMoisture="0.25" stressRatePerHour="0.002"/>
-        <crop name="millet"     stages="3,4,5"   criticalMoisture="0.25" stressRatePerHour="0.002"/>
+        <crop name="sorghum"    stages="3,4"     ky="0.9"/>
+        <crop name="millet"     stages="3,4,5"   ky="0.9"/>
         <!-- High-water row crops -->
-        <crop name="rice"       stages="3,4,5"   criticalMoisture="0.70" stressRatePerHour="0.008"/>
-        <crop name="ricelonggrain" stages="3,4,5" criticalMoisture="0.70" stressRatePerHour="0.008"/>
-        <crop name="sugarcane"  stages="3,4,5"   criticalMoisture="0.55" stressRatePerHour="0.006"/>
-        <crop name="cotton"     stages="3,4,5"   criticalMoisture="0.45" stressRatePerHour="0.005"/>
+        <crop name="rice"       stages="3,4,5"   ky="0"/>
+        <crop name="ricelonggrain" stages="3,4,5" ky="0"/>
+        <crop name="sugarcane"  stages="3,4,5"   ky="0.5"/>
+        <crop name="cotton"     stages="3,4,5"   ky="0.5"/>
         <!-- Legumes -->
-        <crop name="pintobean"  stages="3,4"     criticalMoisture="0.40" stressRatePerHour="0.004"/>
-        <crop name="pea"        stages="2,3"     criticalMoisture="0.40" stressRatePerHour="0.004"/>
-        <crop name="lentil"     stages="2,3"     criticalMoisture="0.35" stressRatePerHour="0.003"/>
+        <crop name="pintobean"  stages="3,4"     ky="0.9"/>
+        <crop name="pea"        stages="2,3"     ky="1.15"/>
+        <crop name="lentil"     stages="2,3"     ky="1.0"/>
         <!-- Forage and cover crops -->
-        <crop name="alfalfa"    stages="2,3,4"   criticalMoisture="0.45" stressRatePerHour="0.004"/>
-        <crop name="clover"     stages="2,3"     criticalMoisture="0.45" stressRatePerHour="0.003"/>
-        <crop name="grass"      stages="1,2,3"   criticalMoisture="0.35" stressRatePerHour="0.002"/>
-        <crop name="buckwheat"  stages="2,3,4"   criticalMoisture="0.40" stressRatePerHour="0.004"/>
+        <crop name="alfalfa"    stages="2,3,4"   ky="1.1"/>
+        <crop name="clover"     stages="2,3"     ky="1.0"/>
+        <crop name="grass"      stages="1,2,3"   ky="0.45"/>
+        <crop name="buckwheat"  stages="2,3,4"   ky="1.0"/>
         <!-- Industrial and specialty -->
-        <crop name="hemp"       stages="2,3,4"   criticalMoisture="0.45" stressRatePerHour="0.004"/>
-        <crop name="miscanthus" stages="2,3,4"   criticalMoisture="0.30" stressRatePerHour="0.002"/>
-        <crop name="poplar"     stages="2,3"     criticalMoisture="0.40" stressRatePerHour="0.003"/>
-        <crop name="mint"       stages="2,3,4"   criticalMoisture="0.55" stressRatePerHour="0.005"/>
+        <crop name="hemp"       stages="2,3,4"   ky="1.0"/>
+        <crop name="miscanthus" stages="2,3,4"   ky="1.0"/>
+        <crop name="poplar"     stages="2,3"     ky="1.0"/>
+        <crop name="mint"       stages="2,3,4"   ky="1.0"/>
         <!-- Root vegetables -->
-        <crop name="onion"      stages="2,3,4"   criticalMoisture="0.50" stressRatePerHour="0.005"/>
-        <crop name="carrot"     stages="2,3,4"   criticalMoisture="0.45" stressRatePerHour="0.004"/>
-        <crop name="beetroot"   stages="2,3,4"   criticalMoisture="0.50" stressRatePerHour="0.005"/>
-        <crop name="parsnip"    stages="2,3,4"   criticalMoisture="0.45" stressRatePerHour="0.004"/>
+        <crop name="onion"      stages="2,3,4"   ky="1.1"/>
+        <crop name="carrot"     stages="2,3,4"   ky="1.0"/>
+        <crop name="beetroot"   stages="2,3,4"   ky="1.0"/>
+        <crop name="parsnip"    stages="2,3,4"   ky="1.0"/>
         <!-- Leafy and pod vegetables -->
-        <crop name="spinach"    stages="1,2,3"   criticalMoisture="0.50" stressRatePerHour="0.005"/>
-        <crop name="greenbean"  stages="2,3,4"   criticalMoisture="0.45" stressRatePerHour="0.004"/>
+        <crop name="spinach"    stages="1,2,3"   ky="1.0"/>
+        <crop name="greenbean"  stages="2,3,4"   ky="0.9"/>
     </cropStressWindows>
 
 </cropStressConfig>

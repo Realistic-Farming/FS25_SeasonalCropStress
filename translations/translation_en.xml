@@ -122,7 +122,7 @@
     <text name="cs_settings_enabled_short"     text="Enable Mod"/>
     <text name="cs_settings_enabled_long"      text="Toggle the entire Seasonal Crop Stress system on or off"/>
     <text name="cs_settings_difficulty_short"  text="Difficulty"/>
-    <text name="cs_settings_difficulty_long"   text="Adjust how fast crop stress builds"/>
+    <text name="cs_settings_difficulty_long"   text="Adjust the yield cost of a water shortfall"/>
     <text name="cs_settings_diff_easy"         text="Easy"/>
     <text name="cs_settings_diff_normal"       text="Normal"/>
     <text name="cs_settings_diff_hard"         text="Hard"/>
@@ -131,7 +131,7 @@
     <text name="cs_settings_yield_loss_short"  text="Max Yield Loss"/>
     <text name="cs_settings_yield_loss_long"   text="Maximum percentage of yield that can be lost to drought stress"/>
     <text name="cs_settings_threshold_short"   text="Critical Threshold"/>
-    <text name="cs_settings_threshold_long"    text="Moisture level below which stress accumulates"/>
+    <text name="cs_settings_threshold_long"    text="Moisture level for the critical alert outside a crop's thirsty window"/>
     <text name="cs_settings_irr_costs_short"   text="Irrigation Costs"/>
     <text name="cs_settings_irr_costs_long"    text="Enable or disable financial costs for running irrigation systems"/>
     <text name="cs_settings_alerts_short"      text="Alerts Enabled"/>
@@ -153,7 +153,7 @@
     <!-- Overview: Page 1 -->
     <text name="helpLine_cs_p1_title"          text="Overview"/>
     <text name="helpLine_cs_p1_intro_title"    text="What This Mod Adds"/>
-    <text name="helpLine_cs_p1_intro_text"     text="Seasonal Crop Stress gives every field its own soil moisture, from 0% (bone dry) to 100% (saturated). Rain fills it, heat and time dry it, and irrigation lets you put water back. While a crop is in its thirsty growth window and the field is drier than that crop needs, drought stress builds, and at harvest that stress takes a share of the yield. The Esc page lists the fields you own."/>
+    <text name="helpLine_cs_p1_intro_text"     text="Seasonal Crop Stress gives every field its own soil moisture, from 0% (bone dry) to 100% (saturated). Rain fills it, heat and time dry it, and irrigation lets you put water back. While a crop is in its thirsty growth window and the soil cannot give it all the water it wants, the crop loses yield, and the harvest takes that loss. The Esc page lists the fields you own."/>
     <text name="helpLine_cs_p1_start_title"    text="Getting Started"/>
     <text name="helpLine_cs_p1_start_text"     text="Open the moisture HUD with the Controls action Toggle Moisture HUD (factory Right Ctrl+M; if nothing happens, look under Options &gt; Controls &gt; Seasonal Crop Stress, it may be bound to another key). Green fields are fine, yellow need water soon, red are losing yield. The Esc menu page Realistic Farming &gt; Crop Stress lists your fields with moisture, stress and irrigation; click a row for the detail card. Build a Water Pump first, then a Center Pivot within 500 m of it."/>
 
@@ -167,9 +167,9 @@
     <!-- Overview: Page 3 -->
     <text name="helpLine_cs_p3_title"          text="Crop Stress &amp; Yield"/>
     <text name="helpLine_cs_p3_window_title"   text="Critical Growth Windows"/>
-    <text name="helpLine_cs_p3_window_text"    text="Each crop has a thirsty growth window and its own moisture need. Stress builds every hour the crop is in that window and the field sits below that need, and it does not heal when rain returns. Needs at a glance: wheat 35%, barley 30%, corn 40%, canola 45%, sunflower 30%, soybeans 40%, sugar beet 50%, potato 55%, rice 70%. Other crops have their own window and need in the same table."/>
+    <text name="helpLine_cs_p3_window_text"    text="Each crop has a thirsty growth window, from stem extension or bud to the end of grain, seed or tuber fill. In that window the mod counts the water the crop wanted and the water the soil gave it. The crop gets less once the soil is below its need (FAO-56 Ks): about 50% for corn and wheat, 52% for potato. A crop with deep roots also draws on the subsoil. Outside the window a dry field costs no yield."/>
     <text name="helpLine_cs_p3_yield_title"    text="Yield Reduction at Harvest"/>
-    <text name="helpLine_cs_p3_yield_text"     text="At harvest the yield is cut by the field's stress times your Max Yield Loss setting. The factory cap is 30%, so a fully stressed field still yields 70%; the setting can be raised as far as 75%. A new crop after harvest starts clean. The Esc page and the Crop Consultant show the yield risk per field, so water where it matters most."/>
+    <text name="helpLine_cs_p3_yield_text"     text="The loss is the crop's yield response factor times the share of its water it did not get in the window (FAO-33): corn 1.0, soybeans and sunflower 0.9, potato 0.7, wheat and barley 0.55, sugar beet 1.0. Water later in the window lowers the share, so the shown loss can fall again; the first 100 mm of the window count as a full window, so a few dry hours read small. The loss when the window closes is kept to the harvest, up to the Max Yield Loss cap (factory 30%, up to 75%). The next crop or the regrowth starts clean."/>
 
     <!-- Overview: Page 4 (Irrigation) -->
     <text name="helpLine_cs_p5_title"          text="Irrigation"/>
@@ -190,12 +190,12 @@
     <!-- Settings: Page 1 - General Settings -->
     <text name="helpLine_cs_s1_title"          text="General Settings"/>
     <text name="helpLine_cs_s1_gen_title"      text="Enabling the Mod"/>
-    <text name="helpLine_cs_s1_gen_text"       text="ESC &gt; Settings &gt; Seasonal Crop Stress. Enable Mod switches the whole system on or off without touching your irrigation placeables. Difficulty scales how fast stress builds: Easy 0.5x, Normal 1.0x, Hard 1.5x. It does not change how fast fields dry: that follows the weather."/>
+    <text name="helpLine_cs_s1_gen_text"       text="ESC &gt; Settings &gt; Seasonal Crop Stress. Enable Mod switches the whole system on or off without touching your irrigation placeables. Difficulty scales the yield cost of each hour of water shortfall: Easy 0.5x, Normal 1.0x, Hard 1.5x. It does not change how fast fields dry: that follows the weather."/>
 
     <!-- Settings: Page 2 - Advanced Settings -->
     <text name="helpLine_cs_s2_title"          text="Advanced Settings"/>
-    <text name="helpLine_cs_s2_yield_title"    text="Yield Loss &amp; Stress Threshold"/>
-    <text name="helpLine_cs_s2_yield_text"     text="Max Yield Loss caps the share of the harvest that stress can take. The factory value is 30%, so a fully stressed field still yields 70%; it can be raised as far as 75%. Critical Threshold (factory 25%, 15% to 35%) is the moisture level where the red Critical band and its alerts begin; each crop's own need still decides when stress builds."/>
+    <text name="helpLine_cs_s2_yield_title"    text="Yield Loss &amp; Alert Threshold"/>
+    <text name="helpLine_cs_s2_yield_text"     text="Max Yield Loss is a ceiling on the share of the harvest that drought can take: factory 30%, up to 75%. Below the ceiling the loss is the same at every setting. Critical Threshold (factory 25%, 15% to 35%) is the moisture level where the red Critical band and its alerts begin outside a crop's thirsty window; it does not change the yield. Inside the window the alerts follow the crop's water uptake."/>
     <text name="helpLine_cs_s2_alerts_title"   text="Irrigation Costs &amp; Alerts"/>
     <text name="helpLine_cs_s2_alerts_text"    text="Irrigation Costs charges an hourly fee while a system runs; turn it off for a simpler game. Alerts Enabled shows a warning when a field needs water, and Alert Cooldown (factory 12 hours) is the minimum time before the same field alerts again. Finite Water is off by default and is an experimental system: it takes effect only when both it and Experimental Systems are on. Then each pump carries a store in irrigation hours that scheduled runs and Irrigate Now consume and rain refills."/>
 
