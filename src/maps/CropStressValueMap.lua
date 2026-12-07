@@ -186,10 +186,13 @@ end
 --- Checked as capability rather than as a mod-presence test, so the map works
 --- on any install where the engine offers the API.
 local function engineCapable()
+    -- SCS-273: the water bands are range-filtered, so the map needs the filter class.
     return createBitVectorMap ~= nil
        and loadBitVectorMapNew ~= nil
        and DensityMapModifier ~= nil
        and DensityMapModifier.new ~= nil
+       and DensityMapFilter ~= nil
+       and DensityMapFilter.new ~= nil
        and g_terrainNode ~= nil
        and g_terrainNode ~= 0
 end
@@ -870,7 +873,8 @@ end
 --- operation also takes the union mask. lo is never below RAW_MIN, so an
 --- operation never touches an unwritten (raw 0) pixel. The engine clamps an add
 --- at 0 and 255 (probe P3, 2026-12-06); the plans never ask an add to go below
---- RAW_MIN (they set instead). Returns true when every operation ran.
+--- RAW_MIN (they set instead). Returns true when every operation ran; on a refusal,
+--- false and whether an earlier operation had already moved pixels.
 ---@param polys table   the field's complete polygon collection
 ---@param ops table     ordered operations (WaterBalance.planNetBands / planDrainBands)
 ---@return boolean ok
@@ -878,6 +882,8 @@ function CropStressValueMap:applyRawOps(polys, ops)
     if type(polys) ~= "table" or #polys == 0 or type(ops) ~= "table" then return false end
     if #ops == 0 then return true end
     if not self.available or not self.hasExecuteAdd or self.filter == nil then return false end
+    local m0 = self.modifier
+    if m0 == nil or m0.executeAdd == nil or m0.executeSet == nil then return false end
     local union = #polys > 1
     if union then
         if not self:_bindUnion(polys) then return false end
@@ -886,8 +892,10 @@ function CropStressValueMap:applyRawOps(polys, ops)
         if not self:_setPolygonRegion(p.vx, p.vz, p.n) then return false end
     end
     local m, f, mask = self.modifier, self.filter, union and self.maskFilter or nil
+    local ran = 0
     local ok = pcall(function()
         for _, o in ipairs(ops) do
+            ran = ran + 1
             local lo = math.max(RAW_MIN, o.lo)
             local hi = math.min(RAW_MAX, o.hi)
             if lo <= hi then
@@ -904,9 +912,11 @@ function CropStressValueMap:applyRawOps(polys, ops)
     if not ok then
         csvmLog("Moisture map: a banded water update was refused; disabling the add path")
         self.hasExecuteAdd = false
-        return false
+        -- The second return says whether an earlier operation of this list already
+        -- moved pixels (then the caller must not give the whole amount back).
+        return false, ran > 1
     end
-    return true
+    return true, false
 end
 
 --- SCS-273: how many of a field's pixels hold a raw value in [lo, hi] (one

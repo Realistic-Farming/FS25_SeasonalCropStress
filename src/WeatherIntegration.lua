@@ -385,6 +385,11 @@ end
 --- the `hours` game hours before the current hour, each standing for f real
 --- hours of the same hour of day. `wetHours` of them are rain hours while it rains.
 function WeatherIntegration:getSpanReferenceEt(hours, f, wetHours)
+    -- The heat-wave simulation (CropStressManager:runHeatSimulation) sets a flat
+    -- demand per real hour while it runs: the clock does not move then.
+    if self.simulatedEtPerRealHour ~= nil then
+        return self.simulatedEtPerRealHour * (f or 1) * math.max(1, hours or 1)
+    end
     local env = g_currentMission ~= nil and g_currentMission.environment or nil
     if env == nil then return 0.0 end
     local tMin, tMax = self:getTemperatureWindow()
@@ -816,10 +821,10 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
     local baseRainProb = WeatherIntegration.SEASON_RAIN_PROB[season] or 0.25
     local seasonRainMm, seasonWetShare = WeatherIntegration.readSeasonRainMm(weather, season)
     local rainPerRainHour = WeatherIntegration.FORECAST_RAIN_MM_PER_RAIN_HOUR
-    if seasonRainMm ~= nil and seasonWetShare ~= nil and seasonWetShare > 0 then
-        rainPerRainHour = seasonRainMm / seasonWetShare
-    else
+    if seasonRainMm == nil then
         seasonRainMm = rainPerRainHour * baseRainProb
+    elseif seasonWetShare ~= nil and seasonWetShare > 0 then
+        rainPerRainHour = seasonRainMm / seasonWetShare
     end
 
     -- Irrigation contribution (assumes currently active systems keep running):

@@ -822,9 +822,10 @@ end
 
 -- ============================================================
 -- Get Irrigation Rate for a Field (sum of all active systems)
--- SCS-273: store per GAME hour, so x f (one game hour runs f real hours).
--- The unit stays the share of a loam store (IrrigationManager.MM_PER_STORE_UNIT
--- mm per unit), which cross-mod readers compare with 0.018.
+-- SCS-273: store per GAME hour, so x f (one game hour runs f real hours; spec
+-- part A section 8). The unit stays the share of a loam store
+-- (IrrigationManager.MM_PER_STORE_UNIT mm per unit). A reader that compares it
+-- with 0.018 per game hour (Soil Fertilizer's leaching reference) sees f x 0.018.
 -- ============================================================
 function IrrigationManager:getIrrigationRateForField(fieldId)
     local total = 0

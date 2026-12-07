@@ -1302,9 +1302,16 @@ function SoilMoistureSystem:_mapWaterHour(fieldId, data, soil, netMm, realHours)
     local netOps, newB, newA = WaterBalance.planNetBands(netMm, carryB, carryA, soil, rawMin, fcRaw, rawMax)
     local moved = false
     if #netOps > 0 then
-        if not vm:applyRawOps(polys, netOps) then
+        local okOps, partly = vm:applyRawOps(polys, netOps)
+        if not okOps then
             -- The engine refused the add path. Give the water back to the carries
-            -- rather than dropping it on the floor.
+            -- rather than dropping it on the floor; if some bands already moved,
+            -- keep the plan's carries instead (never count the water twice).
+            if partly then
+                data.mapPending, data.mapPendingAbove = newB, newA
+                data.aggregateDirty = true
+                return true, 0
+            end
             data.mapPending = carryB + netMm
             data.mapPendingAbove = carryA + netMm
             return false, 0
@@ -2036,6 +2043,10 @@ function SoilMoistureSystem:_rawWaterStore(fieldId, x, z, gain)
         local curRaw = CropStressValueMap._encode(current, def)
         local curMm = WaterBalance.rawToMm(curRaw, soil, rawMin, fcRaw, rawMax)
         local newRaw = WaterBalance.mmToRaw(curMm + pending, soil, rawMin, fcRaw, rawMax)
+        if newRaw == curRaw and curRaw >= rawMax and pending > 0 then
+            -- A saturated pixel takes no more: the water runs off, it is not kept.
+            pending = 0
+        end
         if newRaw ~= curRaw then
             local grain = self.valueMap:getGrainMetres() or 2
             local _, writeOutcome = self.valueMap:writeValueAtWorld(x, z,

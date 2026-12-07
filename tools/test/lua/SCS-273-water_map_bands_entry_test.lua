@@ -1,4 +1,4 @@
---!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/WeatherIntegration.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/WeatherIntegration.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua
 -- SCS-273 FIELD WATER IN MILLIMETRES on the 2 m value map (spec part A, section 2
 -- "Per pixel and per cell", wiring row 8c, criteria 18 and 19, probe P3).
 --
@@ -185,4 +185,47 @@ group("M21 the parcel delta door floors too (probe P3)", function()
     T.eq("M21 the rest moves by the loss", pixel(grid, 7.5, 0.5), 30)
     vm:applyDeltaToPolygon(a.vx, a.vz, a.n, 300 * UPR)
     T.eq("M21 a gain past the top clamps at raw 255", pixel(grid, -3.5, 0.5), 255)
+end)
+
+group("M22 the old-save reset repaints the map (a map loaded from its own image)", function()
+    local sys, _, grid = newWorld()
+    F245H.paint(grid, -8, -8, 8, 8, rawOf(0.3))       -- an old-model image
+    sys.valueMap.loadedFromSave = true
+    local fake = { soilSystem = sys, saveLoad = { getLoadedWaterModel = function() return nil end },
+                   stressModifier = { fieldStress = { [1] = 0.4 } } }
+    local savedServer, savedValid, savedSeason = g_server, g_currentMission.missionInfo.isValid, env.currentSeason
+    g_server = g_server or {}
+    g_currentMission.missionInfo.isValid = true
+    env.currentSeason = 2                               -- summer (1-based): start 0.50
+    local reset
+    quiet(function() reset = CropStressManager.resetOldWaterModel(fake) end)
+    T.ok("M22 [reached] the reset ran", reset == true)
+    T.eq("M22 every pixel of the field is the season start", pixel(grid, 3.5, 3.5), rawOf(0.5))
+    T.eq("M22 the strip too", pixel(grid, -6.5, 0.5), rawOf(0.5))
+    T.eq("M22 and the stress is cleared", fake.stressModifier.fieldStress[1], 0)
+    g_server, g_currentMission.missionInfo.isValid, env.currentSeason = savedServer, savedValid, savedSeason
+end)
+
+group("M23 a saturated pixel sheds water, it does not keep it pending", function()
+    local sys, vm, grid = newWorld()
+    F245H.paint(grid, -8, -8, 8, 8, 255)
+    quiet(function() sys:applyWaterAtCell(1, 0.5, 0.5, 50) end)
+    local px, pz = vm:worldToPixel(0.5, 0.5)
+    local pend = sys._mapWaterPending[1] and sys._mapWaterPending[1][px * 4096 + pz]
+    T.eq("M23 the pixel stays at saturation", pixel(grid, 0.5, 0.5), 255)
+    T.eq("M23 and nothing is kept pending for it", pend, 0)
+end)
+
+group("M24 a refusal after some bands moved does not count the water twice", function()
+    local sys, vm, grid, wi, d = newWorld()
+    F245H.paint(grid, -8, -8, 8, 8, 3)
+    vm.modifier.executeAdd = function() error("refused") end
+    env.daysPerPeriod, env.currentHour = 1, 13
+    SKY.tMin, SKY.tMax = 17, 26
+    hour(sys, wi, 1)
+    T.eq("M24 [reached] the floor set ran before the add was refused", pixel(grid, 3.5, 3.5), 1)
+    local stepB = W.rawSteps(W.SOILS.loamy, 1, FCR, 255)
+    T.ok("M24 the carry keeps only the plan's sub-step remainder", math.abs(d.mapPending or 0) < stepB,
+        tostring(d.mapPending))
+    env.daysPerPeriod, env.currentHour = 30, 12
 end)

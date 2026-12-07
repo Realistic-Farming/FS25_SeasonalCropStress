@@ -368,6 +368,36 @@ group("E12 the debug line", function()
     T.ok("E12 the hourly debug line says rain, ET0, ETc, drainage and W / TAW in mm", found)
 end)
 
+group("E20 the heat-wave simulation dries a whole day of sun per day, hour by hour", function()
+    setClock(4, 15, 1, 30)                      -- night: the current hour has no sun
+    atFc()
+    local before = waterMm(7)
+    local ran
+    quiet(function() ran = mgr:runHeatSimulation(1) end)
+    local lost = before - waterMm(7)
+    local day = mgr.weatherIntegration:getReferenceEtDayMm(26, 38) * 1.075 * W.timeFactor(30)
+    T.ok("E20 [reached] the simulation ran", ran == true)
+    T.ok("E20 one simulated day takes the heat day's demand (within 1%), not 24 copies of a night hour",
+        math.abs(lost - day) / day < 0.01, string.format("%.2f vs %.2f mm", lost, day))
+    T.eq("E20 the flat demand is gone after the simulation", mgr.weatherIntegration.simulatedEtPerRealHour, nil)
+end)
+
+group("E21 the forecast adds no rain in a season whose weather has none", function()
+    setClock(4, 15, 1, 30)
+    local dry = { weight = 1, variations = { { weight = 1, minHours = 6, maxHours = 12, minTemperature = 20,
+        maxTemperature = 30, rain = { rainfallScale = 0, hailfallScale = 0, snowfallScale = 0 } } } }
+    env.weather.weatherObjects = { { dry }, { dry }, { dry }, { dry } }
+    local wi = mgr.weatherIntegration
+    wi.seasonWindows = nil
+    quiet(function() mgr.soilSystem:setMoisture(7, 0.6) end)
+    local proj
+    quiet(function() proj = wi:getMoistureForecast(7, 5) end)
+    T.ok("E21 day 3 to 5 only dry (no rain from a fallback constant)", proj ~= nil and proj[4] < proj[3] and proj[5] < proj[4],
+        proj and string.format("%.3f %.3f %.3f", proj[3], proj[4], proj[5]) or "nil")
+    env.weather.weatherObjects = nil
+    wi.seasonWindows = nil
+end)
+
 group("E12b the whole-year bench (criterion 12)", function()
     -- One game year of base-map weather drawn by the spec's reference simulation,
     -- played through the manager's hourly tick. Kcb is the trace's constant.

@@ -1073,7 +1073,8 @@ function CropStressManager:resetOldWaterModel()
     local season = env ~= nil and env.currentSeason or 0
     if type(season) == "number" and season >= 1 and season <= 4 then season = season - 1 end
     local start = SoilMoistureSystem.SEASON_START_MOISTURE[season] or 0.50
-    local count = 0
+    local count, unpainted = 0, 0
+    local mapOn = type(soil.mapActive) == "function" and soil:mapActive()
     for fieldId, d in pairs(soil.fieldData) do
         if type(d.cells) == "table" then
             for _, row in pairs(d.cells) do
@@ -1081,9 +1082,17 @@ function CropStressManager:resetOldWaterModel()
             end
             d.cellSum = start * (d.cellCount or 0)
         end
+        if mapOn then
+            -- A map restored from its own image keeps its old pixels (the seed skips
+            -- it), so the reset paints each field's outline too.
+            if soil:_writeFieldMoisture(fieldId, start) == nil then unpainted = unpainted + 1 end
+        end
         soil:_markAggregateCurrent(d, start)
         d.mapPending, d.mapPendingAbove, d.mapDrainCarry = 0, nil, nil
         count = count + 1
+    end
+    if unpainted > 0 then
+        csLog(string.format("CropStressManager: %d fields could not be repainted at the reset (no complete outline yet)", unpainted))
     end
     soil._mapWaterPending = {}
     if type(soil._absorption) == "table" then soil._absorption.cells = {} end
@@ -1979,24 +1988,30 @@ end
 function CropStressManager:runHeatSimulation(days)
     if g_server == nil then return false end
     -- Temporarily override weather state for the simulation: an extreme heat
-    -- window and no rain. SCS-273: each simulated day is one 24-hour span, so the
-    -- demand follows a whole day of sun (an hourly loop would repeat the current
-    -- hour of day 24 times).
+    -- window and no rain. SCS-273: the game clock does not move during the
+    -- simulation, so each simulated hour takes the heat day's mean hourly demand
+    -- (a whole day of sun / 24) rather than the current hour of day 24 times;
+    -- soil and stress still step hour by hour.
     local wi = self.weatherIntegration
     local saved = { wi.currentTemp, wi.isRaining, wi.rainScale, wi.rainMmPerRealHour,
-                    wi.tempWindowMin, wi.tempWindowMax, wi.tempWindowSource }
+                    wi.tempWindowMin, wi.tempWindowMax, wi.tempWindowSource, wi.simulatedEtPerRealHour }
 
     wi.currentTemp = 38.0
     wi.isRaining, wi.rainScale, wi.rainMmPerRealHour = false, 0.0, 0.0
     wi.tempWindowMin, wi.tempWindowMax, wi.tempWindowSource = 26.0, 38.0, "WINDOW"
+    if type(wi.getReferenceEtDayMm) == "function" then
+        wi.simulatedEtPerRealHour = wi:getReferenceEtDayMm(26.0, 38.0) / 24
+    end
 
     for _ = 1, days do
-        self.soilSystem:hourlyUpdate(wi, 24)
-        self.stressModifier:hourlyUpdate(24)
+        for _ = 1, 24 do
+            self.soilSystem:hourlyUpdate(wi)
+            self.stressModifier:hourlyUpdate()
+        end
     end
 
     wi.currentTemp, wi.isRaining, wi.rainScale, wi.rainMmPerRealHour,
-        wi.tempWindowMin, wi.tempWindowMax, wi.tempWindowSource = unpack(saved, 1, 7)
+        wi.tempWindowMin, wi.tempWindowMax, wi.tempWindowSource, wi.simulatedEtPerRealHour = unpack(saved, 1, 8)
 
     -- A client admin's request would otherwise show nothing until the next hour.
     self:pushMoistureToClients()

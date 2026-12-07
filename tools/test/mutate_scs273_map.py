@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """SCS-273 part A: the value map in bands: does the bar catch the wrong fixes?
 
-8 mutants, each a plausible wrong version, and each must send SCS-273-water_map_bands_entry_test.lua RED:
+11 mutants, each a plausible wrong version, and each must send SCS-273-water_map_bands_entry_test.lua RED:
 
   M1  drainage on the field mean only (no per-pixel bands)                         a wet strip in a dry field never drains
   M2  floor skipped instead of clamped (probe P3)                                  a pixel with less water than the loss is skipped
@@ -12,6 +12,9 @@
   M6  the parcel delta door skips the floor (the old filter)                       the union door leaves a low pixel
   M7  the field value shifted by one delta, not re-read                            the field value does not follow the bands
   M8  all bands carried in the below step (no above carry)                         the crossing pixel overshoots or stays
+  M9  the old-save reset does not repaint a map loaded from its image              old pixels stay under the mm meaning
+  M10  a saturated pixel keeps the water pending                                   pending grows without a limit
+  M11  a refusal after some bands moved gives all the water back                   the loss is counted twice
 
 Part A of the water model (#273). Criterion 23 of the spec, the probe P3 floor mutant,
 and own mutants. The whole suite runs; the bar file must go red.
@@ -47,6 +50,7 @@ FILES = {
     "SMS": os.path.join(ROOT, *['src', 'SoilMoistureSystem.lua']),
     "VM": os.path.join(ROOT, *['src', 'maps', 'CropStressValueMap.lua']),
     "WB": os.path.join(ROOT, *['src', 'WaterBalance.lua']),
+    "CSM": os.path.join(ROOT, *['src', 'CropStressManager.lua']),
 }
 
 # (id, what it does, file key, [(needle, replacement, exact count), ...])
@@ -67,6 +71,12 @@ MUTATIONS = [
      [('    data.aggregateDirty = true\n    self:_refreshFieldAggregate(fieldId, data)\n    if drainBefore', '    if drainBefore', 1)]),
     ('M8', 'all bands carried in the below step (no above carry)', 'WB',
      [('    local nA = truncate(pa / stepA)\n', '    local nA = truncate(pa / stepB)\n', 1)]),
+    ('M9', 'the old-save reset does not repaint a map loaded from its image', 'CSM',
+     [('            if soil:_writeFieldMoisture(fieldId, start) == nil then unpainted = unpainted + 1 end\n', '', 1)]),
+    ('M10', 'a saturated pixel keeps the water pending', 'SMS',
+     [('        if newRaw == curRaw and curRaw >= rawMax and pending > 0 then\n', '        if false then\n', 1)]),
+    ('M11', 'a refusal after some bands moved gives all the water back', 'SMS',
+     [('            if partly then\n', '            if false then\n', 1)]),
 ]
 
 
