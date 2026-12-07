@@ -1,4 +1,4 @@
---!load: src/WaterBalance.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
+--!load: src/WaterBalance.lua, src/CropCoefficient.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
 -- SCS #263: the land rule (R-87, R-99). Mission and NPC land has no owning farm, so the
 -- player cannot irrigate it. It must not accrue drought stress, and a harvest there must
 -- not take the drought yield cut. Land that any farm owns is unchanged.
@@ -12,6 +12,12 @@
 -- Every row goes through main.lua's real entry (Mission00.load and friends). The stress
 -- rows go through the stress modifier's hourly update and the manager's hourly tick, and
 -- the harvest rows through the Cutter.processCutterArea that onStartMission wrapped.
+--
+-- Water model part D (#261): the stress hour reads part B's transpiration amounts of the
+-- tick (fieldData.lastTp, lastTa, mm). This bench has no part B weather, so each hour
+-- sets them as part B would: Tp 1 mm and Ta 0.5 mm, a shortfall of 0.5 mm. Maize (Ky 1.0)
+-- then loses 0.5 / max(sumTp, 100 mm floor) = 0.005 of its yield per hour, and the
+-- published stress is that loss over the cap.
 
 local function group(name, fn)
     local ok, err = pcall(fn)
@@ -98,10 +104,19 @@ g_settingsHub = nil
 
 local mgr
 local function stress(id) return mgr.stressModifier.fieldStress[id] or 0 end
+local function loss(id) return stress(id) * mgr.stressModifier:getMaxYieldLoss() end
+-- Part B's amounts of one tick, as SoilMoistureSystem:hourlyUpdate leaves them.
+local function partB()
+    for _, id in ipairs({ OWNED, MISSION, OTHER }) do
+        local d = mgr.soilSystem.fieldData[id]
+        d.lastTp, d.lastTa = 1.0, 0.5
+    end
+end
 local function hour(moisture)
     for _, id in ipairs({ OWNED, MISSION, OTHER }) do
         quiet(function() mgr.soilSystem:setMoisture(id, moisture) end)
     end
+    partB()
     quiet(function() mgr.stressModifier:hourlyUpdate(1) end)
 end
 local function harvestAt(x)
@@ -136,16 +151,15 @@ group("H the ownership helper", function()
 end)
 
 group("A the hourly stress: owned land accrues, mission land does not", function()
-    for _, id in ipairs({ OWNED, MISSION, OTHER }) do mgr.stressModifier.fieldStress[id] = 0 end
+    for _, id in ipairs({ OWNED, MISSION, OTHER }) do mgr.stressModifier:resetStress(id) end
     hour(0.15)
-    -- maize: 0.006 per hour * (0.40 - 0.15) / 0.40 = 0.00375, divided by the drought
-    -- availability at 0.15 (0.5 + 0.5 * 0.15 / 0.30 = 0.75, no Soil): 0.005
-    T.near("A land owned by the local farm gains 0.005", stress(OWNED), 0.005, 1e-9)
-    T.near("A land owned by another farm gains the same, the rule does not read the local farm",
-        stress(OTHER), 0.005, 1e-9)
+    -- maize, Ky 1.0: a 0.5 mm shortfall over the 100 mm floor is a loss of 0.005
+    T.near("A land owned by the local farm loses 0.005", loss(OWNED), 0.005, 1e-9)
+    T.near("A land owned by another farm loses the same, the rule does not read the local farm",
+        loss(OTHER), 0.005, 1e-9)
     T.eq("A mission land stays at zero stress", stress(MISSION), 0)
     hour(0.15)
-    T.near("A a second hour adds the same again on owned land", stress(OWNED), 0.010, 1e-9)
+    T.near("A a second hour adds the same again on owned land", loss(OWNED), 0.010, 1e-9)
     T.eq("A mission land still zero after a second hour", stress(MISSION), 0)
 end)
 
@@ -154,8 +168,16 @@ group("B the manager's hourly tick, the call the game's update loop makes", func
     for _, id in ipairs({ OWNED, MISSION, OTHER }) do
         quiet(function() mgr.soilSystem:setMoisture(id, 0.15) end)
     end
+    -- The tick's real soil hour runs first; part B's amounts are then set as in partB().
+    local soilHour = mgr.soilSystem.hourlyUpdate
+    mgr.soilSystem.hourlyUpdate = function(self, ...)
+        local r = soilHour(self, ...)
+        partB()
+        return r
+    end
     local before = stress(OWNED)
     quiet(function() mgr:onHourlyTick(1) end)
+    mgr.soilSystem.hourlyUpdate = soilHour
     T.ok("B the tick adds stress on owned land", stress(OWNED) > before,
         string.format("%.4f to %.4f", before, stress(OWNED)))
     T.eq("B the tick leaves mission land at zero", stress(MISSION), 0)
@@ -179,5 +201,5 @@ group("S land that stops being owned loses its stress", function()
     T.eq("S the yield getter agrees: no cut on land nobody owns", mgr:getYieldKeepFactor(OWNED), 1.0)
     MAPPING[OWNED] = 1      -- bought back, the same crop still standing
     hour(0.15)
-    T.near("S bought back, the field starts from zero, not from the old 0.4", stress(OWNED), 0.005, 1e-9)
+    T.near("S bought back, the field starts from zero, not from the old 0.4", loss(OWNED), 0.005, 1e-9)
 end)
