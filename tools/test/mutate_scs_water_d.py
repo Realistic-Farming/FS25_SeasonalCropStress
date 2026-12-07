@@ -69,7 +69,7 @@ MUTATIONS = [
     ('P8', "the spec's 50 mm seed window", 'SLH', [('    local floor = CropStressModifier ~= nil and CropStressModifier.TP_FLOOR_MM or 100\n    local loss', '    local floor = 50\n    local loss', 1)]),
     ('P9', 'old-water-model reset keeps the sums', 'MGR', [('            if type(sm.clearDrought) == "function" then', '            if false then', 1)]),
     ('P10', 'growth mode never read', 'CSM', [('    return ok and mode == GrowthMode.DISABLED', '    return false', 1)]),
-    ('P11', 'in-window alert not shown', 'CON', [('            if inWindow == "WARNING" or inWindow == "CRITICAL" then', '            if false then', 1)]),
+    ('P11', 'in-window alert not shown', 'CON', [('            if rank > lastRank and not CropStressModifier.isGrowthDisabled() then', '            if false then', 1)]),
     ('P12', 'band crossing not silenced in the window', 'CON', [('    if self:windowAlert(fieldId, current) ~= nil then return end\n', '', 1)]),
     ('P13', 'CRITICAL at Ks 0.25', 'CSM', [('CropStressModifier.KS_CRITICAL = 0.5', 'CropStressModifier.KS_CRITICAL = 0.25', 1)]),
     ('P14', 'display threshold ignores the alias', 'CSM', [('        key = CropStressModifier.CROP_WINDOW_ALIASES[key] or key\n', '', 1)]),
