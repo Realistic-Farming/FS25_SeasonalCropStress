@@ -70,7 +70,6 @@ function SeasonalSettingsHubBridge.register(mgr)
     local defs = {
         { id = "enabled",            type = "bool",  default = s.enabled,            adminOnly = true,  label = "Seasonal Crop Stress Enabled" },
         { id = "difficulty",         type = "enum",  default = s.difficulty,         adminOnly = true,  values = { "easy", "normal", "hard" }, label = "Difficulty (easy/normal/hard)" },
-        { id = "evapotranspiration", type = "enum",  default = s.evapotranspiration, adminOnly = true,  values = { "slow", "normal", "fast" }, label = "Evapotranspiration Rate" },
         { id = "maxYieldLoss",       type = "float", default = s.maxYieldLoss,       adminOnly = true,  min = 0.30, max = 0.75, label = "Max Yield Loss" },
         { id = "criticalThreshold",  type = "float", default = s.criticalThreshold,  adminOnly = true,  min = 0.15, max = 0.35, label = "Critical Moisture Threshold" },
         { id = "irrigationCosts",    type = "bool",  default = s.irrigationCosts,    adminOnly = true,  label = "Irrigation Costs" },

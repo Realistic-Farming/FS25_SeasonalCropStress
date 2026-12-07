@@ -119,8 +119,10 @@ group("J", function()
         if e.t == "str" then carried[e.v] = true end
         if i == 2 then count = e.v end
     end
-    T.ok("J0 the bulk event the host writes carries none of the three per-player keys, and 9 settings",
-        not carried.hudVisible and not carried.alertsEnabled and not carried.alertCooldown and count == 9 and carried.difficulty == true,
+    -- SCS-273 (decision A-3): 8 settings, the evapotranspiration setting is gone.
+    T.ok("J0 the bulk event the host writes carries none of the three per-player keys, and 8 settings",
+        not carried.hudVisible and not carried.alertsEnabled and not carried.alertCooldown and count == 8 and carried.difficulty == true
+            and not carried.evapotranspiration,
         "count " .. tostring(count))
     -- The client: its own choices, and a stale difficulty; the event read where a client reads it.
     g_server, g_client = nil, {}

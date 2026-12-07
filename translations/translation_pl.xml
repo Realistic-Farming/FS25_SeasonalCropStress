@@ -120,17 +120,12 @@
     <text name="cs_settings_enabled_short"     text="Włącz mod"/>
     <text name="cs_settings_enabled_long"      text="Włącz lub wyłącz cały system Sezonowego stresu upraw"/>
     <text name="cs_settings_difficulty_short"  text="Poziom trudności"/>
-    <text name="cs_settings_difficulty_long"   text="Dostosuj akumulację stresu i współczynniki ewapotranspiracji"/>
+    <text name="cs_settings_difficulty_long"   text="[EN] Adjust how fast crop stress builds"/>
     <text name="cs_settings_diff_easy"         text="Łatwy"/>
     <text name="cs_settings_diff_normal"       text="Normalny"/>
     <text name="cs_settings_diff_hard"         text="Trudny"/>
     <text name="cs_settings_hud_short"         text="Widoczność HUD"/>
     <text name="cs_settings_hud_long"          text="Pokaż lub ukryj nakładkę wilgotności na liście pól"/>
-    <text name="cs_settings_evap_short"        text="Ewapotranspiracja"/>
-    <text name="cs_settings_evap_long"         text="Podstawowa szybkość utraty wilgotności z gleby"/>
-    <text name="cs_settings_evap_slow"         text="Wolna"/>
-    <text name="cs_settings_evap_normal"       text="Normalna"/>
-    <text name="cs_settings_evap_fast"         text="Szybka"/>
     <text name="cs_settings_yield_loss_short"  text="Maks. utrata plonu"/>
     <text name="cs_settings_yield_loss_long"   text="Maksymalny procent plonu, który może zostać utracony z powodu stresu suszy"/>
     <text name="cs_settings_threshold_short"   text="Próg krytyczny"/>
@@ -163,9 +158,9 @@
     <!-- Przegląd: Strona 2 -->
     <text name="helpLine_cs_p2_title"          text="Wilgotność gleby"/>
     <text name="helpLine_cs_p2_how_title"      text="Jak działa wilgotność"/>
-    <text name="helpLine_cs_p2_how_text"       text="[EN] Every in-game hour each field loses about 0.4% moisture before modifiers. Hot weather and summer speed that up, cool weather and winter slow it down. Rain and a sprayer filled with water add moisture. The Difficulty setting scales drying (Easy 0.7x, Normal 1.0x, Hard 1.4x) and the Evapotranspiration setting scales it again. The ground also holds water unevenly: low spots stay wetter longer and the high, dry patches show first."/>
+    <text name="helpLine_cs_p2_how_text"       text="[EN] A field's moisture is its plant-available water: 0% is the wilting point, 80% is field capacity (the water the soil holds after it drains) and 100% is saturation. Water above 80% drains away within one to three days. Rain adds up to 2.3 mm an hour. Crops use water by the sun and the day's temperatures (FAO-56 reference evapotranspiration): most at full cover on a hot summer day, almost none at night or in winter. One game month moves one real month of water at every days-per-month setting. The ground also holds water unevenly: low spots stay wetter longer and the high, dry patches show first."/>
     <text name="helpLine_cs_p2_soil_title"     text="Typy gleby"/>
-    <text name="helpLine_cs_p2_soil_text"      text="[EN] Sandy soil dries 1.4 times faster than loamy and soaks up rain 1.25 times faster, so it swings quickly both ways. Clay dries at 0.7 times and takes rain at 0.72 times, so it holds water longest. Loamy is the 1.0 reference and the easiest to manage. The soil type shows on the HUD row and on the Esc detail card."/>
+    <text name="helpLine_cs_p2_soil_text"      text="[EN] The soil type sets how much water a field holds at field capacity: sandy 90 mm, loamy 155 mm, clay 160 mm. Sandy soil runs dry first and drains fastest after heavy rain; clay drains slowest. The soil type shows on the HUD row and on the Esc detail card."/>
 
     <!-- Przegląd: Strona 3 -->
     <text name="helpLine_cs_p3_title"          text="Stres upraw &amp; plony"/>
@@ -179,7 +174,7 @@
     <text name="helpLine_cs_p5_types_title"    text="Typy nawadniania"/>
     <text name="helpLine_cs_p5_types_text"     text="[EN] Two placeables live in the build menu. The Water Pump feeds the pivots and must sit within 500 m of a system; pressure drops about 30% at that full range, so keep pumps close. A Center Pivot waters a circle and comes in three spans. A pivot with no pump in range shows Disconnected. The shop also sells the irrigator vehicles, and a sprayer filled with WATER raises moisture wherever you spray it, handy for a small field or a corner a pivot cannot reach."/>
     <text name="helpLine_cs_p5_schedule_title" text="Harmonogram &amp; działanie"/>
-    <text name="helpLine_cs_p5_schedule_text"  text="[EN] Open a system's Irrigation Manager with the Controls action Open Irrigation Manager, or with the Schedule chip on the pivot card of the Esc Crop Stress page when that system covers the selected field. Pick the days of the week, set a start and end hour, and Save. Irrigate Now waters the covered fields for one hour straight away. With Irrigation Costs on, a running system is charged per hour. Finite Water is off by default and is an experimental system: it takes effect only when both it and Experimental Systems are on. Then each pump carries a store in irrigation hours that runs consume and rain refills."/>
+    <text name="helpLine_cs_p5_schedule_text"  text="[EN] Open a system's Irrigation Manager with the Controls action Open Irrigation Manager, or with the Schedule chip on the pivot card of the Esc Crop Stress page when that system covers the selected field. Pick the days of the week, set a start and end hour, and Save. Irrigate Now waters the covered fields for one running hour straight away and is charged like one. With Irrigation Costs on, a running system is charged per running hour. At short months one game hour is many real hours of water and of cost. Finite Water is off by default and is an experimental system: it takes effect only when both it and Experimental Systems are on. Then each pump carries a store in irrigation hours that runs consume and rain refills."/>
 
     <!-- Przegląd: Strona 5 (Konsultant upraw) -->
     <text name="helpLine_cs_p6_title"          text="Konsultant upraw"/>
@@ -193,9 +188,7 @@
     <!-- Ustawienia: Strona 1 - Ustawienia ogólne -->
     <text name="helpLine_cs_s1_title"          text="Ustawienia ogólne"/>
     <text name="helpLine_cs_s1_gen_title"      text="Włączanie moda"/>
-    <text name="helpLine_cs_s1_gen_text"       text="[EN] ESC &gt; Settings &gt; Seasonal Crop Stress. Enable Mod switches the whole system on or off without touching your irrigation placeables. Difficulty scales how fast stress builds and how fast fields dry: Easy 0.5x stress and 0.7x drying, Normal 1.0x, Hard 1.5x stress and 1.4x drying."/>
-    <text name="helpLine_cs_s1_evap_title"     text="Szybkość ewapotranspiracji"/>
-    <text name="helpLine_cs_s1_evap_text"      text="[EN] Evapotranspiration Rate scales drying on top of difficulty. Slow keeps moisture in the ground and makes rain go further. Fast can dry a field within a game day in hot weather, so scheduled irrigation becomes essential."/>
+    <text name="helpLine_cs_s1_gen_text"       text="[EN] ESC &gt; Settings &gt; Seasonal Crop Stress. Enable Mod switches the whole system on or off without touching your irrigation placeables. Difficulty scales how fast stress builds: Easy 0.5x, Normal 1.0x, Hard 1.5x. It does not change how fast fields dry: that follows the weather."/>
 
     <!-- Ustawienia: Strona 2 - Ustawienia zaawansowane -->
     <text name="helpLine_cs_s2_title"          text="Ustawienia zaawansowane"/>
@@ -218,7 +211,7 @@
     <!-- Wskazówki &amp; Triki: Strona 2 - Strategie rolnicze -->
     <text name="helpLine_cs_t2_title"          text="Strategie rolnicze"/>
     <text name="helpLine_cs_t2_sandy_title"    text="Priorytetyzuj piaszczyste pola"/>
-    <text name="helpLine_cs_t2_sandy_text"     text="[EN] Sandy soil dries 1.4 times faster than loamy and twice as fast as clay. If you farm mixed soils, put the first pivot on the sandy fields. A pivot over a large sandy area is often a better buy than one on a small clay field that holds water on its own."/>
+    <text name="helpLine_cs_t2_sandy_text"     text="[EN] Sandy soil holds 90 mm at field capacity, little more than half of a loamy field's 155 mm, so it runs dry first. If you farm mixed soils, put the first pivot on the sandy fields. A pivot over a large sandy area is often a better buy than one on a small clay field that holds water on its own."/>
     <text name="helpLine_cs_t2_forecast_title" text="Korzystaj z prognozy"/>
     <text name="helpLine_cs_t2_forecast_text"  text="[EN] The forecast strip shows whether moisture is heading up or down. If rain is a day or two away and the field is only in the yellow band, wait and save the running cost. Act early when several dry days line up with a thirsty growth window, especially on sandy fields."/>
 

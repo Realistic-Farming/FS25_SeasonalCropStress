@@ -48,5 +48,6 @@ group("E entry", function()
     local admin = 0
     for _, d in ipairs(spec and spec.adminSettings or {}) do if d.adminOnly then admin = admin + 1 end end
     -- [MAINTENANCE row 289] Nine since debugMode became a server setting in the hub, as SCS's panel has it.
-    T.eq("E3 and it is otherwise the registration it was: its nine admin settings and its onChange", admin .. "/" .. type(spec and spec.onChange), "9/function")
+    -- SCS-273 (decision A-3): the evapotranspiration setting is gone, so eight admin settings.
+    T.eq("E3 and it is otherwise the registration it was: its eight admin settings and its onChange", admin .. "/" .. type(spec and spec.onChange), "8/function")
 end)

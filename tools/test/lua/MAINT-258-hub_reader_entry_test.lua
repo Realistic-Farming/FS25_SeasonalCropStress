@@ -75,7 +75,7 @@ group("E", function()
         if SPEC.read(def.id) ~= s[def.id] then mismatch[#mismatch + 1] = def.id end
     end
     T.eq("E3 for every registered key the reader answers SCS's own value; an unknown key answers nil",
-        all .. " " .. table.concat(mismatch, ",") .. " " .. tostring(SPEC.read("noSuchKey")), "12  nil")
+        all .. " " .. table.concat(mismatch, ",") .. " " .. tostring(SPEC.read("noSuchKey")), "11  nil")   -- SCS-273: 11 (A-3)
 end)
 
 g_server, g_client = nil, nil
