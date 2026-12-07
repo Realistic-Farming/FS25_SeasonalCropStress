@@ -68,6 +68,14 @@ ReleaseGate.EXPERIMENTAL = {
         name = "Thirsty ground (irrigation absorption)",
         status = "new; awaiting live observation, truthful surface, defect closure and balance",
     },
+    -- #262 DROUGHT LOSS ON MOWED GRASS. LOCKED at merge. Under the soil drying of this
+    -- version, unirrigated grass sits below its drought threshold most of the year, so
+    -- every cut would take the full cap. Unlock (remove this row) in the release that
+    -- ships the water model (#273-#276). The stress and the screen estimate are not gated.
+    forage_mower_loss = {
+        name = "Drought loss on mowed grass",
+        status = "new; waits for the water model",
+    },
 }
 
 -- Console command -> systemId, so command refusals route through the same registry.

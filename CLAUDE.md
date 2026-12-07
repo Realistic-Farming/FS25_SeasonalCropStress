@@ -223,6 +223,7 @@ Hooks into FS25 lifecycle via `Utils.appendedFunction`:
 | `FSBaseMission.delete` | Cleanup + unsubscribe all events |
 | `FSCareerMissionInfo.saveToXMLFile` | Save moisture/stress/schedule state |
 | `Mission00.onStartMission` | Load saved state |
+| `Mower.onStartWorkAreaProcessing` / `onEndWorkAreaProcessing`, `FSDensityMapUtil.updateMowerArea`, `g_currentMission.getHarvestScaleMultiplier` | Drought loss on mowed grass (#262): installed at every `Mission00.onStartMission`, see `CropStressModifier.installMowerHook` |
 | `FSBaseMission.sendInitialClientState` | Multiplayer initial sync |
 | `HarvestingMachine.doGroundWorkArea` | Intercept harvest fill to apply yield multiplier |
 

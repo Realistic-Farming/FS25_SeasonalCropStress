@@ -243,3 +243,14 @@
 - [ ] Asleep (time scale 5000), one Rainstar tick asks for 51,500 L and empties the tank: for the water model spec.
 - [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
 - [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
+
+## 2026-12-06: the mower drought-loss hook (#262)
+
+- [x] `src/CropStressModifier.lua`: `installMowerHook` (three layers looked up at call time: the `Mower` work-area events open a frame, `FSDensityMapUtil.updateMowerArea` notes a forage cut, `g_currentMission.getHarvestScaleMultiplier` applies the keep factor once), `mowerKeepFor`, `MOWER_FORAGE`, the `[MowerDiag]` line (normal-play reasons once per session).
+- [x] `main.lua`: the install at every `Mission00.onStartMission`, a frame-update backstop, a frame sweep, and the cleanup on `FSBaseMission.delete`. `src/ReleaseGate.lua`: the `forage_mower_loss` row. `CLAUDE.md`: the hook row.
+- [x] Bar 67 of 67, battery 19 of 19. In game: saved, spawned and bought mower 0.70, reload, Soil Fertilizer and Precision Farming 0.70, gate locked 1.0.
+- [ ] Remove the `forage_mower_loss` gate row in the release that ships the water model.
+- [ ] #264 must ship with this: without a reset at regrowth, grass stress adds up over every cut.
+- [ ] #263: whichever merges second adds its land gate to `mowerKeepFor`.
+- [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check.
+- [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).

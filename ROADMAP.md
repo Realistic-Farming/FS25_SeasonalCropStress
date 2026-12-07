@@ -248,3 +248,12 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, 2 km map, 10 m cells and the 2 m map), this change against development: written / litres 1.0000 on cells and on the map (development 1.7540 and 0.0702), no cell written twice in a tick, the same cells on every tick while the gun turns 109 degrees, the jet and the work area on the sector axis within 1 degree. Two Rainstars cost 0.12 ms (cells) and 1.19 ms (map) for each 500 ms tick.
 - [~] Not proved: multiplayer, a dedicated server (the gun is found by its i3d mapping, which the server loads; offline test only), an 8 km map (20 m cells; offline test only).
 - [ ] Known, not in this change: the field value is the mean of the cells that exist, not of the field's ground, so the cells under one Rainstar set the value of a flat field. While the player sleeps, one Rainstar tick empties the tank.
+
+## 2026-12-06: mowed grass takes the drought loss that the screen shows (#262)
+
+- [x] A mower cut of grass is reduced by the field's drought loss, the "Est. yield loss" that the HUD and the PDA show (`1 - stress x maxYieldLoss`). This is true for a mower from the savegame and for a mower bought or spawned later. The loss is inside the engine's own mower cut (the harvest multiplier), so the windrow, a mower's own tank, bales and silage all follow it.
+- [x] Locked behind the release gate (row `forage_mower_loss`) until the water model ships (#273 to #276): with the soil drying of this version, every unirrigated cut would lose the full cap.
+- [x] Grass only. Alfalfa and clover (map and mod crops) wait for their normal-year check on the water model.
+- [x] Tests: new bar `SCS-262-mower_drought_loss_entry_test.lua`, 67 of 67 (development passes 38 and fails 27); battery `tools/test/mutate_scs262_mower_loss.py`, 19 of 19 killed; full suite 3560 assertions, 0 failed, 87 files.
+- [x] In game (FS25 1.25.1.0, single player, stress set to 1.0 on a test segment against stress-0 segments): a mower from the savegame, a spawned mower and a mower bought in the shop each gave 0.70 of the litres per cut area (development: about 1.0); after a save and reload 0.70; with Soil Fertilizer 0.70; with Precision Farming 0.70; with the gate locked about 1.0. A direct-cut forage header takes one reduction (the cutter's), not two.
+- [~] Not proved: multiplayer; a contract mowing job; alfalfa and clover (no map on the test machine has them); the size of a real loss in normal play (it needs the water model).
