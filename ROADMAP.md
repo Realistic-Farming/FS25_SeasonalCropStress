@@ -189,8 +189,28 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
 - Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
 
-## 2026-12-05: mission and NPC land take no drought stress or yield cut (#257, R-87)
+## 2026-12-05: stress and screens read the crop that is on the field now (#256)
 
-- [x] A farmland with no owning farm cannot be irrigated, so it neither accrues drought stress nor takes the harvest yield cut. The gate reads g_farmlandManager.farmlandMapping through the manager ownership helper and runs in both the hourly accrual and the harvest wrapper. Player-owned farmland is unchanged.
-- [x] Tests: a production-entry bar drives one owned and one unowned field through both paths. Reverting the gate fails the mission-land rows.
+- [x] The HUD, the crop consultant, the PDA screens, the two dialogs and the stress hour read the crop and the growth stage on the ground. On the player's own fields the game keeps an old copy of the crop; the mod never touches that copy.
+- [x] A point that cannot be read is not "no crop": the stress hour changes nothing, and the screens show "?" instead of Fallow or a dash. A block of fields is named from the members that can be read.
+- [x] Tests: new bar `SCS-256-live_field_state_entry_test.lua`, 77 of 77 (development passes 20 and fails 54; two groups stop there); battery `tools/test/mutate_scs256_live_field_state.py`, 39 of 39 killed; full suite 3474 assertions, 0 failed, 85 files.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on), this change alone against development: the HUD rows, both PDA screens, the next-step tip, the consultant and both dialogs match the ground after real sowing, growth and a reload. No stress builds without #254, as expected.
+- [x] Contract fields: this build's live read and consultant name matched the ground on two contract fields in game. The check on the combined build before the split (`51900c5`, 2026-12-04) passed 12 of 12, with the stress rows that need #254, and showed that the game's own copy can go stale on a contract field too.
+- [~] Not proved: multiplayer, a merged block of fields in game (offline tests only), a field with two crops, a real failed read (the "?" was shown in game only with a forced failed read).
+
+## 2026-12-05: drought stress builds up in the game (#254)
+
+- [x] Drought stress now builds up in the game. Before, the hourly stress stopped at its first line, because the game has no mission field manager, so no field took stress and no harvest was cut. Now a dry crop in its critical window gains stress each hour, and the harvest cut follows it up to the yield cap.
+- [x] The consultant and dialog field lookups and the Courseplay field match read `g_fieldManager.fields`.
+- [x] Tests: new bar `SCS-254-field_manager_entry_test.lua`, 19 of 19 (development passes 5 and fails 14); battery `tools/test/mutate_scs254_field_manager.py`, 8 of 8 killed; full suite 3416 assertions, 0 failed, 85 files.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on), this change alone against development: stress builds on unowned fields, on two contract fields and on an owned field, and is kept through a save and a reload; a real combine pass on a stressed wheat field took the yield cut (3% at stress 0.11). Development builds no stress in the same runs.
+- [x] Contract fields, on the combined build before the split (`51900c5`, 2026-12-04): 12 of 12 in-game checks passed (6 of them set-up rows), with stress on a borrowed-vehicle contract field and on an own-equipment contract field.
+- [ ] Do not release this without #256. Alone, an owned field is judged on the crop the game last refreshed: in game one owned field reached stress 0.997 while its crop on the ground had left the window, and a cultivated field went on taking stress.
+- [~] Not proved: multiplayer, a harvest on a contract field, a mission vehicle at the harvest.
+
+## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
+
+- [x] A farmland with no owning farm cannot be irrigated, so it neither accrues drought stress nor takes the harvest drought yield cut. The engine stores such land as farm 0, not as a missing entry, so the manager ownership helper reads g_farmlandManager.farmlandMapping and asks for a farm id above 0. The gate runs in both the hourly accrual and the harvest wrapper. Land that any farm owns, the local one or another, is unchanged. The gate sits on the drought paths only; heat and frost are not part of it.
+- [x] Stress a field was holding when it stopped being owned (sold, or a farm deleted) is cleared on the next hour, so the PDA, the yield getter and a later buy-back agree.
+- [x] Tests: new bar `SCS-263-land_ownership_entry_test.lua`, 22 assertions, through main.lua's real entry. The stress rows go through the stress modifier's hourly update and the manager's hourly tick, the harvest rows through the wrapped Cutter.processCutterArea. Three fields: one owned by the local farm, one by farm 2, one stored as 0. Five mutants of the production code are each killed: the helper reading any non-nil as owned, the helper reading only the local farm, no clearing, no accrual gate, no harvest gate.
 - The in-game check is the TESTING row for this PR.

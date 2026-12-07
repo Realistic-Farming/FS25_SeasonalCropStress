@@ -181,8 +181,27 @@
 - [x] Built with build.py from a worktree before and after this change: development's zip had 184 entries, ten of them the worktree `.git` file and `.github/`; this branch's has 174, with exactly those ten removed, every other entry byte-identical (CRC), nothing added.
 - Build tooling only, no in-game check (TESTING row 572).
 
-## 2026-12-05: mission and NPC land take no drought stress or yield cut (#257, R-87)
+## 2026-12-05: the live field read (#256)
 
-- [x] New isFarmlandPlayerOwned helper in src/CropStressManager.lua, exposed on the manager, reading farmlandMapping with a positive farmId.
-- [x] src/CropStressModifier.lua: the hourly accrual and the harvest wrapper both return before stress or the yield cut when the farmland has no owning farm.
-- [~] In game (owed): owned fields still accrue and cut; mission and NPC land do neither, including a harvest on a contract field.
+- [x] `src/CropStressModifier.lua`: new `CropStressModifier.readFieldCrop(field)` (one `FieldState` per field, updated at `field.posX/posZ`, weak-keyed cache, nil on a failed or invalid read, the held state when the field has no point) and `UNREAD_CROP`; `processFieldStress` reads it and changes nothing on a nil read.
+- [x] `src/HUDOverlay.lua` `resolveCrop`; `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/ui/CsPDAScreen.lua`, `src/ui/CsRfPdaGuest.lua` read it and keep an unread point apart from no crop; `CLAUDE.md` row added.
+- [x] Bar 77 of 77, battery 39 of 39, in game with this change alone and combined with #254 (one live read costs approximately 2.5 microseconds). The contract-field check on the combined build before the split passed 12 of 12.
+- [ ] The PDA next-step tip of a block of fields judges its first field. This is older than this change, except that an unread member no longer gives the "No crop" line.
+- [~] Owed: multiplayer client check; merged blocks of fields in game.
+
+## 2026-12-05: the hourly stress runs (#254)
+
+- [x] `src/CropStressModifier.lua`: the `g_currentMission.fieldManager` check left `hourlyUpdate`.
+- [x] `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/CoursePlayIntegration.lua`: the field list is `g_fieldManager.fields`; `CLAUDE.md` rows corrected.
+- [x] Bar 19 of 19, battery 8 of 8, in game with this change alone and combined with #256. The contract-field check on the combined build before the split passed 12 of 12.
+- [ ] Release only with #256 (see ROADMAP.md).
+- [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
+- [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
+- [~] Owed: multiplayer; a harvest on a contract field.
+
+## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
+
+- [x] New isFarmlandPlayerOwned helper in src/CropStressManager.lua, exposed on the manager, reading farmlandMapping with a positive farmId (the engine stores unowned land as 0).
+- [x] src/CropStressModifier.lua: the hourly accrual and the harvest wrapper both return before stress or the yield cut when the farmland has no owning farm. The accrual also clears a stress value the field was holding.
+- [x] Drought paths only: heat and frost (#253) are not gated.
+- [~] In game (owed, TESTING row 658): owned fields still accrue and cut; mission and NPC land do neither, including a harvest on a contract field; a field that is sold loses its stress.

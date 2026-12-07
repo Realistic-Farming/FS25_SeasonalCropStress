@@ -144,6 +144,54 @@ local function csLog(msg)
     end
 end
 
+-- ============================================================
+-- THE CROP ON A FIELD NOW (#256)
+-- ============================================================
+-- field.fieldState is the engine's own copy. The engine refreshes it in each growth
+-- period for fields that no player owns, but not for the player's own fields: in game
+-- it kept the crop and the stage of its last refresh (the load, or a field update task)
+-- through sowing, growth periods, a harvest, a save and a reload. So the mod keeps its
+-- own FieldState for each field and updates it at
+-- field.posX/posZ (the point the engine itself uses) before each read. It never
+-- writes or updates the shared field.fieldState. FieldState.new():update(x, z) is the
+-- read that Soil Fertilizer and Farm Tablet use.
+-- One sample point: a field with two crops reads the crop at posX/posZ only.
+CropStressModifier._liveFieldStates = setmetatable({}, { __mode = "k" })
+
+--- The crop name a screen shows when the point cannot be read. It is not "no crop".
+CropStressModifier.UNREAD_CROP = "?"
+
+--- The crop and the growth stage on the field now.
+--- Returns fruitTypeIndex (0 = no crop), growthState; or nil when the point cannot be
+--- read this time (the caller then changes nothing).
+---@return number|nil, number|nil
+function CropStressModifier.readFieldCrop(field)
+    if type(field) ~= "table" then return nil end
+    if FieldState == nil or type(FieldState.new) ~= "function"
+        or type(field.posX) ~= "number" or type(field.posZ) ~= "number" then
+        -- No engine class (the offline test bench) or no read point (not seen in game):
+        -- the held state, as before #256.
+        local held = field.fieldState
+        if type(held) ~= "table" then return nil end
+        return held.fruitTypeIndex, held.growthState
+    end
+    local states = CropStressModifier._liveFieldStates
+    local state = states[field]
+    if state == nil then
+        local ok, made = pcall(FieldState.new)
+        if not ok or type(made) ~= "table" then return nil end
+        state = made
+        states[field] = state
+    end
+    local ok = pcall(state.update, state, field.posX, field.posZ)
+    if not ok then
+        states[field] = nil     -- the next read starts from a new object
+        return nil
+    end
+    if state.isValid == false then return nil end
+    return state.fruitTypeIndex, state.growthState
+end
+
 function CropStressModifier.new(manager)
     local self = setmetatable({}, CropStressModifier)
     self.manager = manager
@@ -187,7 +235,8 @@ end
 ---@param elapsedHours number|nil
 function CropStressModifier:hourlyUpdate(elapsedHours)
     if not self.isInitialized then return end
-    if g_currentMission == nil or g_currentMission.fieldManager == nil then return end
+    -- #254: no g_currentMission.fieldManager check here. It is nil in FS25 (the field
+    -- manager is g_fieldManager), and this hour reads only the manager's fieldById map.
 
     local hours = math.max(1, math.floor(tonumber(elapsedHours) or 1))
 
@@ -215,23 +264,25 @@ end
 
 ---@param elapsedHours number|nil  SCS-037: hours this accrual covers (default 1)
 function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsedHours)
-    -- Mission and NPC land has no owning farm, so the player cannot irrigate it.
-    -- It never accrues drought stress (R-87).
+    -- Mission and NPC land has no owning farm, so the player cannot irrigate it. It never
+    -- accrues drought stress, and a value it was already holding (the land was sold, or a
+    -- farm was deleted) is cleared, so the PDA, the yield getter and a later buy-back all
+    -- agree. This gate sits on the drought path only (R-87, R-99).
     if self.manager ~= nil and self.manager.isFarmlandPlayerOwned ~= nil
        and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil then
         local farmlandId = (field.farmland and field.farmland.id) or fieldId
         if farmlandId == nil or not self.manager.isFarmlandPlayerOwned(farmlandId) then
+            if (self.fieldStress[fieldId] or 0) ~= 0 then self:resetStress(fieldId) end
             return
         end
     end
 
-    -- FS25 confirmed API: field.fieldState.fruitTypeIndex / field.fieldState.growthState
-    -- (field:getFieldState(), field:getGrowthState(), field.fruitType do NOT exist in FS25)
-    local fieldState = field.fieldState
-    if fieldState == nil then return end
+    -- #256: the crop and the stage on the ground now, not the stale field.fieldState.
+    -- An unreadable point changes nothing this hour (no reset, no stress).
+    local fruitTypeIndex, liveGrowthState = CropStressModifier.readFieldCrop(field)
+    if fruitTypeIndex == nil then return end
 
-    local fruitTypeIndex = fieldState.fruitTypeIndex
-    if fruitTypeIndex == nil or fruitTypeIndex == 0 then
+    if fruitTypeIndex == 0 then
         -- No crop on this field — reset any accumulated stress so next season starts clean
         if (self.fieldStress[fieldId] or 0) > 0 then
             self.fieldStress[fieldId] = 0
@@ -277,7 +328,7 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
         return
     end
 
-    local growthState = fieldState.growthState or 0
+    local growthState = liveGrowthState or 0
     if growthState == 0 then return end
 
     -- Check if in a critical growth window
