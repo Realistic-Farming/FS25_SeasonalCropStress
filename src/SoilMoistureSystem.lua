@@ -69,7 +69,9 @@ function SoilMoistureSystem:_ensureLowerLayer(fieldId, data, soil)
     soil = soil or WaterBalance.soil(data.soilType)
     local v = self:_currentAggregate(data)
     if type(v) ~= "number" then v = data.moisture end
-    local share = math.min(1, WaterBalance.valueToMm(tonumber(v) or 0, soil) / soil.tawMm)
+    -- No current value: leave the layer unset, so a later hour starts it.
+    if type(v) ~= "number" then return end
+    local share = math.min(1, WaterBalance.valueToMm(v, soil) / soil.tawMm)
     data.lowerMm = share * WaterBalance.lowerTawMm(soil)
     data.evapDepl = data.evapDepl or 0
 end
@@ -1323,9 +1325,23 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
         -- (it runs after this in the same onHourlyTick).
         local drainOut = drainMm
         if stepped then
-            data.lowerMm, drainOut = WaterBalance.fillLower(data.lowerMm, drawMm, drainMm, soil)
+            if data.lowerMm ~= nil then
+                data.lowerMm, drainOut = WaterBalance.fillLower(data.lowerMm, drawMm, drainMm, soil)
+            end
             data.lastTp, data.lastTa = tp, taMm
-            data.lastKs = (tp > 0) and math.min(1, taMm / tp) or 1.0
+            if tp > 0 and not noLosses then
+                data.lastKs = math.min(1, taMm / tp)
+            else
+                -- No demand this tick (night, no crop) or nothing taken: Ta / Tp
+                -- says nothing, so Ks comes from the stored water (eq. 84).
+                -- On the map path the scalar waits for the aggregate read.
+                local v = self:_currentAggregate(data) or data.moisture
+                if type(v) == "number" then
+                    local aw = math.min(WaterBalance.valueToMm(v, soil), soil.tawMm)
+                        + ((crop.deep and data.lowerMm) or 0)
+                    data.lastKs = WaterBalance.ks(aw, limit)
+                end
+            end
             if noLosses then
                 -- The map could not count its bands: nothing was taken, so spec
                 -- D's sums get nothing for this tick (the drainage still counts).
@@ -1468,10 +1484,12 @@ function SoilMoistureSystem:_mapWaterHour(fieldId, data, soil, col)
     local bands = {}
     if (col.e or 0) > 0 or (col.tp or 0) > 0 then
         local sv = WaterBalance.stressValue(col.limit or 0, col.deep and col.lower or 0, soil)
+        local stressUnread = false
         local svRaw = (sv ~= nil and (col.tp or 0) > 0) and math.max(rawMin, math.min(fcRaw, encode(sv))) or nil
         if svRaw ~= nil then
             local stressCount = vm:countRawInPolygons(polys, rawMin, svRaw)
-            if stressCount ~= nil and stressCount > 0 then
+            stressUnread = type(stressCount) ~= "number"
+            if not stressUnread and stressCount > 0 then
                 local width = svRaw - rawMin + 1
                 for k = 1, nBands do
                     local lo = rawMin + math.floor((k - 1) * width / nBands)
@@ -1484,7 +1502,7 @@ function SoilMoistureSystem:_mapWaterHour(fieldId, data, soil, col)
         end
         bands[#bands + 1] = { k = nBands + 1, lo = (svRaw or (rawMin - 1)) + 1, hi = rawMax,
                               count = vm:countRawInPolygons(polys, (svRaw or (rawMin - 1)) + 1, rawMax) }
-        local total, unread = 0, false
+        local total, unread = 0, stressUnread
         for _, b in ipairs(bands) do
             if type(b.count) ~= "number" then unread = true end
             total = total + (tonumber(b.count) or 0)

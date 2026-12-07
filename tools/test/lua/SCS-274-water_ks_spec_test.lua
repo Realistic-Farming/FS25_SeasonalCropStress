@@ -351,4 +351,17 @@ group("c25 forage", function()
     T.near("c25 grass just after a cut: Kcb ini 0.30", kcbCut, 0.30, 1e-12)
 end)
 
+group("review: mown forage restarts at Kcb ini", function()
+    local grass = { minHarvestingGrowthState = 3, maxHarvestingGrowthState = 4, cutStates = { [5] = true } }
+    T.near("r6 grass in its cut state: ini 0.30", CropCoefficient.forState("grass", grass, 5), 0.30, 1e-12)
+    local viaMethod = { minHarvestingGrowthState = 3, maxHarvestingGrowthState = 4,
+                        getIsCut = function(_, s) return s == 5 end }
+    T.near("r6 the same through getIsCut", CropCoefficient.forState("alfalfa", viaMethod, 5), 0.30, 1e-12)
+    T.eq("r6 a dead grass state stays 0", CropCoefficient.forState("grass", grass, 6), 0.0)
+    local wheat = { minHarvestingGrowthState = 8, maxHarvestingGrowthState = 8, cutStates = { [9] = true } }
+    T.eq("r6 wheat stubble stays 0", CropCoefficient.forState("wheat", wheat, 9), 0.0)
+    local kcb, h = CropCoefficient.inputsForState("grass", grass, 5)
+    T.ok("r6 mown grass has no height", kcb > 0 and h == 0)
+end)
+
 T.summary()

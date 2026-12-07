@@ -40,6 +40,7 @@ FILES = {
     "INIT": os.path.join(ROOT, "src", "events", "CropStressMoistureInitEvent.lua"),
     "NSB": os.path.join(ROOT, "src", "integrations", "CropStressNetworkSyncBridge.lua"),
     "CC": os.path.join(ROOT, "src", "CropConsultant.lua"),
+    "CO": os.path.join(ROOT, "src", "CropCoefficient.lua"),
 }
 
 MUTATIONS = [
@@ -107,6 +108,18 @@ MUTATIONS = [
      [('    if anyWater then\n', '    if false then\n', 1)]),
     ('K31', 'subsoil advice for a shallow crop', 'CC',
      [('    if fw == nil or fw.rootDeep ~= true then return false end\n', '    if fw == nil then return false end\n', 1)]),
+    ('K32', 'an hour with no demand reports Ks 1', 'SMS',
+     [('                    data.lastKs = WaterBalance.ks(aw, limit)\n', '                    data.lastKs = 1.0\n', 1)]),
+    ('K33', 'a tick that took nothing reports Ks from Ta / Tp', 'SMS',
+     [('            if tp > 0 and not noLosses then\n', '            if tp > 0 then\n', 1)]),
+    ('K34', 'the lower layer starts at 0 with no current value', 'SMS',
+     [('    if type(v) ~= "number" then return end\n    local share', '    v = tonumber(v) or 0\n    local share', 1)]),
+    ('K35', 'a failed count below the stress point is ignored', 'SMS',
+     [('        local total, unread = 0, stressUnread\n', '        local total, unread = 0, false\n', 1)]),
+    ('K36', 'mown forage transpires nothing', 'CO',
+     [('    if row.regrows and isCutState(desc, growthState) then return row.ini end\n', '', 1)]),
+    ('K37', 'drip water wets the surface layer in the forecast', 'WI',
+     [('(inMm - dripMmPerGameHour * 24)', 'inMm', 1)]),
 ]
 
 

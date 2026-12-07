@@ -840,6 +840,13 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
         irrigMmPerGameHour = (self.manager.irrigationManager:getIrrigationRateForField(fieldId) or 0)
             * IrrigationManager.MM_PER_STORE_UNIT
     end
+    -- Drip water does not wet the surface layer, as in the hourly path.
+    local dripMmPerGameHour = 0.0
+    local soilSystem = self.manager ~= nil and self.manager.soilSystem or nil
+    local gain = soilSystem ~= nil and soilSystem.irrigationGains ~= nil and soilSystem.irrigationGains[fieldId] or 0
+    if gain > 0 and soilSystem.irrigationGainsDrip ~= nil then
+        dripMmPerGameHour = irrigMmPerGameHour * math.min(1, (soilSystem.irrigationGainsDrip[fieldId] or 0) / gain)
+    end
 
     -- Demand: the same referenceEt the hourly path uses, on the season's mean
     -- window over a whole day, and the same crop water use as the hourly path
@@ -899,7 +906,7 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
         local inMm = rainPerHour * 24 * f + irrigMmPerGameHour * 24
         local tp, ep, few = WaterBalance.potentials(et0PerRealDay * f, crop.kcb, crop.h, 1.0, 1.0, false, false)
         local p = WaterBalance.adjustedP(crop.p, (tp + ep) / f)
-        de = math.max(0, de - inMm)
+        de = math.max(0, de - (inMm - dripMmPerGameHour * 24))
         local e
         e, de = WaterBalance.evaporateIntegrated(ep, de, soil.rewMm, soil.tewMm, few)
         local limit = WaterBalance.rootZoneLimit(soil, p, crop.deep)

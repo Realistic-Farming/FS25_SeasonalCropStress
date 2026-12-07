@@ -313,4 +313,45 @@ group("c9b Tp and Ta are span totals in mm (f counted once)", function()
         d.lastTp > 1 and math.abs(d.lastTa - d.lastTp) < 1e-9)
 end)
 
+group("review: Ks in an hour with no demand comes from the stored water", function()
+    setCrop(MAIZE, 5)
+    sunny()
+    setTop(15); d7().lowerMm = 0; d7().evapDepl = LOAM.tewMm
+    tickAt(function() night(30) end, 1)
+    local d = d7()
+    T.ok(string.format("r1 a dry field at night is not at Ks 1 (Ks %s, Tp %s)", tostring(d.lastKs), tostring(d.lastTp)),
+        d.lastTp == 0 and d.lastKs < 0.5)
+    setTop(150); d.lowerMm = 77.5
+    tickAt(function() night(30) end, 1)
+    T.near("r1 a wet field at night: Ks 1", d7().lastKs, 1, 1e-12)
+end)
+
+group("review: no current value, no lower-layer start", function()
+    local d = { soilType = "loamy", aggregateState = "UNAVAILABLE" }
+    soil:_ensureLowerLayer(99, d, LOAM)
+    T.eq("r2 the lower layer is left unset", d.lowerMm, nil)
+end)
+
+group("review: the forecast keeps drip water off the surface layer", function()
+    setCrop(MAIZE, 2)
+    sunny()
+    local mgr = soil.manager
+    local im = mgr.irrigationManager
+    local real = im.getIrrigationRateForField
+    im.getIrrigationRateForField = function() return 0.002 end
+    local function run(drip)
+        setTop(80); d7().lowerMm = 20; d7().evapDepl = LOAM.tewMm
+        soil.irrigationGains[7] = 0.002
+        soil.irrigationGainsDrip[7] = drip
+        noon(3)
+        local p = mgr.weatherIntegration:getMoistureForecast(7, 3)
+        return p and p[3]
+    end
+    local sprinkler, drip = run(0), run(0.002)
+    im.getIrrigationRateForField = real
+    soil.irrigationGains[7], soil.irrigationGainsDrip[7] = nil, nil
+    T.ok(string.format("r3 drip leaves more water than sprinklers (%s against %s)", tostring(drip), tostring(sprinkler)),
+        type(drip) == "number" and type(sprinkler) == "number" and drip > sprinkler + 1e-6)
+end)
+
 T.summary()

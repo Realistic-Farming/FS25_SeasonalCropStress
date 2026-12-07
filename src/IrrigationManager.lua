@@ -1754,6 +1754,17 @@ function IrrigationManager:commitFiniteWaterPlan(plan)
     return committed
 end
 
+--- SCS-274: one positional write of a system's water. Drip water does not wet
+--- the surface layer (spec B), so the soil system is told for the write.
+function IrrigationManager.applySystemWater(soilSystem, system, fieldId, wx, wz, gain)
+    local drip = system ~= nil and system.type == "drip"
+    if drip then soilSystem.dripWrite = true end
+    local ok, accepted = pcall(soilSystem.applyWaterAtCell, soilSystem, fieldId, wx, wz, gain)
+    if drip then soilSystem.dripWrite = nil end
+    if not ok then error(accepted, 0) end
+    return accepted
+end
+
 --- Apply accumulated served hours through the system's real coverage geometry.
 --- Positional per-cell write; one shared helper for scheduled + Irrigate Now.
 --- SCS-023 v2.3 (SDS 5.2): COVER writes moisture and returns FIELD EVIDENCE.
@@ -1766,17 +1777,6 @@ end
 ---   by another farm is POSITIONAL_REFUSED with no write. A literal true receipt
 ---   from applyWaterAtCell is Accepted; false, nil or any other non-true is
 ---   Refused. A valid unresolved leaf is literal true, never "no target".
---- SCS-274: one positional write of a system's water. Drip water does not wet
---- the surface layer (spec B), so the soil system is told for the write.
-function IrrigationManager.applySystemWater(soilSystem, system, fieldId, wx, wz, gain)
-    local drip = system ~= nil and system.type == "drip"
-    if drip then soilSystem.dripWrite = true end
-    local ok, accepted = pcall(soilSystem.applyWaterAtCell, soilSystem, fieldId, wx, wz, gain)
-    if drip then soilSystem.dripWrite = nil end
-    if not ok then error(accepted, 0) end
-    return accepted
-end
-
 function IrrigationManager:applyGainToSystemCoverage(system, gain)
     if system == nil or gain <= 0 then
         return { wholeActLegacy = false, fields = {} }

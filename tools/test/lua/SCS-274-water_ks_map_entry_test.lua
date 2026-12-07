@@ -217,4 +217,37 @@ group("an engine that cannot count the bands takes nothing and adds nothing to s
         string.format("Tp %s Ta %s carries %s %s", tostring(d.lastTp), tostring(d.lastTa), tostring(d.bandPending), tostring(carries)))
 end)
 
+group("review: a tick that took no losses does not report total stress", function()
+    local sys, vm, grid, wi, d = newWorld(20)
+    F245H.paint(grid, -8, -8, 8, 8, rawOf(0.60))
+    d.aggregateDirty = true
+    d.lastKs = 0.93   -- the value from the hour before
+    local real = vm.countRawInPolygons
+    vm.countRawInPolygons = function() return nil end
+    hour(sys, wi, 1)
+    vm.countRawInPolygons = real
+    T.eq("r4 no band count and no current value: the last Ks stays, never 0", d.lastKs, 0.93)
+end)
+
+group("review: a failed count below the stress point takes nothing", function()
+    local sys, vm, grid, wi, d = newWorld(0)
+    F245H.paint(grid, -8, -8, 0, 8, rawOf(0.10))
+    F245H.paint(grid, 0, -8, 8, 8, rawOf(0.70))
+    d.aggregateDirty = true
+    env.daysPerPeriod = 1
+    local real, calls = vm.countRawInPolygons, 0
+    vm.countRawInPolygons = function(...)
+        calls = calls + 1
+        if calls == 1 then return nil end
+        return real(...)
+    end
+    local before = pixelAt(grid, 0.5, 0.5)
+    hour(sys, wi, 1)
+    env.daysPerPeriod = 30
+    vm.countRawInPolygons = real
+    T.ok("r5 the stress count was asked", calls >= 1)
+    T.ok("r5 Tp and Ta 0 for spec D", d.lastTp == 0 and d.lastTa == 0)
+    T.eq("r5 the wet pixels are not drained of the field's use", pixelAt(grid, 0.5, 0.5), before)
+end)
+
 T.summary()

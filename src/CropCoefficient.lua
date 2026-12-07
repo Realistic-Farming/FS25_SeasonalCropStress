@@ -83,9 +83,9 @@ CropCoefficient.TABLE = {
     -- (deep), clover hay 0.6-0.9, and for grass the rye grass hay row 0.6-1.0
     -- (the game's grass is cut for hay and silage; the grazing pasture row reads
     -- 0.5-1.5). p: alfalfa 0.55, clover 0.50, grass 0.60.
-    grass         = { ini = 0.30, mid = 0.90, finish = 0.80, h = 0.225, deep = false, p = 0.60 },
-    alfalfa       = { ini = 0.30, mid = 1.15, finish = 1.10, h = 0.70, deep = true,  p = 0.55 },
-    clover        = { ini = 0.30, mid = 1.10, finish = 1.05, h = 0.60, deep = false, p = 0.50 },
+    grass         = { ini = 0.30, mid = 0.90, finish = 0.80, h = 0.225, deep = false, p = 0.60, regrows = true },
+    alfalfa       = { ini = 0.30, mid = 1.15, finish = 1.10, h = 0.70, deep = true,  p = 0.55, regrows = true },
+    clover        = { ini = 0.30, mid = 1.10, finish = 1.05, h = 0.60, deep = false, p = 0.50, regrows = true },
 }
 
 -- Part B defaults for a crop with no row: FAO-56 Table 22's small-grain p,
@@ -141,6 +141,12 @@ local function inRange(growthState, lo, hi)
         and growthState >= lo and growthState <= hi
 end
 
+--- True when the fruit type says this state is the cut (mown) state.
+local function isCutState(desc, growthState)
+    if type(desc.getIsCut) == "function" then return desc:getIsCut(growthState) == true end
+    return type(desc.cutStates) == "table" and desc.cutStates[growthState] == true
+end
+
 --- Kcb for one fruit in one growth state. Pure function.
 --- * Growing states follow the FAO-56 curve: ini, a straight rise to mid, flat
 ---   mid, a straight fall to finish. The position on the curve is the progress
@@ -148,6 +154,8 @@ end
 ---   sowing dates still gets the correct value for each state it visits.
 --- * Ripe states give finish: the harvest-ready states, or the preparable
 ---   states when the crop is ripe at a preparable state.
+--- * A mown forage crop (grass, alfalfa, clover) in its cut state gives ini: the
+---   stubble regrows.
 --- * Every other state of a crop in the table (dead, harvested stubble, tyre
 ---   tracks, a topped potato or sugar beet crop) gives 0: no canopy transpires.
 --- * A crop that is not in the table, or a value that cannot be read, gives 1.0.
@@ -160,6 +168,7 @@ function CropCoefficient.forState(name, desc, growthState)
     if row == nil then return 1.0 end
     local ripe = CropCoefficient.ripeState(desc)
     if ripe == nil or type(growthState) ~= "number" or growthState < 1 then return 1.0 end
+    if row.regrows and isCutState(desc, growthState) then return row.ini end
 
     local ripeLo, ripeHi = desc.minHarvestingGrowthState, desc.maxHarvestingGrowthState
     if ripe ~= ripeLo then
@@ -263,7 +272,7 @@ function CropCoefficient.inputsForState(name, desc, growthState)
         return kcb, (kcb > 0) and d.h or 0.0, d.deep, d.p, false
     end
     local h = 0.0
-    if kcb > 0 then
+    if kcb > 0 and not (row.regrows and type(growthState) == "number" and isCutState(desc, growthState)) then
         h = row.h or d.h
         local ripe = CropCoefficient.ripeState(desc)
         if ripe ~= nil and type(growthState) == "number" and growthState >= 1 and growthState < ripe
