@@ -300,3 +300,14 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-282-field_background_entry_test.lua`, 120 assertions (on development it fails 55 rows, and all six cases of the issue table); battery `tools/test/mutate_scs282_field_background.py`, 23 of 23 killed; full suite 4350 assertions, 0 failed, 97 files.
 - [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
 - [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
+
+## 2026-12-07: field water in millimetres with real daily demand (#273, part A of #261)
+
+- [x] The field moisture value now holds plant-available water: 0% is the wilting point, 80% is field capacity and 100% is saturation, linear in millimetres by the soil (loamy sand 90 mm, loam 155 mm, clay 160 mm at field capacity, FAO-56 Table 19). Water above field capacity drains in one to three real days.
+- [x] Rain is 2.3 mm an hour at full rain scale (none in hail or snow hours). Crops take FAO-56 reference evapotranspiration (Hargreaves, from the day's temperature window and the sun at the map's latitude) times the crop split of #249: almost nothing at night or in winter, about 5 mm a day for maize at full cover in midsummer.
+- [x] One game month moves one real month of water at every days-per-month setting: rain, demand, drainage, placed irrigation and its cost, finite source water and its refill, Irrigate Now, and the daily settle all follow the month length. Vehicles carry real litres (1 L per m2 = 1 mm); the sprayer's x5 is gone.
+- [x] Irrigate Now is drawn and charged like one running hour. The evapotranspiration setting is gone, and difficulty no longer changes the drying.
+- [x] A save from before this change resets each field's water once to the season start, and its saved crop stress to 0.
+- [x] Tests: new bar `SCS-273-*` (6 files, 222 assertions; on the #249 head the 6 files fail: 14 passed and 37 failed before two of them stop at load); a whole game year against the reference simulation within 0.02 of each monthly mean; batteries `tools/test/mutate_scs273_*.py`, 58 mutants; full suite 3812 assertions, 0 failed, 93 files.
+- [ ] Do not release this alone: with part A only, summer crops (maize, soybean, sunflower, potato) lose 26 to 29% in a normal year. It ships with parts B and C of the water model and the stress calibration.
+- [~] Not proved: in game (owed), multiplayer, a southern map.
