@@ -265,3 +265,5 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Mowers, direct-cut headers and mulchers mark the cut cells. The parts are saved on both save surfaces. Behind the same release-gate row as the mower loss.
 - [x] Tests: new bar `SCS-262-part_mowed_field_entry_test.lua`, 57 of 57; battery `tools/test/mutate_scs262_part_mowed.py`, 20 of 20 killed (the first mutant is the mower hook without this change); full suite 3617 assertions, 0 failed, 88 files.
 - [~] Not proved: multiplayer; alfalfa and clover; a real drought before the water model.
+- [x] 2026-12-08: fixed a wrong charge of this change: a pass that reached the field label before the centre of the label's 4 m cell gave some cuts no loss. Tests now: bar 63 of 63, battery 24 of 24, full suite 3623 assertions, 0 failed, 88 files. In game: the label strip and the direct-cut header cases, all label strip cuts reduced.
+- [~] Known, not fixed (found offline): a cell marked only for its label point can lose its mark, or later charge the standing grass at its centre with the cut part's stress.

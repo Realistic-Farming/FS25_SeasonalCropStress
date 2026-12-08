@@ -263,3 +263,5 @@
 - [ ] #263: whichever merges second adds its land gate to `ForageLedger.processHour` and to the marks.
 - [ ] `SaveLoadHandler.lua` and `CropStressManager.lua` are over 1500 lines; this change adds only wiring there (the ledger is its own file).
 - [~] Owed: multiplayer; the frame cost on a large field at high time scale.
+- [x] 2026-12-08: the cut at the field label takes the stress of the grass it cuts (`src/ForageLedger.lua`, `labelAhead`). Bar 63 of 63, battery 24 of 24.
+- [ ] A cell marked only for its label point: nothing saves that its centre still stands. A narrow pass that cuts only an off-centre label is forgotten after an hour; with other grass cut in the same period, the cell's centre is later charged that part's stress.

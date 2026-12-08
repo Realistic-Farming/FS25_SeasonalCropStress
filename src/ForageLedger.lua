@@ -401,10 +401,10 @@ end
 
 -- ---- the cut hooks ------------------------------------------------------------------
 
--- Whether the label point of this cell is already past harvest-ready. Asked of a cell
--- whose centre is still ready: the label point was then cut first (a pass reaches it
--- before the centre, or never reaches the centre), so a mark on the cell was made for the
--- label alone and the grass at its centre is still the prior's.
+-- Whether this is the label's cell and the label point is not harvest-ready (cut, or
+-- regrowing). Asked of a cell whose centre is ready: a pass cut the label point and not
+-- (or not yet) the centre, so a mark on the cell can be for the label alone, and the grass
+-- at its centre is then still the prior's.
 local function labelAhead(field, cx, cz, fruit)
     if field == nil or type(field.posX) ~= "number" or type(field.posZ) ~= "number" then return false end
     if cellOf(field.posX) ~= cx or cellOf(field.posZ) ~= cz then return false end
@@ -435,8 +435,9 @@ function ForageLedger.beforeCut(fruit, xs, zs, xw, zw, xh, zh)
         end
     end
     -- The label point of the field. The one-part field hour reads this exact point, which a
-    -- narrow pass can cut without covering its cell's centre: then its cell is marked too,
-    -- so the label can never regrow unseen while the field stays one part.
+    -- narrow pass can cut without covering its cell's centre: then its cell is marked too.
+    -- The mark does not always last: a part under 2 % that reads the same state as another
+    -- part folds into it at the next hour.
     local fieldAt = CropStressModifier.getFieldIdAtPosition(mx, mz)
     local field = fieldAt ~= nil and mgr.fieldById ~= nil and mgr.fieldById[fieldAt] or nil
     -- The density-map pixel under the label can be cut while the label point itself is
@@ -455,7 +456,7 @@ function ForageLedger.beforeCut(fruit, xs, zs, xw, zw, xh, zh)
     -- The charge (rule 5): the cell X under the parallelogram centre. If X's centre was
     -- harvest-ready before this call, the cut is X's own cohort; otherwise its prior, or its
     -- own cohort when the prior was cleared (X's part was ready again since its mark). In the
-    -- label's cell with the label point already cut, the centre counts as not ready (labelAhead).
+    -- label's cell with the label point not ready, the centre counts as not ready (labelAhead).
     local fieldId = CropStressModifier.getFieldIdAtPosition(mx, mz)
     local L = fieldId ~= nil and ForageLedger.get(sm, fieldId) or nil
     if L ~= nil then

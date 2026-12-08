@@ -535,7 +535,7 @@ group("PM25 the label point itself", function()
 end)
 
 group("PM26 the label cell: cut at the label, still standing at the cell centre", function()
-    -- The label at (8.2, 9): 2 m short of its cell's centre (10, 10) for a mower that drives
+    -- The label at (8.2, 9): 1.8 m short of its cell's centre (10, 10) for a mower that drives
     -- in +x. In game this was farmland 46 (label x -87.8, cell centre x -86).
     local x0, z0 = FIELD7.posX, FIELD7.posZ
     FIELD7.posX, FIELD7.posZ = 8.2, 9.0
