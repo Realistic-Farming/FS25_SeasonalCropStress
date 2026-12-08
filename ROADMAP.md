@@ -207,3 +207,10 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Contract fields, on the combined build before the split (`51900c5`, 2026-12-04): 12 of 12 in-game checks passed (6 of them set-up rows), with stress on a borrowed-vehicle contract field and on an own-equipment contract field.
 - [ ] Do not release this without #256. Alone, an owned field is judged on the crop the game last refreshed: in game one owned field reached stress 0.997 while its crop on the ground had left the window, and a cultivated field went on taking stress.
 - [~] Not proved: multiplayer, a harvest on a contract field, a mission vehicle at the harvest.
+
+## 2026-12-08: a Courseplay driver on a dry field shows in the alert (#283)
+
+- [x] With Courseplay loaded, the crop stress alert for one of your fields is followed by a line with the number of Courseplay drivers on that field, and the field number. Before, the line never showed.
+- [x] Tests: new bar `SCS-283-courseplay_field_match_entry_test.lua`, 22 of 22 (development passes 12 and fails 10); battery `tools/test/mutate_scs283_courseplay.py`, 15 of 15 killed; full suite 3514 assertions, 0 failed, 87 files. The Courseplay row of the #254 bar and its mutant M5 are retired: the match no longer reads the field list (#254 bar 18 of 18, battery 7 of 7).
+- [x] In game with Courseplay 8.1.0.3 (FS25 1.25.1.0), one driver on one owned field: development 5 passed 3 failed, this change 8 passed 0 failed.
+- [~] Not proved: multiplayer; two drivers; a driver farther than 75 m from the field label point (unit test only).
