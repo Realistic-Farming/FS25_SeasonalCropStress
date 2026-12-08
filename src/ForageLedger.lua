@@ -21,7 +21,7 @@
 -- A cut marks a cell when the state at the cell centre goes from harvest-ready to cut.
 -- Each hour every cohort reads its sample, resets after its own regrowth (a cut state,
 -- then a lower state), and accrues by its own growth state on the field's moisture.
--- A cut is charged the stress of the part it cuts (rule 5 in chargeFor). The field's
+-- A cut is charged the stress of the part it cuts (rule 5, in beforeCut). The field's
 -- published stress (fieldStress, read by the HUD, PDA, Market Dynamics and Soil
 -- Fertilizer) is the area-weighted stress of the parts that are ready to cut.
 -- When one cohort is left, the field is one part again.
@@ -387,6 +387,8 @@ local function markCell(sm, cell, gsAfter)
     local entry = L.cells[key]
     local prev = entry ~= nil and entry.c or L.s0
     if prev == open then return end
+    -- The centre was never cut: its grass comes from the prior, not from the label's mark.
+    if cell.behindLabel and entry ~= nil then prev = entry.p or prev end
     L.cells[key] = { cx = cell.cx, cz = cell.cz, c = open, p = prev }
     -- A cohort whose sample this cell was moves its sample before the next hour.
     for id, c in pairs(L.cohorts) do
@@ -398,6 +400,17 @@ local function markCell(sm, cell, gsAfter)
 end
 
 -- ---- the cut hooks ------------------------------------------------------------------
+
+-- Whether the label point of this cell is already past harvest-ready. Asked of a cell
+-- whose centre is still ready: the label point was then cut first (a pass reaches it
+-- before the centre, or never reaches the centre), so a mark on the cell was made for the
+-- label alone and the grass at its centre is still the prior's.
+local function labelAhead(field, cx, cz, fruit)
+    if field == nil or type(field.posX) ~= "number" or type(field.posZ) ~= "number" then return false end
+    if cellOf(field.posX) ~= cx or cellOf(field.posZ) ~= cz then return false end
+    local fti, gs = ForageLedger.readAt(field.posX, field.posZ)
+    return fti == fruit and not ForageLedger.isReady(fti, gs)
+end
 
 --- Before a cut (mower, cutter or mulcher) of the parallelogram S, W, H: read the state at
 --- the centre of every cell in it, and find the cohort the cut is charged to (rule 5).
@@ -411,18 +424,19 @@ function ForageLedger.beforeCut(fruit, xs, zs, xw, zw, xh, zh)
     local useFruit = fruit or ftiX
     if useFruit == nil or not ForageLedger.isForage(useFruit) then return nil end
     local pre = { fruit = useFruit, cells = {} }
+    local mgr = g_cropStressManager
     for _, cell in ipairs(cellsInParallelogram(xs, zs, xw, zw, xh, zh)) do
         local fti, gs = ForageLedger.readAt(centreOf(cell.cx), centreOf(cell.cz))
         if fti == useFruit and ForageLedger.isReady(fti, gs) then
             cell.fti, cell.gs = fti, gs
             cell.fid = CropStressModifier.getFieldIdAtPosition(centreOf(cell.cx), centreOf(cell.cz))
+            cell.behindLabel = labelAhead(mgr.fieldById ~= nil and mgr.fieldById[cell.fid] or nil, cell.cx, cell.cz, useFruit)
             pre.cells[#pre.cells + 1] = cell
         end
     end
     -- The label point of the field. The one-part field hour reads this exact point, which a
     -- narrow pass can cut without covering its cell's centre: then its cell is marked too,
     -- so the label can never regrow unseen while the field stays one part.
-    local mgr = g_cropStressManager
     local fieldAt = CropStressModifier.getFieldIdAtPosition(mx, mz)
     local field = fieldAt ~= nil and mgr.fieldById ~= nil and mgr.fieldById[fieldAt] or nil
     -- The density-map pixel under the label can be cut while the label point itself is
@@ -440,12 +454,14 @@ function ForageLedger.beforeCut(fruit, xs, zs, xw, zw, xh, zh)
     end
     -- The charge (rule 5): the cell X under the parallelogram centre. If X's centre was
     -- harvest-ready before this call, the cut is X's own cohort; otherwise its prior, or its
-    -- own cohort when the prior was cleared (X's part was ready again since its mark).
+    -- own cohort when the prior was cleared (X's part was ready again since its mark). In the
+    -- label's cell with the label point already cut, the centre counts as not ready (labelAhead).
     local fieldId = CropStressModifier.getFieldIdAtPosition(mx, mz)
     local L = fieldId ~= nil and ForageLedger.get(sm, fieldId) or nil
     if L ~= nil then
         local entry = L.cells[cellKey(cellOf(mx), cellOf(mz))]
         local ready = ftiX == useFruit and ForageLedger.isReady(ftiX, gsX)
+            and not labelAhead(field, cellOf(mx), cellOf(mz), useFruit)
         local id
         if ready then id = entry ~= nil and entry.c or L.s0
         else id = entry ~= nil and (entry.p or entry.c) or L.s0 end

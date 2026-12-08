@@ -534,6 +534,48 @@ group("PM25 the label point itself", function()
     T.near("PM25 a bare label on a field in parts: the standing part is still charged 0.6", k, keepOf(0.6), 1e-6)
 end)
 
+group("PM26 the label cell: cut at the label, still standing at the cell centre", function()
+    -- The label at (8.2, 9): 2 m short of its cell's centre (10, 10) for a mower that drives
+    -- in +x. In game this was farmland 46 (label x -87.8, cell centre x -86).
+    local x0, z0 = FIELD7.posX, FIELD7.posZ
+    FIELD7.posX, FIELD7.posZ = 8.2, 9.0
+    local ok, err = pcall(function()
+        freshField(0.6)
+        local k = drive(0, 20, 6, 14)
+        T.near("PM26 a pass over the label: every cut takes the standing stress 0.6", k, keepOf(0.6), 1e-6)
+        freshField(0.6)
+        k = drive(8, 20, 6, 14)
+        T.near("PM26 the same when the label is the first mark of the pass", k, keepOf(0.6), 1e-6)
+        freshField(0.6)
+        k = directCut(0, 20, 6, 14)
+        T.near("PM26 the same with a direct-cut header", k, keepOf(0.6), 1e-6)
+        -- A narrow pass cuts the label and no cell centre; the part it joins regrows; the
+        -- grass at that cell's centre is still the standing grass.
+        freshField(0.6)
+        drive(50, 60, 0, 40)
+        drive(6, 12, 8.6, 9.6)
+        growthStep(); hour(0.50, 1)
+        k = drive(8, 12, 9.6, 12)
+        T.near("PM26 a period later, the standing grass at the label cell's centre takes 0.6", k, keepOf(0.6), 1e-6)
+        -- The second cut of a regrown part reaches the label before the centre.
+        freshField(0.6)
+        drive(0, 40, 0, 40)
+        growthStep(); hour(0.20, 100); growthStep(); hour(0.20, 100); growthStep(); hour(0.50, 1)
+        local s1 = 200 * DRY
+        k = drive(0, 20, 6, 14)
+        T.near("PM26 the second cut of a regrown part, over the label: its own stress", k, keepOf(s1), 1e-3)
+        -- Regrown and ready again before the first hour after the step: still its own part
+        -- (stress 0 here), not the part it came from.
+        freshField(0.6)
+        drive(0, 40, 0, 40)
+        growthStep(); hour(0.50, 1); growthStep()
+        k = drive(8, 12, 6, 14)
+        T.near("PM26 a regrown label cell cut before the next hour is not charged the old 0.6", k, 1.0, 1e-9)
+    end)
+    FIELD7.posX, FIELD7.posZ = x0, z0
+    if not ok then error(err, 0) end
+end)
+
 group("RS a re-sown field drops the ledger", function()
     freshField(0.6)
     drive(0, 50, 0, 40)

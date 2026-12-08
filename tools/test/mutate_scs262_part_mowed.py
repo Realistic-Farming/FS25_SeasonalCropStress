@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """#262 part-mowed field: each part keeps its own drought stress: does the bar catch the wrong fixes?
 
-20 mutants, each a plausible wrong version, and each must send SCS-262-part_mowed_field_entry_test.lua RED:
+24 mutants, each a plausible wrong version, and each must send SCS-262-part_mowed_field_entry_test.lua RED:
 
   M1  no ledger (the mower hook alone)                            order (ii), whole-field display, regrowth charges
   M2  charge the centre cell's own cohort always (no prior)       PM16, PM22
@@ -24,6 +24,10 @@
   M18  cells outside the kept field's polygon are marked          PM24
   M19  the label pixel cut without a cell centre is not marked    PM25 (exploit (i) through a narrow pass at the label)
   M20  the label check also gates a part's charge                 PM25 (a bare label stops every charge)
+  M21  a ready centre in the label's cell charges the label mark  PM26 (a pass over an off-centre label)
+  M22  the centre mark takes the label mark's part as its prior   PM26 (the same, a period later)
+  M23  the prior without reading the label point                  PM26 (regrown, cut before the next hour)
+  M24  only a cut label point counts                              PM26 (the label regrowing at 2)
 
 M1 is the build without the ledger (the mower hook alone). M2 to M16 are the spec's
 wrong builds and the faults found while building. Not run: "multi-point majority read"
@@ -105,6 +109,14 @@ MUTATIONS = [
      [('    local label = pre.label\n    if label ~= nil then\n', '    local label = nil\n    if label ~= nil then\n', 1)]),
     ('M20', "the label check also gates a part's charge", 'CSM',
      [('    if (charge == nil or charge.fieldId ~= fieldId) and mowerFieldCrop(field) ~= fruitTypeIndex then\n', '    if mowerFieldCrop(field) ~= fruitTypeIndex then\n', 1)]),
+    ('M21', "a ready centre in the label's cell is charged the label mark's part", 'FL',
+     [('            and not labelAhead(field, cellOf(mx), cellOf(mz), useFruit)\n', '', 1)]),
+    ('M22', "the centre mark takes the label mark's part as its prior", 'FL',
+     [('    if cell.behindLabel and entry ~= nil then prev = entry.p or prev end\n', '', 1)]),
+    ('M23', "the label's cell is charged the prior without reading the label point", 'FL',
+     [('    return fti == fruit and not ForageLedger.isReady(fti, gs)\n', '    return true\n', 1)]),
+    ('M24', 'only a cut label point counts, not a regrowing one', 'FL',
+     [('    return fti == fruit and not ForageLedger.isReady(fti, gs)\n', '    return fti == fruit and ForageLedger.isCut(fti, gs)\n', 1)]),
 ]
 
 
