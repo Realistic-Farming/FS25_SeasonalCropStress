@@ -232,3 +232,14 @@
 - [ ] `README.md` says that Courseplay and AutoDrive vehicle positions refine irrigation coverage. No code does that.
 - [ ] `CoursePlayIntegration:getVehiclesOnStressedFields` has no caller.
 - [ ] The match reads the vehicle once an hour. A driver that is off field ground at that moment (a turn onto grass or a track) is not counted.
+
+## 2026-12-07: the Rainstar writes the water it throws (prerequisite of #273 to #276)
+
+- [x] `src/SoilMoistureSpread.lua` (new, loaded after `SoilMoistureSystem.lua`): `spreadLitres(footprints, litres, step, moisturePerLitre)` for sector and parallelogram footprints, one `applyWaterAtCell` call for each field and cell, kept bins per Rainstar; `getWaterGrainAt`, `forgetLitreBins`.
+- [x] `src/SoilMoistureSystem.lua`: `_rawWaterStore` adds the real cell change to `cellSum`; the kept bins drop on fail-closed, a collected outline, a new field and `delete`; the cell size comment corrected (also `ROADMAP.md`).
+- [x] `src/IrrigatorSectorIntegration.lua`: the 24-point loop replaced by `spreadLitres`; the sector sits at the gun pivot (i3d mapping `Regner_vis`) on the mount's +Z; a field is marked only when the door accepted water for it; the tank drain rule is unchanged.
+- [x] Bar 129 of 129, battery 41 of 41, full suite 3622 assertions in 87 files; in game on cells and on the 2 m map against development (single player).
+- [ ] The field value in the zone store is the mean of the cells that exist (`getFieldAggregate`): a separate change.
+- [ ] Asleep (time scale 5000), one Rainstar tick asks for 51,500 L and empties the tank: for the water model spec.
+- [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
+- [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
