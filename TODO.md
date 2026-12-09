@@ -195,9 +195,54 @@
 - [x] `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/CoursePlayIntegration.lua`: the field list is `g_fieldManager.fields`; `CLAUDE.md` rows corrected.
 - [x] Bar 19 of 19, battery 8 of 8, in game with this change alone and combined with #256. The contract-field check on the combined build before the split passed 12 of 12.
 - [ ] Release only with #256 (see ROADMAP.md).
-- [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
+- [x] The Courseplay match is not reached in game: `hourlyRefresh` read `g_currentMission.vehicles`, nil in FS25 1.25.1.0. Changed by #283 (below).
 - [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
 - [~] Owed: multiplayer; a harvest on a contract field.
+
+## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
+
+- [x] New isFarmlandPlayerOwned helper in src/CropStressManager.lua, exposed on the manager, reading farmlandMapping with a positive farmId (the engine stores unowned land as 0).
+- [x] src/CropStressModifier.lua: the hourly accrual and the harvest wrapper both return before stress or the yield cut when the farmland has no owning farm. The accrual also clears a stress value the field was holding.
+- [x] Drought paths only: heat and frost (#253) are not gated.
+- [~] In game (owed, TESTING row 658): owned fields still accrue and cut; mission and NPC land do neither, including a harvest on a contract field; a field that is sold loses its stress.
+
+## 2026-12-05: negative cell coordinates (#269)
+
+- [x] `src/SoilMoistureSystem.lua` `unpackCells`: the pattern takes an optional minus sign on both coordinates, `"^(%-?%d+),(%-?%d+):(%d+)$"`; the value stays unsigned (packCells writes 0 to 10000).
+- [x] Bar 32 of 32, battery 6 of 6, in game 16 of 16 with StateLedger, and 16 of 16 without it on #268's own file (development and #268 alone: 6 of 16 failed each).
+- [~] Owed: multiplayer, dedicated server, a map in TRUTH mode.
+- [ ] Not changed here: a save written before this fix stays partial (a field across an axis keeps only its non-negative cells; a field with only negative cells already lost its value). A field whose relief pass runs after the restore (its geometry was collected late) writes the relief seed over the restored cells (`SoilMoistureSystem.lua` `materialiseRelief`; found by code reading, not run), also before this fix.
+
+## 2026-12-05: own save file (#255)
+
+- [x] `src/SaveLoadHandler.lua`: `saveOwnFile` and `loadOwnFile` write and read `{savegameDirectory}/cropStressData.xml` (root `cropStress`) through the existing XML save and load, which now take a root key. `src/CropStressManager.lua`: the save writes the own file (server only), and the career XML only when the engine passes one; the load reads the own file first (server only, loaded savegames only), then the career XML path, then the unchanged StateLedger step. `main.lua`: the save hook passes its missionInfo.
+- [x] `src/integrations/CropStressStateLedgerBridge.lua`: the header comments and the 3 log lines name `cropStressData.xml`, not `careerSavegame.xml` (text only; the StateLedger path is not changed).
+- [x] Bar 133 of 133, battery 20 of 20, in game without and with StateLedger, and with it added, removed and added back.
+- [ ] Not changed here: irrigation schedules are keyed by the run-time placeable id (#265); in game the id moved between loads, so a schedule was saved but not applied. Fields with relief cells at negative coordinates lose their moisture on a second reload, on both save paths (#269; the fix is in #270, open).
+- [ ] Maintainer question in the PR: when the StateLedger copy is older than the own file, the water follows the higher save generation but the HUD, schedules and consultant row follow the ledger. Not reached in game (a save without StateLedger removes its master file).
+- [~] Owed: multiplayer, dedicated server.
+
+## 2026-12-08: the Courseplay field match (#283)
+
+- [x] `src/CropStressManager.lua`: Courseplay is detected with `g_modIsLoaded["FS25_Courseplay"]`. Its global `g_Courseplay` is in its own mod environment and is nil here.
+- [x] `src/CoursePlayIntegration.lua`: the vehicle list is `g_currentMission.vehicleSystem.vehicles`; a driver is on the farmland under its root node when that point is field ground (was a 75 m circle round the field label point); the alert line ends with the field number, because the HUD merges equal warnings.
+- [x] In game with one Courseplay driver on one owned field: development 5 passed 3 failed, this change 8 passed 0 failed.
+- [~] Owed: multiplayer; two drivers; a large field.
+- [ ] AutoDrive is detected with the global `AutoDrive`, which is in AutoDrive's own mod environment: the same fault, not changed here.
+- [ ] `README.md` says that Courseplay and AutoDrive vehicle positions refine irrigation coverage. No code does that.
+- [ ] `CoursePlayIntegration:getVehiclesOnStressedFields` has no caller.
+- [ ] The match reads the vehicle once an hour. A driver that is off field ground at that moment (a turn onto grass or a track) is not counted.
+
+## 2026-12-07: the Rainstar writes the water it throws (prerequisite of #273 to #276)
+
+- [x] `src/SoilMoistureSpread.lua` (new, loaded after `SoilMoistureSystem.lua`): `spreadLitres(footprints, litres, step, moisturePerLitre)` for sector and parallelogram footprints, one `applyWaterAtCell` call for each field and cell, kept bins per Rainstar; `getWaterGrainAt`, `forgetLitreBins`.
+- [x] `src/SoilMoistureSystem.lua`: `_rawWaterStore` adds the real cell change to `cellSum`; the kept bins drop on fail-closed, a collected outline, a new field and `delete`; the cell size comment corrected (also `ROADMAP.md`).
+- [x] `src/IrrigatorSectorIntegration.lua`: the 24-point loop replaced by `spreadLitres`; the sector sits at the gun pivot (i3d mapping `Regner_vis`) on the mount's +Z; a field is marked only when the door accepted water for it; the tank drain rule is unchanged.
+- [x] Bar 129 of 129, battery 41 of 41, full suite 3622 assertions in 87 files; in game on cells and on the 2 m map against development (single player).
+- [ ] The field value in the zone store is the mean of the cells that exist (`getFieldAggregate`): a separate change.
+- [ ] Asleep (time scale 5000), one Rainstar tick asks for 51,500 L and empties the tank: for the water model spec.
+- [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
+- [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
 
 ## 2026-12-09: stress reset on the next crop or regrowth
 
