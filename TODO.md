@@ -199,6 +199,20 @@
 - [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
 - [~] Owed: multiplayer; a harvest on a contract field.
 
+## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
+
+- [x] New isFarmlandPlayerOwned helper in src/CropStressManager.lua, exposed on the manager, reading farmlandMapping with a positive farmId (the engine stores unowned land as 0).
+- [x] src/CropStressModifier.lua: the hourly accrual and the harvest wrapper both return before stress or the yield cut when the farmland has no owning farm. The accrual also clears a stress value the field was holding.
+- [x] Drought paths only: heat and frost (#253) are not gated.
+- [~] In game (owed, TESTING row 658): owned fields still accrue and cut; mission and NPC land do neither, including a harvest on a contract field; a field that is sold loses its stress.
+
+## 2026-12-05: negative cell coordinates (#269)
+
+- [x] `src/SoilMoistureSystem.lua` `unpackCells`: the pattern takes an optional minus sign on both coordinates, `"^(%-?%d+),(%-?%d+):(%d+)$"`; the value stays unsigned (packCells writes 0 to 10000).
+- [x] Bar 32 of 32, battery 6 of 6, in game 16 of 16 with StateLedger, and 16 of 16 without it on #268's own file (development and #268 alone: 6 of 16 failed each).
+- [~] Owed: multiplayer, dedicated server, a map in TRUTH mode.
+- [ ] Not changed here: a save written before this fix stays partial (a field across an axis keeps only its non-negative cells; a field with only negative cells already lost its value). A field whose relief pass runs after the restore (its geometry was collected late) writes the relief seed over the restored cells (`SoilMoistureSystem.lua` `materialiseRelief`; found by code reading, not run), also before this fix.
+
 ## 2026-12-05: own save file (#255)
 
 - [x] `src/SaveLoadHandler.lua`: `saveOwnFile` and `loadOwnFile` write and read `{savegameDirectory}/cropStressData.xml` (root `cropStress`) through the existing XML save and load, which now take a root key. `src/CropStressManager.lua`: the save writes the own file (server only), and the career XML only when the engine passes one; the load reads the own file first (server only, loaded savegames only), then the career XML path, then the unchanged StateLedger step. `main.lua`: the save hook passes its missionInfo.
