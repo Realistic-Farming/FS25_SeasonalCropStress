@@ -208,6 +208,13 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [ ] Do not release this without #256. Alone, an owned field is judged on the crop the game last refreshed: in game one owned field reached stress 0.997 while its crop on the ground had left the window, and a cultivated field went on taking stress.
 - [~] Not proved: multiplayer, a harvest on a contract field, a mission vehicle at the harvest.
 
+## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
+
+- [x] A farmland with no owning farm cannot be irrigated, so it neither accrues drought stress nor takes the harvest drought yield cut. The engine stores such land as farm 0, not as a missing entry, so the manager ownership helper reads g_farmlandManager.farmlandMapping and asks for a farm id above 0. The gate runs in both the hourly accrual and the harvest wrapper. Land that any farm owns, the local one or another, is unchanged. The gate sits on the drought paths only; heat and frost are not part of it.
+- [x] Stress a field was holding when it stopped being owned (sold, or a farm deleted) is cleared on the next hour, so the PDA, the yield getter and a later buy-back agree.
+- [x] Tests: new bar `SCS-263-land_ownership_entry_test.lua`, 22 assertions, through main.lua's real entry. The stress rows go through the stress modifier's hourly update and the manager's hourly tick, the harvest rows through the wrapped Cutter.processCutterArea. Three fields: one owned by the local farm, one by farm 2, one stored as 0. Five mutants of the production code are each killed: the helper reading any non-nil as owned, the helper reading only the local farm, no clearing, no accrual gate, no harvest gate.
+- The in-game check is the TESTING row for this PR.
+
 ## 2026-12-05: saved moisture cells keep negative coordinates (#269)
 
 - [x] A field whose moisture cells have a negative map coordinate keeps its moisture and its cells over a save and reload. Before, the load dropped those cells and the next save wrote the field without them. Where the relief pass makes cells, the load after that put the field back at its season start value (50% to 70%). A field across x = 0 or z = 0 lost the cells on its negative side. On Zielonka, 25 of the 30 fields with cells had a negative cell. The cell parser now reads the minus sign that the save writes.
