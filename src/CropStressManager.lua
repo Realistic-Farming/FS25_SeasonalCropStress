@@ -56,6 +56,17 @@ local function isFarmlandOwnedByFarm(farmlandId, farmId)
     return g_farmlandManager.farmlandMapping[farmlandId] == farmId
 end
 
+--- Returns true when the farmland has a real owning farm.
+-- Mission fields and NPC land have no farm in farmlandMapping. The player cannot
+-- irrigate that land, so it must not accrue drought stress or take a yield cut.
+local function isFarmlandPlayerOwned(farmlandId)
+    if g_farmlandManager == nil or g_farmlandManager.farmlandMapping == nil then
+        return false
+    end
+    local farmId = g_farmlandManager.farmlandMapping[farmlandId]
+    return farmId ~= nil and farmId > 0
+end
+
 -- ============================================================
 -- CROP EVENT BUS
 -- Simple publish/subscribe for mod-internal events.
@@ -152,6 +163,7 @@ function CropStressManager.new()
     -- Ownership helpers (exposed for other modules)
     self.getLocalFarmId          = getLocalFarmId
     self.isFarmlandOwnedByFarm   = isFarmlandOwnedByFarm
+    self.isFarmlandPlayerOwned   = isFarmlandPlayerOwned
 
     -- State
     self.isInitialized = false

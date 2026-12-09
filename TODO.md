@@ -198,3 +198,10 @@
 - [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
 - [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
 - [~] Owed: multiplayer; a harvest on a contract field.
+
+## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
+
+- [x] New isFarmlandPlayerOwned helper in src/CropStressManager.lua, exposed on the manager, reading farmlandMapping with a positive farmId (the engine stores unowned land as 0).
+- [x] src/CropStressModifier.lua: the hourly accrual and the harvest wrapper both return before stress or the yield cut when the farmland has no owning farm. The accrual also clears a stress value the field was holding.
+- [x] Drought paths only: heat and frost (#253) are not gated.
+- [~] In game (owed, TESTING row 658): owned fields still accrue and cut; mission and NPC land do neither, including a harvest on a contract field; a field that is sold loses its stress.
