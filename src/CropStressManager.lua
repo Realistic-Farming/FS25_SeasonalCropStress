@@ -56,6 +56,17 @@ local function isFarmlandOwnedByFarm(farmlandId, farmId)
     return g_farmlandManager.farmlandMapping[farmlandId] == farmId
 end
 
+--- Returns true when the farmland has a real owning farm.
+-- Mission fields and NPC land have no farm in farmlandMapping. The player cannot
+-- irrigate that land, so it must not accrue drought stress or take a yield cut.
+local function isFarmlandPlayerOwned(farmlandId)
+    if g_farmlandManager == nil or g_farmlandManager.farmlandMapping == nil then
+        return false
+    end
+    local farmId = g_farmlandManager.farmlandMapping[farmlandId]
+    return farmId ~= nil and farmId > 0
+end
+
 -- ============================================================
 -- CROP EVENT BUS
 -- Simple publish/subscribe for mod-internal events.
@@ -152,6 +163,7 @@ function CropStressManager.new()
     -- Ownership helpers (exposed for other modules)
     self.getLocalFarmId          = getLocalFarmId
     self.isFarmlandOwnedByFarm   = isFarmlandOwnedByFarm
+    self.isFarmlandPlayerOwned   = isFarmlandPlayerOwned
 
     -- State
     self.isInitialized = false
@@ -285,7 +297,7 @@ function CropStressManager:initialize()
     self.consultant:initialize()
     if self.moistureMapOverlay ~= nil then self.moistureMapOverlay:initialize() end
 
-    -- Optional mod bridges — each checks for their mod's global at runtime
+    -- Optional mod bridges: each detects its mod at runtime
     self:detectOptionalMods()
     self.npcIntegration:initialize()
     self.financeIntegration:initialize()
@@ -891,9 +903,21 @@ end
 -- ============================================================
 -- SAVE / LOAD
 -- ============================================================
-function CropStressManager:saveToXMLFile(xmlFile)
+--- #255: the save hook. FS25 1.25.1.0 passes no XML file, so the state goes to
+--- the mod's own file in the folder the game saves into (missionInfo's
+--- savegameDirectory). This runs at every save, with or without StateLedger, so
+--- removing the ledger loses nothing. A career XML handle, if an engine passes
+--- one, still gets the careerSavegame.cropStress copy. Server only: the save is
+--- the host's.
+function CropStressManager:saveToXMLFile(xmlFile, missionInfo)
     if not self.isInitialized then return end
-    self.saveLoad:saveToXMLFile(xmlFile)
+    if g_server == nil then return end
+    local mi = missionInfo
+    if mi == nil and g_currentMission ~= nil then mi = g_currentMission.missionInfo end
+    self.saveLoad:saveOwnFile(mi ~= nil and mi.savegameDirectory or nil)
+    if xmlFile ~= nil then
+        self.saveLoad:saveToXMLFile(xmlFile)
+    end
 end
 
 function CropStressManager:loadFromXMLFile()
@@ -904,9 +928,22 @@ function CropStressManager:loadFromXMLFile()
     -- applies on arrival as before; the ledger stages last so it keeps its
     -- precedence for that state), then the barrier runs if everything else is
     -- ready. Calling this again is idempotent: the stage is read once.
+    -- #255: the XML copy is the own file (cropStressData.xml) when it exists;
+    -- without it, the career XML path as before. Server only for the own file
+    -- (the save is the host's), and only for a loaded savegame: a new career
+    -- (missionInfo.isValid false, the engine's own new-savegame test) never
+    -- reads a file another career left in the slot folder. The StateLedger
+    -- step below is not changed.
     local restore = self:_restoreState()
     if not restore.compactReady then
-        self.saveLoad:loadFromXMLFile()
+        local ownLoaded = false
+        local mi = g_currentMission ~= nil and g_currentMission.missionInfo or nil
+        if g_server ~= nil and mi ~= nil and mi.isValid ~= false then
+            ownLoaded = self.saveLoad:loadOwnFile(mi.savegameDirectory)
+        end
+        if not ownLoaded then
+            self.saveLoad:loadFromXMLFile()
+        end
         if CropStressStateLedgerBridge ~= nil and CropStressStateLedgerBridge.hasLedgerState() then
             CropStressStateLedgerBridge.applyState(self)
         end
@@ -1021,7 +1058,7 @@ function CropStressManager:markMissionWaterDirty()
 end
 
 --- THE SOLE CREATOR of a provider-envelope generation. Pump saveToXMLFile,
---- StateLedger serialization and career XML call it before reading their SCS
+--- StateLedger serialization and the XML copy (#255) call it before reading their SCS
 --- water state. A valid clean cached view is returned as the same object with no
 --- settlement, packing, native write or generation advance. While dirty: settle
 --- every fitted group once for the save act, then the handler refreshes
@@ -1030,7 +1067,7 @@ end
 --- A failed dirty capture retains the prior valid pair, advances no generation
 --- and remains dirty (the retained view, with any PENDING_ONLY row, is still
 --- what the mirrors write). No save-cycle token, timer or nonce exists.
----@param reason string  "PUMP" | "STATELEDGER" | "CAREER_XML" | bench label
+---@param reason string  "PUMP" | "STATELEDGER" | "OWN_FILE" | "CAREER_XML" | bench label
 ---@return table view
 function CropStressManager:ensureMissionWaterSaveCut(reason)
     local cut = self._waterSaveCut
@@ -1405,8 +1442,9 @@ function CropStressManager:detectOptionalMods()
     end
 
     -- CoursePlay FS25
-    -- Global: g_Courseplay (capital P — confirmed from Courseplay.lua; FS22 used lowercase g_courseplay)
-    if g_Courseplay ~= nil then
+    -- #283: Courseplay's g_Courseplay is a global of its own mod environment, nil here.
+    -- g_modIsLoaded is shared by all mods.
+    if g_modIsLoaded ~= nil and g_modIsLoaded["FS25_Courseplay"] then
         csLog("CoursePlay detected — CP vehicle activity will appear in stress alerts")
         self.coursePlayIntegration:enableCoursePlayMode()
     end
