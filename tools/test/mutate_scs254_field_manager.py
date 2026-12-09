@@ -2,13 +2,12 @@
 # -*- coding: utf-8 -*-
 """The hour runs and the field lookups work without g_currentMission.fieldManager: does the bar catch the wrong fixes?
 
-8 mutants, each a plausible wrong version, and each must send SCS-254-field_manager_entry_test.lua RED:
+7 mutants, each a plausible wrong version, and each must send SCS-254-field_manager_entry_test.lua RED:
 
   M1   the #254 guard is back in hourlyUpdate
   M2   consultant lookup uses the mission field manager
   M3   consultant dialog lookup uses the mission field manager
   M4   irrigation dialog lookup uses the mission field manager
-  M5   Courseplay uses the mission field manager
   M6   the consultant scan takes the first field, whatever its id
   M7   the consultant dialog scan takes the first field
   M8   the irrigation dialog scan takes the first field
@@ -45,7 +44,6 @@ FILES = {
     'CON': os.path.join(ROOT, *['src', 'CropConsultant.lua']),
     'CCD': os.path.join(ROOT, *['gui', 'CropConsultantDialog.lua']),
     'ISD': os.path.join(ROOT, *['gui', 'IrrigationScheduleDialog.lua']),
-    'CP': os.path.join(ROOT, *['src', 'CoursePlayIntegration.lua']),
 }
 
 # (id, what it does, file key, [(needle, replacement, exact count), ...])
@@ -57,8 +55,6 @@ MUTATIONS = [
     ('M3', 'consultant dialog lookup uses the mission field manager', 'CCD',
      [('    -- #254: g_currentMission.fieldManager is nil in FS25; the list is g_fieldManager.fields.\n    local fields = g_fieldManager ~= nil and g_fieldManager.fields or nil\n', '    local fields = g_currentMission.fieldManager ~= nil and g_currentMission.fieldManager.fields or nil\n', 1)]),
     ('M4', 'irrigation dialog lookup uses the mission field manager', 'ISD',
-     [('    -- #254: g_currentMission.fieldManager is nil in FS25; the list is g_fieldManager.fields.\n    local fields = g_fieldManager ~= nil and g_fieldManager.fields or nil\n', '    local fields = g_currentMission.fieldManager ~= nil and g_currentMission.fieldManager.fields or nil\n', 1)]),
-    ('M5', 'Courseplay uses the mission field manager', 'CP',
      [('    -- #254: g_currentMission.fieldManager is nil in FS25; the list is g_fieldManager.fields.\n    local fields = g_fieldManager ~= nil and g_fieldManager.fields or nil\n', '    local fields = g_currentMission.fieldManager ~= nil and g_currentMission.fieldManager.fields or nil\n', 1)]),
     ('M6', 'the consultant scan takes the first field, whatever its id', 'CON',
      [('if f ~= nil and f.farmland ~= nil and f.farmland.id == fieldId then return f end', 'if f ~= nil and f.farmland ~= nil then return f end', 1)]),

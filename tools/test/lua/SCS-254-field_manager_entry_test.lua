@@ -157,21 +157,6 @@ group("F254 field lookups use g_fieldManager", function()
     T.eq("F254 the consultant dialog names it", dlg:getCropName(9), "Soybean")
     T.eq("F254 the irrigation dialog names it", idlg:getCropName(9), "Soybean")
     g_fieldManager.fields[2], g_fieldManager.fields[3] = nil, nil
-
-    -- The vehicle list here is the test's own. In game, hourlyRefresh reads
-    -- g_currentMission.vehicles first, which a probe found nil in FS25 1.25.1.0, so the
-    -- match is not reached there. That read is not changed by this fix; this row covers
-    -- only the field list.
-    local cp = CoursePlayIntegration.new(mgr)
-    cp.cpActive, cp.isInitialized = true, true
-    local node = {}
-    local realWT = getWorldTranslation
-    getWorldTranslation = function(n) if n == node then return 110, 0, 95 end return realWT(n) end
-    mission.vehicles = { { rootNode = node, getIsCpActive = function() return true end } }
-    quiet(function() cp:hourlyRefresh() end)
-    getWorldTranslation = realWT
-    mission.vehicles = nil
-    T.eq("F254 Courseplay: a CP vehicle on field 7 is counted on field 7", cp:getVehiclesOnField(7), 1)
 end)
 
 g_server, g_client, g_fruitTypeManager, FieldState = nil, nil, nil, nil

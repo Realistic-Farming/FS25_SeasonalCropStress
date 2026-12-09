@@ -303,7 +303,7 @@ Mission00.loadMission00Finished = Utils.appendedFunction(Mission00.loadMission00
     SeasonalSettingsHubBridge.register(g_csManager)
 
     -- Register with StateLedger (if installed) so crop-stress state persists into
-    -- the shared master save file. careerSavegame.xml stays the safety fallback.
+    -- the shared master save file. cropStressData.xml stays the safety copy (#255).
     -- No-ops safely if absent.
     CropStressStateLedgerBridge.register(g_csManager)
 
@@ -425,11 +425,16 @@ end)
 
 -- 6. Save
 -- 'self' here is the FSCareerMissionInfo object, which IS the missionInfo
--- (it has savegameDirectory, xmlFile, etc. — same object CropStressSettings:load() receives).
+-- (it has savegameDirectory etc.; the same object CropStressSettings:load() receives).
+-- #255: FS25 1.25.1.0 calls this with no xmlFile, and self.xmlFile is nil
+-- (in-game probe), so the field data goes to the mod's own file. During the
+-- call, self is g_currentMission.missionInfo and self.savegameDirectory is the
+-- tempsavegame folder that the game then puts in place of the save (probe).
 FSCareerMissionInfo.saveToXMLFile = Utils.appendedFunction(FSCareerMissionInfo.saveToXMLFile, function(self, xmlFile)
     if g_csManager == nil then return end
-    -- Save field moisture / stress / irrigation schedules into careerSavegame.xml
-    g_csManager:saveToXMLFile(xmlFile)
+    -- Save field moisture / stress / irrigation schedules into the own file
+    -- cropStressData.xml (and into xmlFile, if the engine passes one)
+    g_csManager:saveToXMLFile(xmlFile, self)
     -- Save settings into separate sidecar cropStressSettings.xml
     if g_csManager.settings ~= nil then
         g_csManager.settings:saveToXMLFile(self)

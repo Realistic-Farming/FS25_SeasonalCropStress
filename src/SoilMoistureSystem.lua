@@ -3340,7 +3340,10 @@ function SoilMoistureSystem:unpackCells(fieldId, packed)
     d.cellSum = 0
     d.cellCount = 0
     for part in string.gmatch(packed, "[^;]+") do
-        local cxStr, czStr, valStr = part:match("^(%d+),(%d+):(%d+)$")
+        -- A cell coordinate is negative where its world coordinate is below 0
+        -- (the map origin is its centre; worldToCell floors), and packCells
+        -- writes the sign.
+        local cxStr, czStr, valStr = part:match("^(%-?%d+),(%-?%d+):(%d+)$")
         if cxStr ~= nil then
             local cx = tonumber(cxStr)
             local cz = tonumber(czStr)
