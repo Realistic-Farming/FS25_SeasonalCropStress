@@ -230,3 +230,10 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-255-own_save_file_test.lua`, 133 of 133 (development passes 57 and fails 55, 3 of the fails are test groups that stop with an error); battery `tools/test/mutate_scs255_own_save_file.py`, 20 of 20 killed; full suite 3626 assertions, 0 failed, 87 files, on development with #266 and #267 (with the FS25_TimeGuard sibling checkout).
 - [x] In game (FS25 1.25.1.0, macOS, single player, one copy of a test save for each build): this branch passed 34 of 34 checks in six loads, without StateLedger, with it, with it added, removed and added back. Development lost moisture, stress and schedules on a load without StateLedger (10 of 10 checks failed, also after the ledger was removed) and passed 6 of 6 with it.
 - [~] Not proved: multiplayer, a dedicated server, a new career in a used slot (unit test only), consoles.
+
+## 2026-12-08: a Courseplay driver on a dry field shows in the alert (#283)
+
+- [x] With Courseplay loaded, the crop stress alert for one of your fields is followed by a line with the number of Courseplay drivers on that field, and the field number. Before, the line never showed.
+- [x] Tests: new bar `SCS-283-courseplay_field_match_entry_test.lua`, 22 of 22 (development passes 12 and fails 10); battery `tools/test/mutate_scs283_courseplay.py`, 15 of 15 killed; full suite 3514 assertions, 0 failed, 87 files. The Courseplay row of the #254 bar and its mutant M5 are retired: the match no longer reads the field list (#254 bar 18 of 18, battery 7 of 7).
+- [x] In game with Courseplay 8.1.0.3 (FS25 1.25.1.0), one driver on one owned field: development 5 passed 3 failed, this change 8 passed 0 failed.
+- [~] Not proved: multiplayer; two drivers; a driver farther than 75 m from the field label point (unit test only).

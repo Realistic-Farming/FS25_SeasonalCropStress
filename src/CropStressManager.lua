@@ -297,7 +297,7 @@ function CropStressManager:initialize()
     self.consultant:initialize()
     if self.moistureMapOverlay ~= nil then self.moistureMapOverlay:initialize() end
 
-    -- Optional mod bridges — each checks for their mod's global at runtime
+    -- Optional mod bridges: each detects its mod at runtime
     self:detectOptionalMods()
     self.npcIntegration:initialize()
     self.financeIntegration:initialize()
@@ -1442,8 +1442,9 @@ function CropStressManager:detectOptionalMods()
     end
 
     -- CoursePlay FS25
-    -- Global: g_Courseplay (capital P — confirmed from Courseplay.lua; FS22 used lowercase g_courseplay)
-    if g_Courseplay ~= nil then
+    -- #283: Courseplay's g_Courseplay is a global of its own mod environment, nil here.
+    -- g_modIsLoaded is shared by all mods.
+    if g_modIsLoaded ~= nil and g_modIsLoaded["FS25_Courseplay"] then
         csLog("CoursePlay detected — CP vehicle activity will appear in stress alerts")
         self.coursePlayIntegration:enableCoursePlayMode()
     end

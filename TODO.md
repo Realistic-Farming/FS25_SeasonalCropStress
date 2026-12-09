@@ -195,7 +195,7 @@
 - [x] `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/CoursePlayIntegration.lua`: the field list is `g_fieldManager.fields`; `CLAUDE.md` rows corrected.
 - [x] Bar 19 of 19, battery 8 of 8, in game with this change alone and combined with #256. The contract-field check on the combined build before the split passed 12 of 12.
 - [ ] Release only with #256 (see ROADMAP.md).
-- [ ] The Courseplay match is still not reached in game: `hourlyRefresh` reads `g_currentMission.vehicles` first, which is nil in FS25 1.25.1.0. Not changed here.
+- [x] The Courseplay match is not reached in game: `hourlyRefresh` read `g_currentMission.vehicles`, nil in FS25 1.25.1.0. Changed by #283 (below).
 - [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
 - [~] Owed: multiplayer; a harvest on a contract field.
 
@@ -221,3 +221,14 @@
 - [ ] Not changed here: irrigation schedules are keyed by the run-time placeable id (#265); in game the id moved between loads, so a schedule was saved but not applied. Fields with relief cells at negative coordinates lose their moisture on a second reload, on both save paths (#269; the fix is in #270, open).
 - [ ] Maintainer question in the PR: when the StateLedger copy is older than the own file, the water follows the higher save generation but the HUD, schedules and consultant row follow the ledger. Not reached in game (a save without StateLedger removes its master file).
 - [~] Owed: multiplayer, dedicated server.
+
+## 2026-12-08: the Courseplay field match (#283)
+
+- [x] `src/CropStressManager.lua`: Courseplay is detected with `g_modIsLoaded["FS25_Courseplay"]`. Its global `g_Courseplay` is in its own mod environment and is nil here.
+- [x] `src/CoursePlayIntegration.lua`: the vehicle list is `g_currentMission.vehicleSystem.vehicles`; a driver is on the farmland under its root node when that point is field ground (was a 75 m circle round the field label point); the alert line ends with the field number, because the HUD merges equal warnings.
+- [x] In game with one Courseplay driver on one owned field: development 5 passed 3 failed, this change 8 passed 0 failed.
+- [~] Owed: multiplayer; two drivers; a large field.
+- [ ] AutoDrive is detected with the global `AutoDrive`, which is in AutoDrive's own mod environment: the same fault, not changed here.
+- [ ] `README.md` says that Courseplay and AutoDrive vehicle positions refine irrigation coverage. No code does that.
+- [ ] `CoursePlayIntegration:getVehiclesOnStressedFields` has no caller.
+- [ ] The match reads the vehicle once an hour. A driver that is off field ground at that moment (a turn onto grass or a track) is not counted.
