@@ -243,3 +243,11 @@
 - [ ] Asleep (time scale 5000), one Rainstar tick asks for 51,500 L and empties the tank: for the water model spec.
 - [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
 - [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
+
+## 2026-12-09: stress reset on the next crop or regrowth
+
+- [x] src/CropStressModifier.lua: lastGrowthState per field; CropStressModifier.isTerminalState (the fruit type's cut states, rolledCutState and witheredState); the reset runs before the window check and is cleared on no crop, on a crop change and in resetStress.
+- [x] Tests: new bar SCS-264-stress_restart_entry_test.lua from main.lua's entry and the hour over g_fieldManager, 84 of 84 (development fails 17); state numbers from the base-game foliage XML for maize, grass, sugar beet, potato and wheat. Battery of 8 mutants, 8 killed.
+- [~] In game (owed, TESTING row 660): the yield cut holds on every pass of one harvest, including sugar beet or potato; the next sowing and a grass regrowth start from 0; an untouched field keeps its stress.
+- [ ] One stress per mowed part of a grass field: #278.
+- [ ] Not saved: the remembered growth state (see ROADMAP.md).
