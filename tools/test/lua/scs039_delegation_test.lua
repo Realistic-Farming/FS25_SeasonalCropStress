@@ -143,7 +143,9 @@ do
   sys.valueMap = stubMap(2)
   T.eq("migrate.firstCallSeeds", sys:migrateFieldToMap(1), true)
   T.eq("migrate.baseCoatPainted", #sys.valueMap.painted, 1)
-  T.near("migrate.baseCoatIsAggregate", sys.valueMap.painted[1], before, 1e-9)
+  -- #282: the base coat is the ground with no cell (the field value before the first
+  -- cell, 0.50), and the two cells are stamped over it.
+  T.near("migrate.baseCoatIsBackground", sys.valueMap.painted[1], 0.50, 1e-9)
   T.eq("migrate.cellsStamped", #sys.valueMap.writes, 2)
 
   -- Second call is a no-op: re-seeding would wipe live map data with stale cells.

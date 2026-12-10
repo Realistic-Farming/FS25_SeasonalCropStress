@@ -1021,6 +1021,23 @@ function SoilMoistureSystem:enumerateFields()
         end
     end
 
+    -- #282: the field's own area, from the engine (field.areaHa), summed over every
+    -- engine field that carries the farmland id (the same set the outline collection
+    -- uses). The area weights of the field value come from it. Refreshed on every
+    -- enumeration, so a record that existed before it was known gets it too.
+    local areaHaByFarmland = {}
+    for _, field in pairs(g_fieldManager.fields) do
+        local fid = field.farmland and field.farmland.id
+        local ha = field.areaHa
+        if fid ~= nil and type(ha) == "number" and ha == ha and ha > 0 and ha < math.huge then
+            areaHaByFarmland[fid] = (areaHaByFarmland[fid] or 0) + ha
+        end
+    end
+    for fid, ha in pairs(areaHaByFarmland) do
+        local rec = self.fieldData[fid]
+        if rec ~= nil then rec.areaM2 = ha * 10000 end
+    end
+
     if count > 0 then
         csLog(string.format(
             "SoilMoistureSystem: %d fields enumerated (season %d, start moisture=%.0f%%)",
@@ -1215,6 +1232,9 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
             -- scalar arithmetic for a field that has no current value.
         elseif data.cellCount ~= nil and data.cellCount > 0 then
             local net = -evapLoss + rainGain + irrigGain
+            -- #282: the ground with no cell takes the same step as every cell, so
+            -- the field value (the area-weighted mean) moves by the same water.
+            local bg = self:_background(data)
             local newSum = 0
             for cx, row in pairs(data.cells) do
                 for cz, cell in pairs(row) do
@@ -1223,7 +1243,8 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
                 end
             end
             data.cellSum = newSum
-            data.moisture = newSum / data.cellCount
+            data.background = math.max(0.0, math.min(1.0, bg + net))
+            data.moisture = self:_zoneAggregate(data, data.background)
             if net ~= 0 then readableChanged = true end
         else
             local net = -evapLoss + rainGain + irrigGain
@@ -1345,8 +1366,15 @@ function SoilMoistureSystem:getMoisture(fieldId, x, z)
         local row = d.cells and d.cells[cx]
         local cell = row and row[cz]
         if cell ~= nil then return cell.moisture, self:getCellSize(), rev end
-        -- SCS-039 v2.1 (Iris fix): an absent zone cell falls back to the field
-        -- aggregate at NIL grain, never a fabricated zone-cell grain.
+        -- SCS-039 v2.1 (Iris fix): an absent zone cell falls back at NIL grain,
+        -- never a fabricated zone-cell grain. #282: the ground with no cell reads
+        -- the field's background value, not the field value (which has the wet
+        -- cells in it). A client has no background of its own; it reads the
+        -- synced field value.
+        if not self:_isRemoteClient() and (d.cellCount or 0) > 0 then
+            local bg = self:_background(d)
+            if bg ~= nil then return bg, nil, rev end
+        end
         return self:getFieldAggregate(d), nil, rev
     end
 
@@ -1373,21 +1401,87 @@ function SoilMoistureSystem:getFieldAggregate(d)
         if d.aggregateState == "UNAVAILABLE" then return nil end
         return d.moisture
     end
+    -- #282: a client with the zone store reads the field value the server sent.
+    -- Its own relief cells are never the field's value (they never travel and
+    -- start from the synced value on their own).
+    if self:_isRemoteClient() and type(d.moisture) == "number" then
+        return d.moisture
+    end
     if d.cellCount ~= nil and d.cellCount > 0 then
-        return d.cellSum / d.cellCount
+        return self:_zoneAggregate(d)
     end
     return d.moisture
 end
 
---- RSF-F245 item 2: today's cell-mean-or-scalar, whatever the mode. Only ZONE
---- paths and the seed base use it; it is never a read.
-function SoilMoistureSystem:_fallbackAggregate(d)
+--- #282: a multiplayer client: it has a client and no server of its own. A single
+--- player game and a dedicated server both have g_server.
+function SoilMoistureSystem:_isRemoteClient()
+    return g_server == nil and g_client ~= nil
+end
+
+--- #282: the field's area in m2 from the engine's field size, or nil when it is
+--- not known (a record built without it, or a field with no size). Callers then
+--- keep the cell mean.
+function SoilMoistureSystem:_fieldAreaM2(d)
+    local a = d ~= nil and d.areaM2 or nil
+    if type(a) == "number" and a == a and a > 0 and a < math.huge then return a end
+    return nil
+end
+
+--- #282: the value the ground of this field that has no cell reads and takes.
+--- With no cell it is the field value itself. With cells it is the stored
+--- background; a record that has cells and no stored background (an old save, or
+--- a record built by hand) uses the field value, which is what an old save did
+--- with its saved value.
+function SoilMoistureSystem:_background(d)
     if d == nil then return nil end
-    if d.cellCount ~= nil and d.cellCount > 0 then
-        return d.cellSum / d.cellCount
+    local n = d.cellCount or 0
+    if n > 0 then
+        if type(d.background) == "number" then return d.background end
+        if type(d.moisture) == "number" then return d.moisture end
+        return d.cellSum / n
     end
     if type(d.moisture) == "number" then return d.moisture end
     return nil
+end
+
+--- #282: fix the background at the moment the first cell appears. Before that
+--- the field value is the background, and it is the value of the whole field.
+function SoilMoistureSystem:_ensureBackground(d)
+    if (d.cellCount or 0) <= 0 then
+        if type(d.moisture) == "number" then d.background = d.moisture end
+    elseif type(d.background) ~= "number" then
+        d.background = self:_background(d)
+    end
+end
+
+--- #282: the field value on the zone store. The mean of the cells and the
+--- background, each weighted by its area inside the field outline. Cells count
+--- cellSize squared each (never more than the field), the background takes the
+--- rest. A moisture value is a depth of the same soil, so the area mean of the
+--- values is the mean in mm, then back to 0..1 by the same factor. With no area
+--- known, or cells that cover the whole field, the cell mean is the answer.
+function SoilMoistureSystem:_zoneAggregate(d, bg)
+    local n = d.cellCount or 0
+    if n <= 0 then return d.moisture end
+    local cellMean = d.cellSum / n
+    local area = self:_fieldAreaM2(d)
+    if area == nil then return cellMean end
+    local cs = self:getCellSize()
+    local cellsArea = n * cs * cs
+    if cellsArea >= area then return cellMean end
+    bg = bg or self:_background(d)
+    if bg == nil then return cellMean end
+    return (d.cellSum * cs * cs + bg * (area - cellsArea)) / area
+end
+
+--- RSF-F245 item 2: the value a new cell, a relief cell or the map's base coat
+--- starts from, whatever the mode. Only ZONE paths and the seed base use it; it
+--- is never a read. #282: with cells it is the background (the ground that has no
+--- cell), no longer the mean of the cells.
+function SoilMoistureSystem:_fallbackAggregate(d)
+    if d == nil then return nil end
+    return self:_background(d)
 end
 
 --- RSF-F245 item 2: the seed base. The fallback value, else the field's own
@@ -1606,6 +1700,7 @@ function SoilMoistureSystem:_writeCell(fieldId, cx, cz, newValue)
         -- New cell seeds from the field's CURRENT aggregate (brief 3.2). RSF-F245:
         -- through the fallback helper; with no value at all it seeds at newValue.
         local seed = self:_fallbackAggregate(d) or newValue
+        self:_ensureBackground(d)
         cell = { moisture = seed }
         row[cz] = cell
         d.cellCount = d.cellCount + 1
@@ -1614,6 +1709,7 @@ function SoilMoistureSystem:_writeCell(fieldId, cx, cz, newValue)
     local delta = newValue - cell.moisture
     cell.moisture = newValue
     d.cellSum = d.cellSum + delta
+    if not self:_isRemoteClient() then d.moisture = self:_zoneAggregate(d) end
     return self:getFieldAggregate(d)
 end
 
@@ -1663,13 +1759,21 @@ function SoilMoistureSystem:_writeFieldMoisture(fieldId, newValue)
     end
 
     if d.cellCount ~= nil and d.cellCount > 0 then
-        local delta = newValue - (self:_fallbackAggregate(d) or newValue)
+        -- #282: a field-wide set moves the ground with no cell and every cell by
+        -- the same amount, measured from the field value, so the field value
+        -- lands on newValue (up to the 0..1 clamp).
+        local current = self:_zoneAggregate(d) or newValue
+        local delta = newValue - current
+        local sum = 0
         for _, row in pairs(d.cells) do
             for _, cell in pairs(row) do
                 cell.moisture = math.max(0.0, math.min(1.0, cell.moisture + delta))
+                sum = sum + cell.moisture
             end
         end
-        d.cellSum = d.cellSum + delta * d.cellCount
+        d.cellSum = sum
+        d.background = math.max(0.0, math.min(1.0, self:_background(d) + delta))
+        newValue = self:_zoneAggregate(d, d.background) or newValue
     end
     self:_markAggregateCurrent(d, newValue)
     -- ZONE whole-field replacement is a readable mutation too.
@@ -1777,6 +1881,9 @@ function SoilMoistureSystem:materialiseRelief(fieldId)
     -- nothing honest to seed a cell from.
     local reliefSeed = self:_fallbackAggregate(d)
     if reliefSeed == nil then return end
+    -- #282: the ground with no cell keeps the value it has now; relief cells start
+    -- from it, so the field value does not move.
+    self:_ensureBackground(d)
     local materialised = 0
     for i = 1, count do
         if materialised >= SoilMoistureSystem.CELL_BACKSTOP_CAP then break end
@@ -1902,26 +2009,23 @@ function SoilMoistureSystem:_rawWaterStore(fieldId, x, z, gain)
 
     local cx, cz = self:worldToCell(x, z)
     local row = d.cells[cx]
-    if row == nil then
-        if (d.cellCount or 0) >= SoilMoistureSystem.CELL_BACKSTOP_CAP then
-            -- SCS-039 v2.1 (SDS 3.4): at the relief cap we cannot materialise a new
-            -- cell, but accepted water is NEVER discarded. Keep it as field-wide
-            -- pending so a later flush can spend it once cells free up. Pending-only
-            -- does not advance the readable revision.
-            d.mapPending = (d.mapPending or 0) + gain
-            return true
-        end
-        row = {}
-        d.cells[cx] = row
-    end
-    local cell = row[cz]
+    local cell = row and row[cz]
     if cell == nil then
         if (d.cellCount or 0) >= SoilMoistureSystem.CELL_BACKSTOP_CAP then
-            -- SCS-039 v2.1 (SDS 3.4): at the relief cap we cannot materialise a new
-            -- cell, but accepted water is NEVER discarded. Keep it as field-wide
-            -- pending so a later flush can spend it once cells free up. Pending-only
-            -- does not advance the readable revision.
-            d.mapPending = (d.mapPending or 0) + gain
+            -- #282: at the relief cap we cannot materialise a new cell. The water
+            -- lands on ground that has no cell, so it goes to the background of
+            -- the field, spread over the area the background covers (and, when
+            -- the cells cover the whole field, over the cells). It stays in the
+            -- soil; it no longer goes to the pending sub-step carry, which the
+            -- zone store never spends. With no field area known the old
+            -- pending carry stays. Accepted water is never discarded (SCS-039
+            -- v2.1 SDS 3.4); a ceiling at 1.0 is the soil's own limit.
+            if self:_waterToBackground(d, gain) then
+                if not self:_isRemoteClient() then d.moisture = self:_zoneAggregate(d) end
+                self:_advanceMoistureRevision()
+            else
+                d.mapPending = (d.mapPending or 0) + gain
+            end
             return true
         end
         local seed = self:_fallbackAggregate(d)
@@ -1931,6 +2035,13 @@ function SoilMoistureSystem:_rawWaterStore(fieldId, x, z, gain)
             -- landing on an invented 0; pending-only does not advance the revision.
             d.mapPending = (d.mapPending or 0) + gain
             return true
+        end
+        -- #282: the new cell starts from the background (what the ground had
+        -- before this water), not from the mean of the other cells.
+        self:_ensureBackground(d)
+        if row == nil then
+            row = {}
+            d.cells[cx] = row
         end
         cell = { moisture = seed }
         row[cz] = cell
@@ -1949,10 +2060,45 @@ function SoilMoistureSystem:_rawWaterStore(fieldId, x, z, gain)
     -- Esc field table and CropStressNetworkSyncBridge:serializeFields both paint
     -- the raw d.moisture scalar. Without this line water lands, cells rise, and
     -- every surface the player actually looks at keeps showing the old number.
-    d.moisture = self:getFieldAggregate(d)
+    -- #282: the value is the area-weighted field value, computed here and not read
+    -- back through getFieldAggregate.
+    if not self:_isRemoteClient() then d.moisture = self:_zoneAggregate(d) end
     -- ZONE positional water moved readable ground: advance the revision and
     -- return the accept receipt.
     self:_advanceMoistureRevision()
+    return true
+end
+
+--- #282: water that reaches ground with no cell and no cell can be made (the cap).
+--- gain is the depth the write would have given one cell of cellSize squared. The
+--- water raises the background by gain * cellArea / backgroundArea (at most to
+--- 1.0). When the cells already cover the whole field there is no background
+--- ground, and the water spreads over the cells. Returns false when the field
+--- area is not known: the caller keeps the old carry.
+function SoilMoistureSystem:_waterToBackground(d, gain)
+    local area = self:_fieldAreaM2(d)
+    if area == nil then return false end
+    local n = d.cellCount or 0
+    local cs = self:getCellSize()
+    local cellArea = cs * cs
+    local bgArea = area - n * cellArea
+    if bgArea > 0 then
+        local bg = self:_background(d)
+        if bg == nil then return false end
+        d.background = math.max(0.0, math.min(1.0, bg + gain * cellArea / bgArea))
+    elseif n > 0 then
+        local share = gain / n
+        local sum = 0
+        for _, r in pairs(d.cells) do
+            for _, c in pairs(r) do
+                c.moisture = math.max(0.0, math.min(1.0, c.moisture + share))
+                sum = sum + c.moisture
+            end
+        end
+        d.cellSum = sum
+    else
+        return false
+    end
     return true
 end
 
@@ -2907,7 +3053,9 @@ function SoilMoistureSystem:settleDaily(boundariesCrossed)
                 end
             end
             d.cellSum = sum
-            d.moisture = sum / d.cellCount
+            -- #282: the spread moves water among the cells only; the ground with
+            -- no cell keeps its value, so the water of a strip stays in the strip.
+            if not self:_isRemoteClient() then d.moisture = self:_zoneAggregate(d) end
         end
     end
     self._lastSettledDay = (g_currentMission ~= nil and g_currentMission.environment ~= nil

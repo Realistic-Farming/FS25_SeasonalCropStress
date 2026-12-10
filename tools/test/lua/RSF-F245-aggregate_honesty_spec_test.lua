@@ -225,7 +225,8 @@ group("G aggregate helpers", function()
     e.moisture = 0.41
     T.eq("G5d a scalar beats the last-known value", sys:_seedBase(e), 0.41)
     e.cells, e.cellCount, e.cellSum = { [0] = { [0] = { moisture = 0.2 } } }, 1, 0.2
-    T.eq("G5e cells beat the scalar", sys:_seedBase(e), 0.2)
+    -- #282: the base is the ground with no cell (the background), not the cell mean.
+    T.eq("G5e the background (the scalar here) beats the cells", sys:_seedBase(e), 0.41)
 end)
 
 -- =====================================================================
@@ -323,7 +324,8 @@ group("S seed and marking pass", function()
     T.eq("S2b a field with no base is not painted", F245H.count(grid, F245H.rawOf(0.5)), 0)
     T.eq("S2c and has no current value", state(d2), "UNAVAILABLE:NO_CURRENT_VALUE")
     T.eq("S2d nor a seeded flag", sys._mapSeeded[2], nil)
-    T.ok("S2e a field with cells takes the cell mean as base", F245H.count(grid, F245H.rawOf(0.8)) == 0)
+    -- #282: the base coat is the background; the cell is stamped over it.
+    T.ok("S2e a field with cells takes the background as base", F245H.count(grid, F245H.rawOf(0.8)) > 0)
 
     sys, vm, grid = F245H.newSystem({ ready = false })
     F245H.addField(sys, 1, SQ, 0.3)
