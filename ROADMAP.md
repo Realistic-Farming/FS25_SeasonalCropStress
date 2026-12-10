@@ -282,3 +282,12 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-262-mower_drought_loss_entry_test.lua`, 71 of 71 (without the 2026-12-10 change it fails 5 rows); battery `tools/test/mutate_scs262_mower_loss.py`, 19 of 19 killed; full suite 4008 assertions, 0 failed, 94 files.
 - [x] In game (FS25 1.25.1.0, single player, stress set to 1.0 on a test segment against stress-0 segments): a mower from the savegame, a spawned mower and a mower bought in the shop each gave 0.70 of the litres per cut area (development: about 1.0); after a save and reload 0.70; with Soil Fertilizer 0.70; with Precision Farming 0.70; with the gate locked about 1.0 (that gate no longer exists, R-106). A direct-cut forage header takes one reduction (the cutter's), not two.
 - [~] Not proved: multiplayer; a contract mowing job; alfalfa and clover (no map on the test machine has them); the size of a real loss in normal play (it needs the water model).
+
+## 2026-12-09: irrigation schedules are saved under the pivot's unique id (#265)
+
+- [x] A schedule was saved under placeable.id, a run-time id that can change between loads, so a load could miss the pivot and leave its schedule at the default. The save now also writes the placeable's unique id, which the game keeps across loads: `irrigation.system#uniqueId` in the XML file, `uniqueId` in the state table that StateLedger and the own save file carry. The load finds the pivot by it and activates the live id.
+- [x] A saved unique id must match exactly. If no pivot has it (the pivot was sold) nothing is restored, so a schedule never lands on another pivot that took over the old run-time id.
+- [x] Saves written before this change have no unique id and restore by the run-time id they were saved under, as before. They keep the old fault until the first save with this change writes the unique id.
+- [x] Tests: a new bar goes through main.lua's entry and the real save and load paths, 113 of 113 (development fails 68 of its rows); a battery of 9 mutants, all killed.
+- [~] In game (owed): the TESTING row for this PR.
+- SaveLoadHandler.lua is already over the 1,500-line file rule and this adds about 40 lines. Splitting it is its own item.

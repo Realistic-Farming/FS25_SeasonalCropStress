@@ -279,3 +279,11 @@
 - [x] #263: merged 2026-12-09; the land gate is now in `mowerKeepFor` (checked at the cut).
 - [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check on the water model (#277 decision 2).
 - [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).
+
+## 2026-12-09: irrigation schedules by unique id (#265)
+
+- [x] src/SaveLoadHandler.lua: `systemUniqueId` and `resolveIrrigationSystem`; the unique id is written and read on the XML path and carried in `buildStateTable`; the restore activates the live id.
+- [x] Tests: SCS-265-irrigation_unique_id_entry_test.lua, 113 of 113, through the real registration, save and load of two sessions (development fails 68). Battery 9 of 9 killed.
+- [~] In game (owed, TESTING row for this PR): set a schedule on a pivot, save, load a save in which its run-time id changed, and read the schedule back.
+- [ ] Not tested: the engine's own `getUniqueId` and XMLFile, a real StateLedger, multiplayer, and an own file and a ledger copy that disagree on one pivot.
+- [ ] Split SaveLoadHandler.lua (over 1,500 lines).
