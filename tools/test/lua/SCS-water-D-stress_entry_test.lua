@@ -206,6 +206,26 @@ group("d4 100 hours at moisture 0.10: each hour adds (Tp - Ta) x m, no extra div
     T.near("d4 Ta above Tp: D does not fall", select(2, sums7()), d, 1e-12)
 end)
 
+-- Part B's Tp and Ta are already the span totals x f; part D must not apply f again.
+group("d4 f is not applied again: at 10 days per month the sums are part B's totals as given", function()
+    start()
+    freshDryMaize(0)
+    S273.setClock(5, 5, 6, 10)
+    T.ok("d4 f is not 1 here", W.currentTimeFactor() > 3)
+    local realSoilHour = soil.hourlyUpdate
+    soil.hourlyUpdate = function(self, ...)
+        local r = realSoilHour(self, ...)
+        self.fieldData[7].lastTp, self.fieldData[7].lastTa = 2.0, 1.0
+        return r
+    end
+    local ok, err = pcall(tick, 1)
+    soil.hourlyUpdate = realSoilHour
+    if not ok then error(err, 0) end
+    local tp, d = sums7()
+    T.near("d4 sumTp is part B's Tp, not x f", tp, 2.0, 1e-12)
+    T.near("d4 sumD is part B's shortfall (Ky 1.0), not x f", d, 1.0, 1e-12)
+end)
+
 -- ---- criterion 5: the 100 mm floor -------------------------------------------------------
 group("d5 floor: the first ~10 mm of Tp all short on maize read 10 %, not 30 %", function()
     start()
