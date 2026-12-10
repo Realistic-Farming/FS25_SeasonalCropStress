@@ -259,3 +259,12 @@
 - [x] Bar 23 of 23, battery 8 of 8, in game (development: saved header 1.012, FAIL; branch: saved 0.739, spawned 0.728, bought 0.746, second harvest after reload 0.724, with Soil Fertilizer 0.724; a test-only double-cut build 0.496, FAIL).
 - [ ] A vehicle that loads after the install, of a type that Layer 2 does not see as a cutter (no `specializationsByName.cutter`), keeps the old stored pointer until the next mission start. This was also true before.
 - [~] Owed: multiplayer; a contract harvest; a second savegame in one game process; StockGuard in the chain in game (it refused to load in the test save).
+
+## 2026-12-03: crop water use, FAO-56 Kcb (#249)
+
+- [x] `src/CropCoefficient.lua` (new, sourced in `main.lua` before `SoilMoistureSystem.lua`): the Kcb table (FAO-56 Table 17), the stage curve from growth state 1 to the ripe state, and `forField`, which reads the crop through `CropStressModifier.readFieldCrop` (the held `field.fieldState` only on the offline bench or for a field with no read point).
+- [x] `src/SoilMoistureSystem.lua`: `hourlyUpdate` multiplies only the transpiration share by Kcb; the debug line shows `kcb=`. `src/WeatherIntegration.lua`: `getMoistureForecast` uses the same split.
+- [x] Bar 109 of 109, battery 29 of 29, full suite 3602 of 3602 (on development with #266 and #267).
+- [x] In game: the water-loss A/B 8 of 8 (development 5 of 8); one season on owned field 43 (real planter, real growth): 12 of 12 set-up, live-read and Kcb checks pass.
+- [~] Owed: a multiplayer client check.
+- [ ] Known limits: one sample point per field (the live read); the forecast uses the crop and the stage of today for all days.
