@@ -263,10 +263,10 @@
 ## 2026-12-06: the mower drought-loss hook (#262)
 
 - [x] `src/CropStressModifier.lua`: `installMowerHook` (three layers looked up at call time: the `Mower` work-area events open a frame, `FSDensityMapUtil.updateMowerArea` notes a forage cut, `g_currentMission.getHarvestScaleMultiplier` applies the keep factor once), `mowerKeepFor`, `MOWER_FORAGE`, the `[MowerDiag]` line (normal-play reasons once per session).
-- [x] `main.lua`: the install at every `Mission00.onStartMission`, a frame-update backstop, a frame sweep, and the cleanup on `FSBaseMission.delete`. `src/ReleaseGate.lua`: the `forage_mower_loss` row. `CLAUDE.md`: the hook row.
-- [x] Bar 67 of 67, battery 19 of 19. In game: saved, spawned and bought mower 0.70, reload, Soil Fertilizer and Precision Farming 0.70, gate locked 1.0.
-- [ ] Remove the `forage_mower_loss` gate row in the release that ships the water model.
-- [ ] #264 must ship with this: without a reset at regrowth, grass stress adds up over every cut.
-- [ ] #263: whichever merges second adds its land gate to `mowerKeepFor`.
-- [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check.
+- [x] `main.lua`: the install at every `Mission00.onStartMission`, a frame-update backstop, a frame sweep, and the cleanup on `FSBaseMission.delete`. `CLAUDE.md`: the hook row. (The `forage_mower_loss` ReleaseGate row of the first version is removed, R-106.)
+- [x] Bar 71 of 71, battery 19 of 19. In game (first version): saved, spawned and bought mower 0.70, reload, Soil Fertilizer and Precision Farming 0.70.
+- [x] The `forage_mower_loss` gate row is removed: the mower loss ships live (R-106, 2026-12-10).
+- [x] #264 must ship with this: merged 2026-12-10 (`cec76fd`).
+- [x] #263: merged 2026-12-09; the land gate is now in `mowerKeepFor` (checked at the cut).
+- [ ] Alfalfa and clover: add them to `MOWER_FORAGE` once Tyson answers #277 decision 2 (grass only until the water model, or now).
 - [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).

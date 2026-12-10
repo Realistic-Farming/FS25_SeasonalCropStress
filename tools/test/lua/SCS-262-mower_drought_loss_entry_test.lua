@@ -41,10 +41,10 @@ Permission = Permission or { MASTER_USER = 1 }
 Utils.overwrittenFunction = Utils.overwrittenFunction or function(oldFunc, newFunc)
     return function(self, ...) return newFunc(self, oldFunc, ...) end
 end
--- The engine's Utils.prependedFunction: the new function first, then the old one with the
--- same arguments, returning the old one's values.
+-- The engine's Utils.prependedFunction (Utils.lua:387-393): the new function first, then the
+-- old one with the same arguments. It returns nothing (raiseEvent drops returns anyway).
 Utils.prependedFunction = Utils.prependedFunction or function(oldFunc, newFunc)
-    return function(...) newFunc(...); return oldFunc(...) end
+    return function(...) newFunc(...); oldFunc(...) end
 end
 
 -- ---- fruits ------------------------------------------------------------------------
@@ -208,7 +208,7 @@ group("E0 entry", function()
     T.ok("E0 onStartMission wrapped the mower cut (FSDensityMapUtil.updateMowerArea)", FSDensityMapUtil.updateMowerArea ~= ORIG.U)
     T.ok("E0 onStartMission wrapped the mission's harvest multiplier", rawget(mission, "getHarvestScaleMultiplier") ~= nil)
     T.ok("E0 onStartMission wrapped the mower work-area events", Mower.onStartWorkAreaProcessing ~= ORIG.S and Mower.onEndWorkAreaProcessing ~= ORIG.E)
-    T.ok("E0 the release gate has a row for the mower loss", ReleaseGate.EXPERIMENTAL.forage_mower_loss ~= nil)
+    T.ok("E0 the release gate has no row for the mower loss (R-106: it ships live)", ReleaseGate.EXPERIMENTAL.forage_mower_loss == nil)
 end)
 
 local SPAWNED = loadMower({ area(100, 100, 109, 101.5) })   -- spawned after the install
@@ -321,7 +321,7 @@ group("A6 the context is used once, and only inside a mower frame", function()
     T.near("A6 and the context is gone after it", second, 1.5, 1e-9)
 end)
 
-group("A7 A8 server only, switch, release gate", function()
+group("A7 A8 server only, switch, no release gate", function()
     stress(7, 0.5)
     local s
     local server = g_server
@@ -334,15 +334,12 @@ group("A7 A8 server only, switch, release gate", function()
     T.near("A8 SCS switched off: unchanged", s[1], full(GRASS), 1e-9)
     mgr.settings.enabled = true
     optIn(false)
-    mission.time = mission.time + 2500    -- past the 2 s diagnostic throttle of earlier rows
     quiet(function() s = tick(SAVED) end)
-    T.near("A8 the release gate is locked (experimental systems off, the default): unchanged", s[1], full(GRASS), 1e-9)
-    T.eq("A8 the gate says why in the log, once", logCount("locked by the release gate"), 1)
-    quiet(function() for _ = 1, 3 do mission.time = mission.time + 2500; tick(SAVED) end end)
-    T.eq("A8 and not again: the locked gate is normal play (no log spam)", logCount("locked by the release gate"), 1)
+    T.near("A8 experimental systems off (the default): the loss applies, x 0.85 (R-106: no release gate)", s[1] / full(GRASS), 0.85, 1e-9)
+    T.eq("A8 and nothing in the log says the loss is locked", logCount("locked by the release gate"), 0)
     optIn(true)
     quiet(function() s = tick(SAVED) end)
-    T.near("A8 opted in again: x 0.85", s[1] / full(GRASS), 0.85, 1e-9)
+    T.near("A8 experimental systems on: the same, x 0.85", s[1] / full(GRASS), 0.85, 1e-9)
 end)
 
 group("A8b owner farm", function()
@@ -353,6 +350,26 @@ group("A8b owner farm", function()
     quiet(function() s = tick(SAVED) end)
     T.near("A8b farmland owned by farm 2 while the host farm is 1: the loss applies", s[1] / full(GRASS), 0.85, 1e-9)
     g_farmlandManager.getFarmlandOwner = realOwner
+end)
+
+group("A8d mission and NPC land takes no loss (R-87, R-99), checked at the cut", function()
+    stress(7, 0.5)
+    local fm = g_farmlandManager
+    local s
+    fm.farmlandMapping = { [7] = 1 }
+    quiet(function() s = tick(SAVED) end)
+    T.near("A8d farmland 7 owned by farm 1: the loss applies, x 0.85", s[1] / full(GRASS), 0.85, 1e-9)
+    fm.farmlandMapping = { [7] = 0 }
+    quiet(function() s = tick(SAVED) end)
+    T.near("A8d farmland 7 with no owning farm (0): unchanged, with stress 0.5", s[1], full(GRASS), 1e-9)
+    fm.farmlandMapping = {}
+    quiet(function() s = tick(SAVED) end)
+    T.near("A8d farmland 7 absent from the mapping (NPC land): unchanged", s[1], full(GRASS), 1e-9)
+    T.near("A8d the stress is still 0.5: the cut does not clear it, the hourly read does", mgr.stressModifier.fieldStress[7], 0.5, 1e-9)
+    local n = logCount("mission or NPC land, no loss")
+    quiet(function() for _ = 1, 3 do mission.time = mission.time + 2500; tick(SAVED) end end)
+    T.ok("A8d the reason is normal play: logged at most once, no spam", logCount("mission or NPC land, no loss") <= math.max(n, 1))
+    fm.farmlandMapping = nil
 end)
 
 group("A8c alfalfa and clover wait for their normal-year check", function()

@@ -850,10 +850,6 @@ end
 -- model; until then their screen estimate is not matched by the cut (#262).
 CropStressModifier.MOWER_FORAGE = { grass = true }
 
--- The release-gate row (ReleaseGate.EXPERIMENTAL) that holds the mower loss back until
--- the water model ships.
-CropStressModifier.MOWER_RELEASE_ROW = "forage_mower_loss"
-
 -- The layers this mod installed: function -> true. Weak keys, so a dropped function goes.
 CropStressModifier._mowerWrappers = CropStressModifier._mowerWrappers or setmetatable({}, { __mode = "k" })
 -- The mission the mower hook last finished installing on (the frame-update retry stops then).
@@ -901,12 +897,16 @@ function CropStressModifier.mowerKeepFor(fruitTypeIndex, x, z)
         return 1, "manager not initialized"
     end
     if mgr.isSwitchedOff ~= nil and mgr:isSwitchedOff() then return 1, "SCS switched off" end
-    if ReleaseGate ~= nil and type(ReleaseGate.isSystemLive) == "function"
-       and not ReleaseGate.isSystemLive(CropStressModifier.MOWER_RELEASE_ROW) then
-        return 1, "locked by the release gate (experimental systems off)"
-    end
     local fieldId = CropStressModifier.getFieldIdAtPosition(x, z)
     if fieldId == nil then return 1, "no farmland resolved at the cut" end
+    -- A mission or NPC field has no owning farm and cannot be irrigated, so a cut there
+    -- takes no loss (R-87, R-99); the same check as the cutter's. The hourly clear runs
+    -- only for a field the hour reads, so it is not enough on its own.
+    if mgr.isFarmlandPlayerOwned ~= nil
+       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
+       and not mgr.isFarmlandPlayerOwned(fieldId) then
+        return 1, "mission or NPC land, no loss", fieldId
+    end
     local field = mgr.fieldById ~= nil and mgr.fieldById[fieldId] or nil
     if field == nil then return 1, "no field on this farmland", fieldId end
     local sm = mgr.stressModifier
@@ -938,11 +938,11 @@ local function noteMowerCut(fruitTypeIndex, changedArea, xw, zw, xh, zh)
     CropStressModifier._mowerCut = { fruit = fruitTypeIndex, x = (xw + xh) / 2, z = (zw + zh) / 2, vehicle = vehicle }
 end
 
--- Reasons that are normal play (the gate is locked by default, most grass has no stress):
+-- Reasons that are normal play (most grass has no stress, and mission land takes no loss):
 -- logged once per session each, then only with debug on. Any other reason is logged at
 -- most once per 2 s per vehicle, as the cutter's [HarvestDiag].
 CropStressModifier.MOWER_QUIET_REASONS = {
-    ["locked by the release gate (experimental systems off)"] = true,
+    ["mission or NPC land, no loss"] = true,
     ["SCS switched off"] = true,
     ["stress at or below 0.01"] = true,
     ["the field's crop is not the mowed fruit"] = true,
