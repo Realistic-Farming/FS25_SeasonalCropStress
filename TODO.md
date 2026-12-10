@@ -244,6 +244,31 @@
 - [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
 - [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
 
+## 2026-12-09: stress reset on the next crop or regrowth
+
+- [x] src/CropStressModifier.lua: lastGrowthState per field; CropStressModifier.isTerminalState (the fruit type's cut states, rolledCutState and witheredState); the reset runs before the window check and is cleared on no crop, on a crop change and in resetStress.
+- [x] Tests: new bar SCS-264-stress_restart_entry_test.lua from main.lua's entry and the hour over g_fieldManager, 84 of 84 (development fails 17); state numbers from the base-game foliage XML for maize, grass, sugar beet, potato and wheat. Battery of 8 mutants, 8 killed.
+- [~] In game (owed, TESTING row 660): the yield cut holds on every pass of one harvest, including sugar beet or potato; the next sowing and a grass regrowth start from 0; an untouched field keeps its stress.
+- [ ] One stress per mowed part of a grass field: #278.
+- [ ] Not saved: the remembered growth state (see ROADMAP.md).
+
+## 2026-12-06: the stored work area pointer of saved headers (#271)
+
+- [x] `src/CropStressModifier.lua`: new `CropStressModifier.wrapCutterWorkAreas()` (Layer 4); `installHarvestHook` runs it at the first install and at each later call; the wrapper factory is at file level; a re-entry flag on the vehicle (set only by a ready wrapper, cleared under `pcall`) keeps one cut per pass; a weak-keyed set of the wrappers; wrong comments corrected.
+- [x] `main.lua`: `Mission00.onStartMission` calls `installHarvestHook()` with no flag check. `CLAUDE.md`: the two harvest hook rows corrected.
+- [x] Bar 23 of 23, battery 8 of 8, in game (development: saved header 1.012, FAIL; branch: saved 0.739, spawned 0.728, bought 0.746, second harvest after reload 0.724, with Soil Fertilizer 0.724; a test-only double-cut build 0.496, FAIL).
+- [ ] A vehicle that loads after the install, of a type that Layer 2 does not see as a cutter (no `specializationsByName.cutter`), keeps the old stored pointer until the next mission start. This was also true before.
+- [~] Owed: multiplayer; a contract harvest; a second savegame in one game process; StockGuard in the chain in game (it refused to load in the test save).
+
+## 2026-12-03: crop water use, FAO-56 Kcb (#249)
+
+- [x] `src/CropCoefficient.lua` (new, sourced in `main.lua` before `SoilMoistureSystem.lua`): the Kcb table (FAO-56 Table 17), the stage curve from growth state 1 to the ripe state, and `forField`, which reads the crop through `CropStressModifier.readFieldCrop` (the held `field.fieldState` only on the offline bench or for a field with no read point).
+- [x] `src/SoilMoistureSystem.lua`: `hourlyUpdate` multiplies only the transpiration share by Kcb; the debug line shows `kcb=`. `src/WeatherIntegration.lua`: `getMoistureForecast` uses the same split.
+- [x] Bar 109 of 109, battery 29 of 29, full suite 3602 of 3602 (on development with #266 and #267).
+- [x] In game: the water-loss A/B 8 of 8 (development 5 of 8); one season on owned field 43 (real planter, real growth): 12 of 12 set-up, live-read and Kcb checks pass.
+- [~] Owed: a multiplayer client check.
+- [ ] Known limits: one sample point per field (the live read); the forecast uses the crop and the stage of today for all days.
+
 ## 2026-12-09: irrigation schedules by unique id (#265)
 
 - [x] src/SaveLoadHandler.lua: `systemUniqueId` and `resolveIrrigationSystem`; the unique id is written and read on the XML path and carried in `buildStateTable`; the restore activates the live id.

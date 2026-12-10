@@ -55,6 +55,8 @@ source(modDir .. "src/maps/CropStressValueMap.lua")
 source(modDir .. "src/SoilFineSnapshot.lua")
 
 -- Core simulation
+-- SCS-249: the FAO-56 crop coefficient. SoilMoistureSystem reads it each hour.
+source(modDir .. "src/CropCoefficient.lua")
 source(modDir .. "src/SoilMoistureSystem.lua")
 -- SCS-T7: spreadLitres, one write per moisture cell for a machine's footprint
 -- (adds methods to SoilMoistureSystem, so it loads right after it).
@@ -507,10 +509,13 @@ end)
 -- silently doing nothing for the rest of the session. installHarvestHook() sets
 -- harvestHookInstalled only on success, so the retry costs one boolean test per frame
 -- once it lands, and a genuine "Cutter absent" case still logs its reason.
+--
+-- Called at every mission start, with no flag check here: the savegame's vehicles
+-- loaded before this point, so the work area pointers they stored at load hold no
+-- wrapper. installHarvestHook() wraps those pointers at each call (Layer 4) and
+-- installs Layers 1 to 3 one time only.
 Mission00.onStartMission = Utils.appendedFunction(Mission00.onStartMission, function(self, ...)
-    if not CropStressModifier.harvestHookInstalled then
-        CropStressModifier.installHarvestHook()
-    end
+    CropStressModifier.installHarvestHook()
 end)
 
 -- 8. Multiplayer: send initial state to new client
