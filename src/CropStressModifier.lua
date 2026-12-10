@@ -18,6 +18,18 @@
 CropStressModifier = CropStressModifier or {}
 CropStressModifier.__index = CropStressModifier
 
+-- ============================================================
+-- LOGGING HELPER
+-- g_logManager may be nil during early load; fall back to print().
+-- ============================================================
+local function csLog(msg)
+    if g_logManager ~= nil then
+        g_logManager:devInfo("[CropStress]", msg)
+    else
+        print("[CropStress] " .. tostring(msg))
+    end
+end
+
 -- Maximum yield reduction at stress = 1.0 (full stress).
 --
 -- 0.30 is the GENTLE END of the existing 0.30-0.75 settings clamp, ruled by Arissani
@@ -42,25 +54,44 @@ CropStressModifier.WATERLOG_STRESS_RATE = 0.001
 -- never by indexing this table directly: it lowercases and resolves aliases.
 -- SCS-T1: FS25 names these MAIZE / SOYBEAN / RICELONGGRAIN (MoreRealistic_FS25 and
 -- FS25_CombineXP data/fruitTypes.xml). The old corn / soybeans keys never matched.
+--
+-- #251: a window with a `span` runs from the stage just before flowering (stem
+-- extension, bud, tuber initiation) to the last green state before ripe: the stages
+-- where a water deficit costs the most yield (FAO-33). The span is written as foliage
+-- state NAMES and resolved to the state numbers of the loaded fruit type
+-- (isInCriticalWindow), so a map that renumbers or skips states still meets it.
+-- `stages` is then only the fallback for a fruit type that does not define the names;
+-- for a crop with a span it holds the numbers the span gives on the base-game table
+-- (data/foliage/<crop>/<crop>.xml, FS25 1.25.1.0). Base-game calendar of each span
+-- (growth rules apply at the end of a period): wheat sown in early autumn is in it from
+-- mid spring to early summer, maize sown in mid spring from mid to late summer.
+-- Maize is the one exception to "last green state": its span ends at harvestReadyGreen
+-- (silking and early grain fill) and leaves out harvestReadyGreen2 (late dent), where a
+-- deficit costs little.
+-- Crops without a span keep their numeric windows, unchanged.
+local CEREAL_SPAN = { first = "greenMiddle2", last = "greenBig2" }
 CropStressModifier.CROP_WINDOWS = {
     -- Base game crops
-    wheat        = { stages = {3,4,5},   criticalMoisture = 0.35, stressRatePerHour = 0.003 },
-    barley       = { stages = {3,4,5},   criticalMoisture = 0.30, stressRatePerHour = 0.003 },
-    maize        = { stages = {4,5},     criticalMoisture = 0.40, stressRatePerHour = 0.006 },
-    canola       = { stages = {2,3},     criticalMoisture = 0.45, stressRatePerHour = 0.005 },
-    sunflower    = { stages = {3,4,5},   criticalMoisture = 0.30, stressRatePerHour = 0.002 },
-    soybean      = { stages = {4,5},     criticalMoisture = 0.40, stressRatePerHour = 0.004 },
+    wheat        = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.35, stressRatePerHour = 0.003 },
+    barley       = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.30, stressRatePerHour = 0.003 },
+    maize        = { stages = {4,5},     span = { first = "greenBig", last = "harvestReadyGreen" }, criticalMoisture = 0.40, stressRatePerHour = 0.006 },
+    canola       = { stages = {6,7,8},   span = CEREAL_SPAN, criticalMoisture = 0.45, stressRatePerHour = 0.005 },
+    sunflower    = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.30, stressRatePerHour = 0.002 },
+    soybean      = { stages = {4,5,6},   span = CEREAL_SPAN, criticalMoisture = 0.40, stressRatePerHour = 0.004 },
     sugarbeet    = { stages = {2,3,4},   criticalMoisture = 0.50, stressRatePerHour = 0.005 },
-    potato       = { stages = {2,3,4},   criticalMoisture = 0.55, stressRatePerHour = 0.006 },
-    -- Small grains
-    oat          = { stages = {3,4,5},   criticalMoisture = 0.30, stressRatePerHour = 0.003 },
-    rye          = { stages = {3,4,5},   criticalMoisture = 0.25, stressRatePerHour = 0.002 },
-    spelt        = { stages = {3,4,5},   criticalMoisture = 0.35, stressRatePerHour = 0.003 },
-    triticale    = { stages = {3,4,5},   criticalMoisture = 0.30, stressRatePerHour = 0.003 },
+    potato       = { stages = {4,5},     span = { first = "greenMiddle", last = "greenBig" }, criticalMoisture = 0.55, stressRatePerHour = 0.006 },
+    -- Small grains (rye, spelt and triticale are not base-game crops: the wheat span)
+    oat          = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, criticalMoisture = 0.30, stressRatePerHour = 0.003 },
+    rye          = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.25, stressRatePerHour = 0.002 },
+    spelt        = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.35, stressRatePerHour = 0.003 },
+    triticale    = { stages = {5,6,7},   span = CEREAL_SPAN, criticalMoisture = 0.30, stressRatePerHour = 0.003 },
     -- Drought-tolerant row crops
-    sorghum      = { stages = {3,4,5},   criticalMoisture = 0.25, stressRatePerHour = 0.002 },
+    sorghum      = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, criticalMoisture = 0.25, stressRatePerHour = 0.002 },
     millet       = { stages = {3,4,5},   criticalMoisture = 0.25, stressRatePerHour = 0.002 },
-    -- High-water row crops
+    -- High-water row crops. Rice is not changed by #251: base-game rice grows in flooded
+    -- paddies with the engine's own water rules (rice.xml min/maxWaterLitersPerSqm), which
+    -- this mod's soil moisture does not model. Its window needs its own review (its
+    -- state 5 is harvestReady, so {3,4,5} still holds the ripe state).
     rice         = { stages = {3,4,5},   criticalMoisture = 0.70, stressRatePerHour = 0.008 },
     ricelonggrain = { stages = {3,4,5},  criticalMoisture = 0.70, stressRatePerHour = 0.008 },
     sugarcane    = { stages = {3,4,5},   criticalMoisture = 0.55, stressRatePerHour = 0.006 },
@@ -116,11 +147,51 @@ function CropStressModifier.getCropWindow(name)
     return windows[key] or windows[CropStressModifier.CROP_WINDOW_ALIASES[key] or ""]
 end
 
+-- #251: resolved spans per upper-case fruit name: { first = n, last = n }, or false
+-- when the fruit type does not define a span name (then the numeric stages apply).
+-- Keyed by the FRUIT name, not the window key: an alias crop (winterwheat) resolves on
+-- its own fruit type. Cleared by resetWindowCache() (initialize: a new mission can have
+-- other fruit types).
+CropStressModifier._windowSpanCache = {}
+
+function CropStressModifier.resetWindowCache()
+    CropStressModifier._windowSpanCache = {}
+end
+
+--- The resolved span of a fruit's window, or nil when the numeric stages apply.
+local function resolvedSpan(name, window)
+    if window.span == nil or GrowthStageSpans == nil then return nil end
+    local key = name:upper()
+    local cache = CropStressModifier._windowSpanCache
+    local hit = cache[key]
+    if hit ~= nil then return hit or nil end
+    local ftm = g_fruitTypeManager
+    if ftm == nil or type(ftm.getFruitTypeByName) ~= "function" then return nil end
+    local ok, desc = pcall(ftm.getFruitTypeByName, ftm, key)
+    -- No fruit type of that name (yet): the numbers, and ask again next time.
+    if not ok or type(desc) ~= "table" then return nil end
+    local first, last = GrowthStageSpans.resolve(desc, window.span)
+    if first == nil then
+        cache[key] = false
+        csLog(string.format(
+            "Fruit type %s does not define the growth states %s to %s in that order; its drought window uses the state numbers {%s}",
+            key, tostring(window.span.first), tostring(window.span.last), table.concat(window.stages, ",")))
+        return nil
+    end
+    local span = { first = first, last = last }
+    cache[key] = span
+    return span
+end
+
 --- Whether growthState is one of the crop's critical stages.
 ---@return boolean inWindow, table|nil window
 function CropStressModifier.isInCriticalWindow(name, growthState)
     local window = CropStressModifier.getCropWindow(name)
-    if window == nil or growthState == nil then return false, window end
+    if window == nil or type(growthState) ~= "number" then return false, window end
+    local span = resolvedSpan(name, window)
+    if span ~= nil then
+        return growthState >= span.first and growthState <= span.last, window
+    end
     for _, s in ipairs(window.stages) do
         if growthState == s then return true, window end
     end
@@ -129,18 +200,6 @@ end
 
 -- Whether the harvest hook has been installed (static flag, module-level)
 CropStressModifier.harvestHookInstalled = false
-
--- ============================================================
--- LOGGING HELPER
--- g_logManager may be nil during early load; fall back to print().
--- ============================================================
-local function csLog(msg)
-    if g_logManager ~= nil then
-        g_logManager:devInfo("[CropStress]", msg)
-    else
-        print("[CropStress] " .. tostring(msg))
-    end
-end
 
 -- ============================================================
 -- THE CROP ON A FIELD NOW (#256)
@@ -245,6 +304,8 @@ function CropStressModifier:initialize()
     -- installed once per game process, so without this a second savegame loaded in the
     -- same session would never print its proof line.
     CropStressModifier._loggedFirstReduction = false
+    -- #251: resolve the drought window spans against this mission's fruit types.
+    CropStressModifier.resetWindowCache()
     -- The mower's own proof line (#262), re-armed the same way.
     CropStressModifier._loggedFirstMowerReduction = false
     CropStressModifier._mowerReasonLogged = {}
