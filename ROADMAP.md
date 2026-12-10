@@ -248,3 +248,12 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, 2 km map, 10 m cells and the 2 m map), this change against development: written / litres 1.0000 on cells and on the map (development 1.7540 and 0.0702), no cell written twice in a tick, the same cells on every tick while the gun turns 109 degrees, the jet and the work area on the sector axis within 1 degree. Two Rainstars cost 0.12 ms (cells) and 1.19 ms (map) for each 500 ms tick.
 - [~] Not proved: multiplayer, a dedicated server (the gun is found by its i3d mapping, which the server loads; offline test only), an 8 km map (20 m cells; offline test only).
 - [ ] Known, not in this change: the field value is the mean of the cells that exist, not of the field's ground, so the cells under one Rainstar set the value of a flat field. While the player sleeps, one Rainstar tick empties the tank.
+
+## 2026-12-09: irrigation schedules are saved under the pivot's unique id (#265)
+
+- [x] A schedule was saved under placeable.id, a run-time id that can change between loads, so a load could miss the pivot and leave its schedule at the default. The save now also writes the placeable's unique id, which the game keeps across loads: `irrigation.system#uniqueId` in the XML file, `uniqueId` in the state table that StateLedger and the own save file carry. The load finds the pivot by it and activates the live id.
+- [x] A saved unique id must match exactly. If no pivot has it (the pivot was sold) nothing is restored, so a schedule never lands on another pivot that took over the old run-time id.
+- [x] Saves written before this change have no unique id and restore by the run-time id they were saved under, as before. They keep the old fault until the first save with this change writes the unique id.
+- [x] Tests: a new bar goes through main.lua's entry and the real save and load paths, 113 of 113 (development fails 68 of its rows); a battery of 9 mutants, all killed.
+- [~] In game (owed): the TESTING row for this PR.
+- SaveLoadHandler.lua is already over the 1,500-line file rule and this adds about 40 lines. Splitting it is its own item.
