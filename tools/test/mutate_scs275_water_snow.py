@@ -85,6 +85,10 @@ MUTATIONS = [
     ('R4', 'partly frozen span lets rain in', 'SMS', [('    local shutRainMm = rainMm * shutShare\n', '    local shutRainMm = 0\n', 1)]),
     ('R5', "frozen hours' water not counted as runoff", 'SMS', [('runoffMm = runoffMm + shutFieldMm + (self.frozenRunoff[fieldId] or 0)', 'runoffMm = runoffMm + (self.frozenRunoff[fieldId] or 0)', 1)]),
     ('R6', 'invented rain on a season without rain slots', 'WI', [('        rainPerRainHour = 0   -- a season with no rain slots rains no water\n', '', 1)]),
+    ('R7', 'a light snow slot counts as a fraction of a snow hour', 'WW', [('                if scale > 0 then snowHours = snowHours + 1 end', '                snowHours = snowHours + math.min(1, scale)', 1)]),
+    ('R8', "a sleep reads the temperature at the hour's start", 'WW', [('(abs + 0.5) % 24)', 'abs % 24)', 1)]),
+    ('R9', 'the gate shuts before the first live tick', 'SMS', [('    if g_server ~= nil and not mgr.winterWater.live then return false end\n', '', 1)]),
+    ('R10', 'the part A reset keeps the gate runoff', 'MGR', [('    soil.frozenRunoff = {}\n', '', 1)]),
 ]
 
 
