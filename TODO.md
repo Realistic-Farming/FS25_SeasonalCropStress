@@ -244,6 +244,12 @@
 - [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
 - [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
 
+## 2026-12-03: drought windows (#251)
+
+- [x] `src/CropStressModifier.lua`: `CROP_WINDOWS` spans (wheat, barley, rye, spelt, triticale, canola, sunflower, soybean: greenMiddle2 to greenBig2; oat, sorghum, potato: greenMiddle to greenBig; maize: greenBig to harvestReadyGreen), numeric fallback; `isInCriticalWindow` resolves the span per fruit name (cache cleared in `initialize`); `src/utils/GrowthStageSpans.lua` (the same file as #253), sourced in `main.lua`; README crop table; `config/cropStressDefaults.xml` (documentation).
+- [x] Bar 40 of 40, battery 13 of 13, in game 10 of 10 (development 4 of 10).
+- [~] Owed: multiplayer client check.
+- [ ] Follow-ups: rice, long-grain rice, millet and sugarcane windows (rice and its ripe state 5; paddy water); spinach window holds state 1 (invisible); the Crop Consultant and the FarmTablet irrigation app do not read the window.
 ## 2026-12-09: stress reset on the next crop or regrowth
 
 - [x] src/CropStressModifier.lua: lastGrowthState per field; CropStressModifier.isTerminalState (the fruit type's cut states, rolledCutState and witheredState); the reset runs before the window check and is cleared on no crop, on a crop change and in resetStress.
