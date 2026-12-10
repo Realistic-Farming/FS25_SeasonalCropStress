@@ -10,7 +10,7 @@
 --   • schedule lookup only reports ACTIVE systems,
 --   • the heat-fold decision holds: getStress is moisture-only, heat lives on
 --     getTemperature / getEvaporativeDemand.
---!load: src/CropStressManager.lua
+--!load: src/CropStressModifier.lua, src/CropStressManager.lua
 
 local function newManager(overrides)
   local m = setmetatable({}, CropStressManager)
@@ -166,12 +166,12 @@ end
 -- "Yield eff." reflects OUR upstream drought cut as well as its own nutrient
 -- modifier. It must equal exactly what CropStressModifier's harvest hook applies.
 do
+  -- #248: the manager delegates to CropStressModifier:getYieldKeepFactor (the one
+  -- combined factor the harvest hook applies), so the double is the real modifier
+  -- with its state set directly. No heat or frost here: drought alone.
   local function fakeSM(stress, maxLoss, rw)
-    return {
-      rwModeActive   = rw or false,
-      getStress      = function(_self, fid) return stress[fid] or 0.0 end,
-      getMaxYieldLoss = function() return maxLoss end,
-    }
+    return setmetatable({ fieldStress = stress, maxYieldLoss = maxLoss, rwModeActive = rw or false },
+                        CropStressModifier)
   end
 
   -- No stress → full keep. Matches the harvest hook's keepFactor of 1.0.
@@ -194,9 +194,10 @@ do
   m = newManager({ stressModifier = fakeSM({ [1] = 1.0 }, 0.60, true) })
   T.near("keep: RW mode → 1.0 despite full stress", m:getYieldKeepFactor(1), 1.0)
 
-  -- Out-of-range inputs can never push the factor outside [0,1].
+  -- Out-of-range inputs can never push the factor outside [0,1], and (#248) the
+  -- loss never passes the configured maximum: keep >= 1 - maxLoss.
   m = newManager({ stressModifier = fakeSM({ [1] = 5.0 }, 0.60) })
-  T.near("keep: clamps at 0.0", m:getYieldKeepFactor(1), 0.0)
+  T.near("keep: never below 1 - maxLoss", m:getYieldKeepFactor(1), 0.40)
   m = newManager({ stressModifier = fakeSM({ [1] = -5.0 }, 0.60) })
   T.near("keep: clamps at 1.0", m:getYieldKeepFactor(1), 1.0)
 end

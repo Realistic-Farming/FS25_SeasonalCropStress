@@ -260,6 +260,17 @@
 - [ ] A vehicle that loads after the install, of a type that Layer 2 does not see as a cutter (no `specializationsByName.cutter`), keeps the old stored pointer until the next mission start. This was also true before.
 - [~] Owed: multiplayer; a contract harvest; a second savegame in one game process; StockGuard in the chain in game (it refused to load in the test save).
 
+## 2026-12-03: heat and frost stress (#248)
+
+- [x] `src/utils/GrowthStageSpans.lua` (new, sourced in `main.lua` before `CropStressModifier.lua`): resolves the stage spans by state name with `FruitTypeDesc:getGrowthStateByName`.
+- [x] `src/CropStressModifier.lua`: the stage tables, `processFieldTemperature` (reads the crop through `CropStressModifier.readFieldCrop`), `getHeatStress`, `getFrostStress`, `getYieldKeepFactor`; the harvest hook applies the combined keep. `src/WeatherIntegration.lua`: `getMeasuredTemp` (nil for the 15.0 placeholder). Save, StateLedger mirror, the init event and the NetworkSync payload carry heat and frost.
+- [x] Bar 134 of 134, battery 51 of 51, full suite 3627 of 3627 (on development with #266 and #267).
+- [x] In game: set growth states 13 of 13 (development 6 of 13), save and reload with StateLedger 7 of 7, one season on owned field 43 (real planter, real growth) 11 of 11.
+- [~] Owed: a multiplayer client check; a combine harvest in game.
+- [x] `README.md`: a short heat and frost section; the Max Yield Loss row names heat and frost; the `csSimulateHeat` row names heat.
+- [ ] Maintainer rulings: the stage mapping from the #248 thread; the values with no source (caps 0.30, heat rate 0.01 per hour, wet factor 0.5, frost rates); Not in this change: other crops' stage tables.
+- [x] Mission and NPC land: heat and frost apply there (R-99). Drought alone is gated by ownership (#263): the harvest, the PDA and Soil Fertilizer's forecast read one keep factor, and the crop tracking and its resets run on all land. Answered 2026-12-05 and built 2026-12-10 after the cold review of `98f7cc5`.
+- [ ] Open for Tyson: heat and frost build up per game hour with no month-length scaling (drought is scaled by 15 / daysPerPeriod, R-89, in #260); and the -11 C wheat and barley tillering threshold applies to winter cereals that stay in state 3 from autumn to late winter.
 ## 2026-12-03: crop water use, FAO-56 Kcb (#249)
 
 - [x] `src/CropCoefficient.lua` (new, sourced in `main.lua` before `SoilMoistureSystem.lua`): the Kcb table (FAO-56 Table 17), the stage curve from growth state 1 to the ripe state, and `forField`, which reads the crop through `CropStressModifier.readFieldCrop` (the held `field.fieldState` only on the offline bench or for a field with no read point).
