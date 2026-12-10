@@ -60,6 +60,7 @@ source(modDir .. "src/SoilFineSnapshot.lua")
 -- Core simulation
 -- SCS-249: the FAO-56 crop coefficient. SoilMoistureSystem reads it each hour.
 source(modDir .. "src/CropCoefficient.lua")
+source(modDir .. "src/WinterWater.lua")   -- part C: before SoilMoistureSystem
 source(modDir .. "src/SoilMoistureSystem.lua")
 -- SCS-T7: spreadLitres, one write per moisture cell for a machine's footprint
 -- (adds methods to SoilMoistureSystem, so it loads right after it).
@@ -109,6 +110,7 @@ source(modDir .. "src/events/CropStressSettingsSyncEvent.lua")
 source(modDir .. "src/events/CropStressMoistureInitEvent.lua")
 -- SCS-274: part B values of changed fields, hourly, when NetworkSync is absent
 source(modDir .. "src/events/CropStressFieldWaterEvent.lua")
+source(modDir .. "src/events/CropStressWinterStateEvent.lua")
 source(modDir .. "src/events/CropStressIrrigateNowEvent.lua")
 source(modDir .. "src/events/CropStressIrrigateNowResultEvent.lua")
 source(modDir .. "src/events/CropStressIrrigationStateEvent.lua")
@@ -353,6 +355,8 @@ Mission00.loadMission00Finished = Utils.appendedFunction(Mission00.loadMission00
         addConsoleCommand("csStatus",      "Print full system status to log",                              "consoleStatus",      g_csManager)
         addConsoleCommand("csSetMoisture", "Set field moisture: csSetMoisture <fieldId> <0.0-1.0>",        "consoleSetMoisture", g_csManager)
         addConsoleCommand("csSetLowerWater", "Set lower-layer water: csSetLowerWater <fieldId> <mm>",   "consoleSetLowerWater", g_csManager)
+        addConsoleCommand("csSetSnow", "Set the map snow water: csSetSnow <mm>", "consoleSetSnow", g_csManager)
+        addConsoleCommand("csSetFrost", "Set the map frost index: csSetFrost <C-days 0-57>", "consoleSetFrost", g_csManager)
         addConsoleCommand("csForceStress", "Force maximum stress: csForceStress <fieldId>",                "consoleForceStress", g_csManager)
         addConsoleCommand("csSimulateHeat","Simulate heat wave: csSimulateHeat <days>",                    "consoleSimulateHeat",g_csManager)
         -- Cultivator Settings owns csDebug; keep our toggle distinct and remove only our command on unload.
@@ -441,6 +445,8 @@ FSBaseMission.delete = Utils.appendedFunction(FSBaseMission.delete, function(sel
             removeConsoleCommand("csStatus")
             removeConsoleCommand("csSetMoisture")
             removeConsoleCommand("csSetLowerWater")
+            removeConsoleCommand("csSetSnow")
+            removeConsoleCommand("csSetFrost")
             removeConsoleCommand("csForceStress")
             removeConsoleCommand("csSimulateHeat")
             removeConsoleCommand("csDebugLog")

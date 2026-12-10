@@ -1209,6 +1209,8 @@ function CsRfPdaGuest.onPaintConsultant(container)
     -- Recommendations. Each line is omitted rather than guessed when its source
     -- has nothing usable to say.
     local recs = {}
+    -- Part C: snow water, melt and frozen ground first.
+    recs[#recs + 1] = mgr ~= nil and mgr.getWinterStatusText ~= nil and mgr:getWinterStatusText() or nil
     if #top > 0 then
         local t1 = top[1]
         recs[#recs + 1] = string.format(
@@ -2332,6 +2334,7 @@ local function updateAgronomistCard(container, fieldId)
 
     -- Recommendations: same compose as the certified consultant read.
     local recs = {}
+    recs[#recs + 1] = mgr ~= nil and mgr.getWinterStatusText ~= nil and mgr:getWinterStatusText() or nil
     if #top > 0 then
         local t1 = top[1]
         recs[#recs + 1] = string.format(

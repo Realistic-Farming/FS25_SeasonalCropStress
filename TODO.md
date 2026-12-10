@@ -315,6 +315,29 @@
 - [ ] The sprayer and Rainstar paths still have their own defects (the sprayer hook, the Rainstar writes each cell more than once); this change converts only their unit.
 - [~] Owed: in game; multiplayer.
 
+## 2026-12-10: FAO-56 Ks and Kr, two layers (#274, part B of #261)
+
+- [x] `src/WaterBalance.lua`: `potentials`, `dualCoefficients` (eq. 72, 75, 76), `adjustedP`, the 24 game hour ETc ring, `transpireIntegrated`, `evaporateIntegrated`, `rootZoneLimit`, `stressValue`, `stepColumn`, `fillLower`; `cropDemandMm` removed. Surface layer REW and TEW per soil (Table 19 midpoints).
+- [x] `src/CropCoefficient.lua`: `h`, `deep`, `p` per crop (Tables 12 and 22), rows for grass, alfalfa and clover, `inputsForState` and `inputsForField`; a mown forage crop in its cut state gives Kcb ini. A crop with no row logs one line and uses Kcb 1.0, h 1.0, p 0.55, 1.0 m.
+- [x] `src/SoilMoistureSystem.lua`: `TRANSPIRATION_SHARE` removed; the scalar, cell and value-map paths step a column; the ground with no cell (#282) steps with its own Ks; `lowerMm`, `evapDepl`, `etcRing`, `lastTp`, `lastTa`, `lastKs`, `stressPoint` per field; `csSetLowerWater` console command.
+- [x] Soil Fertilizer's organic matter modifier (`getFieldEvapMod`) now scales soil evaporation only; before it scaled the whole demand. The growth feedback of SCS-020 scales transpiration only, as before.
+- [x] Saved in the own file and the ledger (`lowerMm`, `evapDepl`); an old part A save starts the lower layer at the same share of its capacity as the top layer (at its first part B hour).
+- [x] `CropStressFieldWaterEvent` (new), `CropStressMoistureInitEvent` and the NetworkSync bridge carry the new values; HUD, PDA and consultant show them.
+- [x] Tests: bar 294 assertions in 5 files, battery 43 of 43, full suite 4859 assertions.
+- [~] Owed: multiplayer; a southern map; the 2 m map at scale.
+- [ ] Known: part C (snow water) and part D (drought loss from the shortfall) are separate PRs; until D, yield loss still comes from the moisture thresholds.
+- [ ] Known: wind and humidity do not enter Kc max yet (eq. 72 is taken at its standard climate).
+
+## 2026-12-10: winter water, snow and frozen ground (#275, part C of #261)
+
+- [x] `src/WinterWater.lua` (new, sourced before `SoilMoistureSystem.lua`): pack, melt, pack loss, the exact frost-index step, the forecast slots for a sleep, the season table shares, state for console, load and sync.
+- [x] `CropStressManager:onHourlyTick` calls it once per live tick before the irrigation block (never from `hourlyUpdate`, so the heat simulation leaves it alone); `SoilMoistureSystem:setWinterTick` hands part B the water in, the snow cover and the frozen share; `applyWaterAtCell` turns water away on frozen ground and counts it as runoff; `settleDaily` moves nothing on frozen ground.
+- [x] `WeatherIntegration:getMoistureForecast` adds the season's snow water, melt and the frozen state; days of a season with no rain slots invent no rain.
+- [x] `SaveLoadHandler`: `snowWaterMm` and `frostIndex` on both surfaces; the part A reset clears them. `CropStressWinterStateEvent` (join and change). HUD strip and PDA line; `csSetSnow`, `csSetFrost`.
+- [x] Public getters `getSnowWater`, `isGroundFrozen`, `getFrostIndex` with the nil contract in the comment above them.
+- [~] Owed: multiplayer; a cold custom map.
+- [ ] Soil Fertilizer reads `isGroundFrozen()` (its own change). With wetter winter soil its winter leaching needs a check there.
+- [ ] The frost index is not sent to clients, so `getFrostIndex()` is nil on a client.
 ## 2026-12-03: drought windows (#251)
 
 - [x] `src/CropStressModifier.lua`: `CROP_WINDOWS` spans (wheat, barley, rye, spelt, triticale, canola, sunflower, soybean: greenMiddle2 to greenBig2; oat, sorghum, potato: greenMiddle to greenBig; maize: greenBig to harvestReadyGreen), numeric fallback; `isInCriticalWindow` resolves the span per fruit name (cache cleared in `initialize`); `src/utils/GrowthStageSpans.lua` (the same file as #253), sourced in `main.lua`; README crop table; `config/cropStressDefaults.xml` (documentation).

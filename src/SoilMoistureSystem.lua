@@ -56,7 +56,8 @@ SoilMoistureSystem.NO_WINTER = { snowCover = false, frozen = false, meltMm = 0 }
 SoilMoistureSystem.KS_BANDS = 8
 
 --- SCS-274: part C sets the tick's winter state before hourlyUpdate:
---- { snowCover = bool, frozen = bool, meltMm = mm }. Read once by the next tick.
+--- { snowCover = bool, frozen = bool, meltMm = mm, rainMm = mm of mild snow }.
+--- Read once by the next tick.
 function SoilMoistureSystem:setWinterTick(state)
     self.winterTick = (type(state) == "table") and state or nil
 end
@@ -76,8 +77,8 @@ function SoilMoistureSystem:_ensureLowerLayer(fieldId, data, soil)
     data.evapDepl = data.evapDepl or 0
 end
 
---- SCS-274: set a field's lower-layer water (mm below field capacity), clamped
---- to the layer's TAW. The console csSetLowerWater uses it. Returns the value set.
+--- SCS-274: set a field's lower-layer water (plant-available water in mm, 0 to the layer's
+--- TAW), clamped to that range. The console csSetLowerWater uses it. Returns the value set.
 function SoilMoistureSystem:setLowerWater(fieldId, mm)
     local d = self.fieldData[fieldId]
     if d == nil or type(mm) ~= "number" or mm ~= mm then return nil end
@@ -428,6 +429,7 @@ function SoilMoistureSystem.new(manager)
     -- pending-only sub-step remainder does not advance it. Clients adopt the
     -- server value through the sync path and never mint their own.
     self.moistureRevision = 1
+    self.frozenRunoff = {}   -- part C: fieldId -> mm turned away by frozen ground
     -- The frozen per-mission carrier decision: "TRUTH" (the native 2 m map is
     -- the current authority) or "ZONE" (the sparse cell store is). nil until
     -- initValueMap runs and makes the one-way choice.
@@ -1143,13 +1145,22 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
     local rainMm = weather:getRainMm(wetHours, f)
     local et0Mm = weather:getSpanReferenceEt(hours, f, wetHours)
     -- SCS-274: part C's winter state for this tick (snow cover, frozen ground,
-    -- melt water), set by part C before this call; until part C exists every
-    -- tick is "no snow, not frozen, no melt". Used once, then cleared.
+    -- melt water, mild snow as rain), set by onHourlyTick before this call. A
+    -- call without it (the heat-wave simulation) is "no snow, not frozen, no
+    -- melt". Used once, then cleared.
     local winter = self.winterTick or SoilMoistureSystem.NO_WINTER
     self.winterTick = nil
     local winterCovered = winter.snowCover == true
     local winterFrozen = winter.frozen == true
     local winterMeltMm = math.max(0, tonumber(winter.meltMm) or 0)
+    -- Part C: in a time skip, hours with forecast snow brought no rain; and the
+    -- share of the span the ground was frozen sends rain and field-wide
+    -- irrigation to runoff (all of it when the whole span was frozen: col.frozen).
+    rainMm = rainMm * math.max(0, math.min(1, tonumber(winter.rainShare) or 1))
+    local shutShare = (not winterFrozen) and math.max(0, math.min(1, tonumber(winter.shutShare) or 0)) or 0
+    local shutMm = math.max(0, tonumber(winter.shutMm) or 0)
+    local shutRainMm = rainMm * shutShare
+    rainMm = rainMm - shutRainMm + math.max(0, tonumber(winter.rainMm) or 0)
 
     -- currentHour is a direct property on the environment object, not a method call
     local env     = g_currentMission and g_currentMission.environment
@@ -1234,6 +1245,8 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
             local dripRate = math.min(gainRate, self.irrigationGainsDrip[fieldId] or 0)
             irrigWetMm = IrrigationManager.applicationMm(gainRate - dripRate, hours, f)
         end
+        local shutFieldMm = shutMm + shutRainMm + irrigMm * shutShare
+        irrigMm, irrigWetMm = irrigMm * (1 - shutShare), irrigWetMm * (1 - shutShare)
         local inMm = rainMm + irrigMm + winterMeltMm
 
         -- RSF-F245: a field with no current value publishes nil, never a number.
@@ -1252,6 +1265,7 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
         local de = data.evapDepl or 0
         if not winterFrozen then de = math.max(0, de - (rainMm + winterMeltMm + irrigWetMm)) end
         local eMm
+        local deBefore = de
         eMm, de = WaterBalance.evaporateIntegrated(ep, de, soil.rewMm, soil.tewMm, few)
         data.evapDepl = de
         local limit = WaterBalance.rootZoneLimit(soil, p, crop.deep)
@@ -1272,6 +1286,11 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
                 drainMm, taMm, drawMm, eTaken, stepped = r.drain, r.ta, r.lowerDraw, r.e, true
                 runoffMm = winterFrozen and inMm or 0.0
                 if r.lossesTaken == false then noLosses = true end
+            end
+            if r == nil or r.lossesTaken == false then
+                -- No evaporation left the map this tick, so the surface layer
+                -- does not dry either: keep De as the wetting left it.
+                data.evapDepl = deBefore
             end
         elseif data.aggregateState == "UNAVAILABLE" then
             -- RSF-F245: after a native fail-closed, the non-map branches do no
@@ -1298,9 +1317,10 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
                 end
             end
             data.cellSum = newSum
-            local bgNew = bg
+            local bgNew, bgParts = bg, nil
             if bg ~= nil then
-                local bw = WaterBalance.stepColumn(WaterBalance.valueToMm(bg, soil), col)
+                local bw
+                bw, bgParts = WaterBalance.stepColumn(WaterBalance.valueToMm(bg, soil), col)
                 bgNew = WaterBalance.mmToValue(bw, soil)
                 if bgNew ~= bg then readableChanged = true end
                 data.background = bgNew
@@ -1309,6 +1329,20 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
             if n > 0 then
                 drainMm, taMm, drawMm, eTaken = drainMm / n, taMm / n, drawMm / n, eTaken / n
                 runoffMm = runoffMm / n
+                -- The flows are field means: the cells and the ground with no
+                -- cell, each weighted by its area as _zoneAggregate does. With
+                -- no area or cells that fill the field, the cells alone.
+                local area = self:_fieldAreaM2(data)
+                local cs = self:getCellSize()
+                if bgParts ~= nil and area ~= nil and n * cs * cs < area then
+                    local wc = n * cs * cs / area
+                    local wb = 1 - wc
+                    drainMm = wc * drainMm + wb * bgParts.drain
+                    taMm = wc * taMm + wb * bgParts.ta
+                    drawMm = wc * drawMm + wb * bgParts.lowerDraw
+                    eTaken = wc * eTaken + wb * bgParts.e
+                    runoffMm = wc * runoffMm + wb * bgParts.runoff
+                end
             end
             stepped = true
         else
@@ -1347,8 +1381,12 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
                 -- D's sums get nothing for this tick (the drainage still counts).
                 data.lastTp, data.lastTa = 0.0, 0.0
             end
+            -- Part C: plus the irrigation the frozen gate turned away since the last hour.
+            runoffMm = runoffMm + shutFieldMm + (self.frozenRunoff[fieldId] or 0)
+            self.frozenRunoff[fieldId] = nil
             data.lastE, data.lastDrainOut, data.lastRunoff = eTaken, drainOut, runoffMm
         else
+            self.frozenRunoff[fieldId] = nil   -- part C: no stale backlog for the next stepped hour
             -- No water moved this tick (no current value, or the map kept it
             -- pending): nothing for spec D's sums.
             data.lastTp, data.lastTa, data.lastE, data.lastDrainOut = 0.0, 0.0, 0.0, 0.0
@@ -1406,7 +1444,9 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
                 drainMm, drainOut, WaterBalance.valueToMm(agg, soil), soil.tawMm,
                 data.lowerMm or 0, WaterBalance.lowerTawMm(soil), crop.deep and " (drawn)" or "",
                 prevMoisture * 100, agg * 100, f, hours, data.cellCount or 0,
-                winterCovered and ", snow" or "", winterFrozen and ", frozen" or ""
+                winterCovered and ", snow" or "",
+                (winterFrozen or shutFieldMm > 0 or (data.lastRunoff or 0) > 0)
+                    and string.format("%s, runoff %.2f mm", winterFrozen and ", frozen" or "", data.lastRunoff or 0) or ""
             ))
         end
     end
@@ -2495,6 +2535,31 @@ function SoilMoistureSystem:_applyControlledWaterSpans(fieldId, x, z, spans)
     return true
 end
 
+--- Part C: true while the ground is frozen and SCS is switched on.
+function SoilMoistureSystem:_isGroundShut()
+    local mgr = self.manager
+    if mgr == nil or mgr.winterWater == nil then return false end
+    if mgr.settings ~= nil and mgr.settings.enabled == false then return false end
+    -- The same answer as isGroundFrozen(): until the first live tick after a load
+    -- the state is "not known", and unknown ground takes water.
+    if g_server ~= nil and not mgr.winterWater.live then return false end
+    return mgr.winterWater:isFrozen()
+end
+
+--- The field-mean mm of one place's water (one map pixel or one store cell).
+function SoilMoistureSystem:_countFrozenRunoff(fieldId, gainMm)
+    local unit
+    if self:mapActive() and self.valueMap ~= nil and (self.valueMap.resolution or 0) > 0 then
+        unit = (self.valueMap.terrainSize / self.valueMap.resolution) ^ 2
+    else
+        unit = (self:getCellSize() or 0) ^ 2
+    end
+    local field = self.manager.fieldById ~= nil and self.manager.fieldById[fieldId] or nil
+    local areaHa = field ~= nil and tonumber(field.areaHa) or nil
+    if areaHa == nil or areaHa <= 0 or unit <= 0 then return end
+    self.frozenRunoff[fieldId] = (self.frozenRunoff[fieldId] or 0) + gainMm * math.min(1, unit / (areaHa * 10000))
+end
+
 -- Public controlled-water entry (SCS-041 §3). One numeric gain, or a
 -- coverage-span table routed through the controlled boundary. SCS-273: every
 -- gain is mm of water (1 L per m2 = 1 mm). The first return is a literal boolean.
@@ -2506,6 +2571,16 @@ function SoilMoistureSystem:applyWaterAtCell(fieldId, x, z, gainOrSpans)
         return false
     end
     if not self:_pointInParcel(fieldId, x, z) then return false end
+    -- Part C: frozen ground takes no water. The write is accepted (the water
+    -- was pumped or sprayed and is paid for) and counted as runoff.
+    if self:_isGroundShut() then
+        local total
+        if type(gainOrSpans) == "number" then total = gainOrSpans else total = validateSpanList(gainOrSpans) end
+        if finiteNumber(total) and total > 0 then
+            self:_countFrozenRunoff(fieldId, total)
+            return true
+        end
+    end
     if type(gainOrSpans) == "number" then
         if self.absorptionMode == "CAPPED" then
             return self:_applyControlledNumeric(fieldId, x, z, gainOrSpans)
@@ -3276,6 +3351,9 @@ end
 -- ============================================================
 function SoilMoistureSystem:settleDaily(boundariesCrossed)
     local days = math.max(1, boundariesCrossed or 1)
+    -- Part C: no water moves within a field on frozen ground. The state at the
+    -- settle decides for the whole span, and the skipped days are not owed later.
+    local shut = self:_isGroundShut()
 
     -- SCS-039: on the map, the daily settle is also where the field scalar is
     -- RE-DERIVED from the ground rather than trusted. The hourly path keeps it
@@ -3290,7 +3368,7 @@ function SoilMoistureSystem:settleDaily(boundariesCrossed)
         local t0 = (g_currentMission ~= nil and g_currentMission.time) or nil
         local fields, blocks = 0, 0
         for fieldId, d in pairs(self.fieldData) do
-            local drained = self:_drainFieldOnMap(fieldId, days)
+            local drained = not shut and self:_drainFieldOnMap(fieldId, days)
             if drained then
                 fields = fields + 1
                 blocks = blocks + (self._lastFieldBlocks or 0)
@@ -3344,7 +3422,7 @@ function SoilMoistureSystem:settleDaily(boundariesCrossed)
     -- days), so a game month moves a real month of redistribution at every month
     -- length, and it is applied in mm (a cell above field capacity holds more mm
     -- per unit of value than one below).
-    local frac = SoilMoistureSystem.settleFraction(days)
+    local frac = shut and 0 or SoilMoistureSystem.settleFraction(days)
     for fieldId, d in pairs(self.fieldData) do
         -- RSF-F245: after a native fail-closed, no scalar arithmetic for a field
         -- that has no current value.

@@ -194,6 +194,8 @@ function CropStressManager.new()
     self.weatherIntegration = WeatherIntegration.new(self)
     self.soilSystem         = SoilMoistureSystem.new(self)
     self.soilMoistureSystem = self.soilSystem   -- FarmTablet compatibility alias
+    -- Part C: the map's snow pack and frozen ground.
+    self.winterWater        = (WinterWater ~= nil) and WinterWater.new(self) or nil
     -- SCS-042: the one-hop runoff sibling, a local object constructed after the
     -- moisture owner it calls back into (brief section 1); no persistent table,
     -- no event, no save payload (section 6). SCS-041's ledger reads it as
@@ -674,7 +676,11 @@ end
 ---@param elapsedHours number|nil  hours this tick covers (default 1)
 function CropStressManager:onHourlyTick(elapsedHours)
     -- Respect the player's master on/off toggle
-    if not self.settings.enabled then return end
+    if not self.settings.enabled then
+        -- Part C stands still while switched off: its getters answer nil until a live tick.
+        if self.winterWater ~= nil then self.winterWater.live = false end
+        return
+    end
 
     -- BUILD 19:47: belt for the caller gate above. This is public and reachable from more
     -- than the update loop, and the field-map rebuild below is the expensive half.
@@ -702,6 +708,15 @@ function CropStressManager:onHourlyTick(elapsedHours)
     -- Simulation runs on the server (or single-player host) only.
     -- Clients receive updated values via CropStressMoistureInitEvent broadcast.
     if g_server ~= nil then
+        -- Part C: snow, melt and frost for this tick, before any water lands (the
+        -- irrigation block below writes at once). Not part of hourlyUpdate, so
+        -- the heat-wave simulation leaves it alone.
+        if self.winterWater ~= nil then
+            self.soilSystem:setWinterTick(self.winterWater:tick(
+                self.weatherIntegration, hours, WaterBalance.currentTimeFactor()))
+            self.winterWater:publish()
+        end
+
         -- SCS-023 v2.3 (SDS 4): every hourly act first refreshes the effective
         -- finite-water mode edge so an external mode change (SettingsHub, load)
         -- still fires the one-time fill once.
@@ -1110,6 +1125,9 @@ function CropStressManager:resetOldWaterModel()
         csLog(string.format("CropStressManager: %d fields could not be repainted at the reset (no complete outline yet)", unpainted))
     end
     soil._mapWaterPending = {}
+    -- Part C: the snow pack and frost index restart with the water.
+    if self.winterWater ~= nil then self.winterWater:reset() end
+    soil.frozenRunoff = {}
     if type(soil._absorption) == "table" then soil._absorption.cells = {} end
     if self.stressModifier ~= nil and type(self.stressModifier.fieldStress) == "table" then
         local sm = self.stressModifier
@@ -1214,6 +1232,11 @@ function CropStressManager:sendInitialClientState(connection)
     --    client that disconnects mid-walk simply stops receiving rows.
     if self.soilSystem.queueMapSync ~= nil then
         self.soilSystem:queueMapSync(connection)
+    end
+
+    -- Part C: the map's winter state (clients never compute it).
+    if self.winterWater ~= nil and CropStressWinterStateEvent ~= nil then
+        connection:sendEvent(self.winterWater:newStateEvent())
     end
 
     -- SCS-046 A / SDS 8: push this connection's farm's COMPLETE private
@@ -1499,7 +1522,7 @@ function CropStressManager:getFieldWater(fieldId, x, z)
     return { mm = mm, tawMm = soil.tawMm, aboveFcMm = soil.aboveFcMm,
              fieldCapacity = WaterBalance.FC_VALUE,
              lowerMm = lowerMm, lowerTawMm = lowerTawMm, rootDeep = deep,
-             rootZoneMm = mm + ((deep and lowerMm) or 0),
+             rootZoneMm = math.min(mm, soil.tawMm) + ((deep and lowerMm) or 0),
              rootZoneTawMm = soil.tawMm + (deep and lowerTawMm or 0),
              ks = self:getKs(fieldId), stressPoint = self:getStressPoint(fieldId) }
 end
@@ -1743,6 +1766,8 @@ function CropStressManager:consoleHelp()
     print("  csStatus               — Print system status overview")
     print("  csSetMoisture <id> <v> — Set field moisture (0.0-1.0)")
     print("  csSetLowerWater <id> <mm> — Set the lower-layer water (mm)")
+    print("  csSetSnow <mm> - Set the map snow water (mm)")
+    print("  csSetFrost <C-days> - Set the map frost index (frozen above 56)")
     print("  csForceStress <id>     — Force max stress on a field")
     print("  csSimulateHeat <days>  — Simulate heat wave for N in-game days")
     print("  csDebugLog             — Toggle verbose debug logging")
@@ -1950,8 +1975,8 @@ function CropStressManager:consoleSetMoisture(fieldIdStr, valueStr)
     end
 end
 
---- SCS-274 (debug): set a field's lower-layer water, mm below field capacity
---- (0 to the layer's TAW). Server only; clients get it with the next push.
+--- SCS-274 (debug): set a field's lower-layer water, plant-available mm
+--- (0 to the layer's TAW). Debug command; the server value is the truth.
 function CropStressManager:consoleSetLowerWater(fieldIdStr, mmStr)
     local fieldId = tonumber(fieldIdStr)
     local mm = tonumber(mmStr)
@@ -1965,6 +1990,111 @@ function CropStressManager:consoleSetLowerWater(fieldIdStr, mmStr)
     else
         print(string.format("Field %d not found in moisture data", fieldId))
     end
+end
+
+--- Part C: the winter state a player may be shown, or nil (switched off, or a
+--- client before the first winter-state event).
+function CropStressManager:_shownWinter()
+    local w = self.winterWater
+    if w == nil or self.settings == nil or not self.settings.enabled then return nil end
+    if g_server == nil and not w.netReceived then return nil end
+    return w
+end
+
+--- Part C public getters (read-only, map-wide: one snow pack and one frozen
+--- state for the whole map, the same for every field and every farm).
+---
+---   getSnowWater()   -> number|nil  mm of water in the snow pack, 0 or more
+---   isGroundFrozen() -> boolean|nil true while the capped frost index is above
+---                                   56 (LISFLOOD form, cap 57). While true, no
+---                                   water enters any field (rain, melt and
+---                                   every irrigation path run off) and soil
+---                                   evaporation, transpiration and drainage
+---                                   stop. false = open ground.
+---   getFrostIndex()  -> number|nil  frost index in C-days, 0 to 57 (server only)
+---
+--- Each returns nil, never a guess, when Crop Stress cannot answer: the master
+--- switch is off, the server has not run a live tick since the load, or a client
+--- has not yet received the first winter-state event. A reader (Soil Fertilizer)
+--- must then use its own rule. The value changes at most once per Crop Stress
+--- tick (one game hour, or one span after a sleep or time skip). Callers reach
+--- the manager as g_currentMission.cropStressManager.
+function CropStressManager:_liveWinter()
+    local w = self:_shownWinter()
+    if w == nil or (g_server ~= nil and not w.live) then return nil end
+    return w
+end
+
+function CropStressManager:getSnowWater()
+    local w = self:_liveWinter()
+    if w == nil then return nil end
+    return w.snowWaterMm
+end
+
+function CropStressManager:isGroundFrozen()
+    local w = self:_liveWinter()
+    if w == nil then return nil end
+    return w:isFrozen()
+end
+
+--- Server only: the index is not sent to clients.
+function CropStressManager:getFrostIndex()
+    local w = self:_liveWinter()
+    if w == nil or g_server == nil then return nil end
+    return w.frostIndex
+end
+
+--- The winter state as one PDA line, or nil when there is nothing to say.
+function CropStressManager:getWinterStatusText()
+    local lines = self:getWinterStatusLines()
+    return lines ~= nil and table.concat(lines, "  -  ") or nil
+end
+
+--- The same facts one by one (the narrow HUD panel draws each on its own line).
+function CropStressManager:getWinterStatusLines()
+    local w = self:_shownWinter()
+    if w == nil then return nil end
+    local function tr(key, fallback)
+        local t = g_i18n ~= nil and g_i18n:getText(key) or nil
+        if type(t) ~= "string" or t == "" or t == key then return fallback end
+        return t
+    end
+    local parts = {}
+    if w:isCovered() then
+        parts[#parts + 1] = string.format(tr("cs_winter_snow_water", "Snow water %d mm"),
+            math.max(1, math.floor(w.snowWaterMm + 0.5)))
+    end
+    if w:isFrozen() then
+        parts[#parts + 1] = tr("cs_winter_frozen", "Ground frozen: water runs off")
+    elseif w.lastHourMeltMm > 1 then
+        parts[#parts + 1] = tr("cs_winter_refilling", "Soil refilling from snow melt")
+    end
+    if #parts == 0 then return nil end
+    return parts
+end
+
+function CropStressManager:consoleSetSnow(mmStr)
+    local mm = tonumber(mmStr)
+    local set = nil
+    if g_server ~= nil and self.winterWater ~= nil and mm ~= nil then set = self.winterWater:setSnowWater(mm) end
+    if set == nil then
+        print("Usage (server): csSetSnow <mm of water>")
+        return
+    end
+    self.winterWater:publish()
+    print(string.format("Snow water set to %.1f mm", set))
+end
+
+function CropStressManager:consoleSetFrost(indexStr)
+    local index = tonumber(indexStr)
+    local set = nil
+    if g_server ~= nil and self.winterWater ~= nil and index ~= nil then set = self.winterWater:setFrostIndex(index) end
+    if set == nil then
+        print("Usage (server): csSetFrost <C-days, 0-57; frozen above 56>")
+        return
+    end
+    self.winterWater:publish()
+    print(string.format("Frost index set to %.1f (%s)", set, self.winterWater:isFrozen() and "frozen" or "not frozen"))
 end
 
 function CropStressManager:consoleForceStress(fieldIdStr)

@@ -23,7 +23,7 @@
 --   count        : UInt16
 --   per field:
 --     fieldId    : UInt16
---     lowerMm    : Float32  (mm below field capacity; -1 = none)
+--     lowerMm    : Float32  (plant-available mm; -1 = none)
 --     ks         : Float32  (0..1; -1 = none)
 --     stressPoint: Float32  (0..1; -1 = none)
 --     rootDeep   : Bool

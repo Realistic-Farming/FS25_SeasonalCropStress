@@ -100,6 +100,9 @@
     <text name="cs_rec_forecast"        text="Prognose: ~ T+1 %.0f%%  T+2 %.0f%%  T+3 %.0f%%"/>
     <text name="cs_rec_subsoil_supplying" text="[EN] Field %d: topsoil dry, subsoil still supplying the crop."/>
     <text name="cs_root_zone_mm"        text="[EN] Root zone %d mm of %d mm"/>
+    <text name="cs_winter_snow_water" text="[EN] Snow water %d mm"/>
+    <text name="cs_winter_frozen" text="[EN] Ground frozen: water runs off"/>
+    <text name="cs_winter_refilling" text="[EN] Soil refilling from snow melt"/>
     <text name="cs_rec_systems_running" text="%d vandingssystem(er) aktive."/>
     <text name="cs_rec_no_systems"      text="Ingen vandingssystemer aktive."/>
     <text name="cs_rec_all_healthy"     text="Alle marker ser sunde ud."/>
@@ -156,7 +159,7 @@
 
     <text name="helpLine_cs_p2_title"          text="Jordfugtighed"/>
     <text name="helpLine_cs_p2_how_title"      text="Sådan fungerer fugtighed"/>
-    <text name="helpLine_cs_p2_how_text"       text="[EN] A field's moisture is its plant-available water: 0% is the wilting point, 80% is field capacity (the water the soil holds after it drains) and 100% is saturation. Water above 80% drains away within one to three days. Rain adds up to 2.3 mm an hour. Crops use water by the sun and the day's temperatures (FAO-56 reference evapotranspiration): most at full cover on a hot summer day, almost none at night or in winter. One game month moves one real month of water at every days-per-month setting. The ground also holds water unevenly: low spots stay wetter longer and the high, dry patches show first."/>
+    <text name="helpLine_cs_p2_how_text"       text="[EN] A field's moisture is its plant-available water: 0% is the wilting point, 80% is field capacity (the water the soil holds after it drains) and 100% is saturation. Water above 80% drains away within one to three days. Rain adds up to 2.3 mm an hour. Crops use water by the sun and the day's temperatures (FAO-56 reference evapotranspiration): most at full cover on a hot summer day, almost none at night or in winter. As the root zone dries, a crop takes less water (FAO-56): maize, soybean, sunflower, wheat, barley, canola and alfalfa draw on 1.5 m of soil, potato and sugar beet on 1.0 m, and bare ground stops evaporating once its top 10 cm is dry. The HUD shows the root-zone water in mm. One game month moves one real month of water at every days-per-month setting. The ground also holds water unevenly: low spots stay wetter longer and the high, dry patches show first."/>
     <text name="helpLine_cs_p2_soil_title"     text="Jordtyper"/>
     <text name="helpLine_cs_p2_soil_text"      text="[EN] The soil type sets how much water a field holds at field capacity: sandy 90 mm, loamy 155 mm, clay 160 mm. Sandy soil runs dry first and drains fastest after heavy rain; clay drains slowest. The soil type shows on the HUD row and on the Esc detail card."/>
 
