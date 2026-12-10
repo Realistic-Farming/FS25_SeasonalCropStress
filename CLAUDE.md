@@ -225,7 +225,7 @@ Hooks into FS25 lifecycle via `Utils.appendedFunction`:
 | `Mission00.onStartMission` | Load saved state |
 | `Mower.onStartWorkAreaProcessing` / `onEndWorkAreaProcessing`, `FSDensityMapUtil.updateMowerArea`, `g_currentMission.getHarvestScaleMultiplier` | Drought loss on mowed grass (#262): installed at every `Mission00.onStartMission`, see `CropStressModifier.installMowerHook` |
 | `FSBaseMission.sendInitialClientState` | Multiplayer initial sync |
-| `HarvestingMachine.doGroundWorkArea` | Intercept harvest fill to apply yield multiplier |
+| `Cutter.processCutterArea` (class, vehicle types, instances, and the stored `workArea.processingFunction` of each cutter work area) | Scale the grain of each cut pass by the stress keep factor (`installHarvestHook`, at `Mission00.onStartMission`) |
 
 ### Message Bus (CropEventBus)
 
@@ -387,7 +387,7 @@ Profile MUST have `imageSliceId value="noSlice"` and extend `baseReference`.
 - **Initialization guard:** Always `if g_currentMission == nil then return end` + `self.isInitialized` flag.
 - **Hourly tick:** Register via `addUpdateable`; track elapsed time against `g_currentMission.environment:getHour()`.
 - **Field enumeration:** `g_fieldManager.fields`: read once, cache. Refresh on field buy/sell events.
-- **Harvest hook:** `HarvestingMachine.doGroundWorkArea` via `appendedFunction` — intercept fill amount to apply stress multiplier.
+- **Harvest hook:** `Cutter.processCutterArea` via `Utils.overwrittenFunction`, scaling `lastMultiplierArea`. A vehicle stores `self[functionName]` in its work area when it loads (LUADOC `WorkArea.md:665`) and the update calls only that pointer (`WorkArea.md:873`), so the stored pointer of each saved vehicle is wrapped too (#271).
 - **Optional mod detection:** Runtime global check (`g_npcFavorSystem`, `g_usedPlusManager`).
 
 ---

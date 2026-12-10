@@ -10,11 +10,9 @@
 -- At harvest, yield is reduced by: stress * MAX_YIELD_LOSS (factory 30%, settings clamp 30-75%)
 --
 -- HARVEST HOOK IMPLEMENTATION NOTES:
---   Uses Utils.overwrittenFunction on HarvestingMachine.doGroundWorkArea.
---   This intercepts before+after fill levels and removes the stress
---   portion. If two mods both overwrite this function, the last one loaded
---   wins — flag this in modDesc.xml compatibility notes if needed.
---   Verify exact function signature against LUADOC before testing.
+--   Wraps Cutter.processCutterArea with Utils.overwrittenFunction and scales
+--   the grain each cut pass adds (lastMultiplierArea). See the HARVEST HOOK
+--   INSTALLATION block for the four places the wrapper goes.
 -- ============================================================
 
 CropStressModifier = CropStressModifier or {}
@@ -161,6 +159,24 @@ CropStressModifier._liveFieldStates = setmetatable({}, { __mode = "k" })
 --- The crop name a screen shows when the point cannot be read. It is not "no crop".
 CropStressModifier.UNREAD_CROP = "?"
 
+--- True when growthState is a state the crop leaves only by being sown again or by
+--- regrowing: a cut state, the rolled-cut state or the withered state. A prepared
+--- root crop (sugar beet, potato) and the late-autumn grass knockback are not.
+--- FruitTypeDesc fields: getIsCut (cutStates), rolledCutState (0 when the fruit
+--- has none), witheredState (nil when the fruit has none).
+---@return boolean
+function CropStressModifier.isTerminalState(fruitType, growthState)
+    if type(fruitType) ~= "table" or type(growthState) ~= "number" then return false end
+    if type(fruitType.getIsCut) == "function" and fruitType:getIsCut(growthState) then
+        return true
+    end
+    local rolled = fruitType.rolledCutState
+    if type(rolled) == "number" and rolled > 0 and growthState == rolled then return true end
+    local withered = fruitType.witheredState
+    if type(withered) == "number" and growthState == withered then return true end
+    return false
+end
+
 --- The crop and the growth stage on the field now.
 --- Returns fruitTypeIndex (0 = no crop), growthState; or nil when the point cannot be
 --- read this time (the caller then changes nothing).
@@ -203,6 +219,12 @@ function CropStressModifier.new(manager)
     -- Used to detect when a new crop is planted after harvest so that
     -- accumulated stress from the previous crop does not bleed into the new one.
     self.lastFruitTypeIndex = {}
+
+    -- Per-field growth state seen at the last hourly read: fieldId -> int.
+    -- Stress clears when the field leaves a cut, rolled-cut or withered state for a
+    -- lower state (see processFieldStress). Not saved: after a load the first read
+    -- sets it again.
+    self.lastGrowthState = {}
 
     -- When FS25_RealisticWeather is present, its getHarvestScaleMultiplier hook
     -- handles the yield penalty. We skip our Cutter.processCutterArea reduction
@@ -293,8 +315,9 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
                 csLog(string.format("Field %d: no crop — stress reset to 0", fieldId))
             end
         end
-        -- Clear the last-seen crop index so the next planting is treated as fresh
+        -- Clear the last-seen crop and growth state so the next planting is fresh
         self.lastFruitTypeIndex[fieldId] = nil
+        self.lastGrowthState[fieldId] = nil
         return
     end
 
@@ -311,6 +334,8 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
                 fieldId, lastIndex, fruitTypeIndex, prevStress
             ))
         end
+        -- The remembered growth state belonged to the old crop.
+        self.lastGrowthState[fieldId] = nil
     end
     self.lastFruitTypeIndex[fieldId] = fruitTypeIndex
 
@@ -333,6 +358,27 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
 
     local growthState = liveGrowthState or 0
     if growthState == 0 then return end
+
+    -- Stress stays while the cut crop stands and clears when the field leaves a
+    -- cut, rolled-cut or withered state for a lower state: the next crop sown on
+    -- the stubble, or the regrowth starting. Any other drop keeps it. Sugar beet and
+    -- potato go down from their prepared state to their cut state during the
+    -- harvest (sugar beet 11 to 10, potato 9 to 8), and the base game knocks uncut
+    -- harvest-ready grass back from 4 to 3 in late autumn. The accrual reads one
+    -- point of the field, so every pass of one harvest sees the same stress.
+    local lastGrowth = self.lastGrowthState[fieldId]
+    if lastGrowth ~= nil and growthState < lastGrowth
+        and CropStressModifier.isTerminalState(fruitType, lastGrowth) then
+        local prevStress = self.fieldStress[fieldId] or 0
+        self.fieldStress[fieldId] = 0
+        if self.manager ~= nil and self.manager.debugMode then
+            csLog(string.format(
+                "Field %d: growth restarted from stage %d to %d, stress reset from %.3f to 0",
+                fieldId, lastGrowth, growthState, prevStress
+            ))
+        end
+    end
+    self.lastGrowthState[fieldId] = growthState
 
     -- Check if in a critical growth window
     if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end
@@ -456,6 +502,7 @@ end
 function CropStressModifier:resetStress(fieldId)
     self.fieldStress[fieldId] = 0.0
     self.lastFruitTypeIndex[fieldId] = nil
+    if self.lastGrowthState ~= nil then self.lastGrowthState[fieldId] = nil end
 end
 
 -- Returns estimated yield impact as a display string, e.g. "-18%".
@@ -482,7 +529,8 @@ end
 
 -- ============================================================
 -- HARVEST HOOK INSTALLATION
--- Called from main.lua at module-load time (before vehicles exist).
+-- Called from main.lua at Mission00.onStartMission, after the savegame's vehicles load,
+-- and from the per-frame retry in FSBaseMission.update until the first install succeeds.
 --
 -- FS25 harvest flow (confirmed from SDK):
 --   Cutter:processCutterArea(workArea, dt)
@@ -501,145 +549,225 @@ end
 -- `SpecializationUtil.registerFunction(objectType, funcName, func)` does exactly
 -- `objectType.functions[funcName] = func` (Community LUADOC, SpecializationUtil.md:473),
 -- and Cutter registers processCutterArea that way (Cutter.md:2206). The pointer is
--- COPIED into each vehicle type's function table at type-registration time, and
--- instances resolve through their type. So assigning Cutter.processCutterArea afterwards
--- patches a table nothing reads: the hook reported "installed" and its wrapper was never
+-- COPIED into each vehicle type's function table at type-registration time, then into
+-- each vehicle when it loads (SpecializationUtil.copyTypeFunctionsInto, Vehicle.md:3501),
+-- and each work area stores its own copy (WorkArea.md:665). So assigning
+-- Cutter.processCutterArea afterwards patches a table nothing reads: the hook reported
+-- "installed" and its wrapper was never
 -- once invoked, while SoilFertilizer's Combine.addCutterArea hook fired on the same cuts.
 -- Measured on savegame14 with stress forced to 1.0: no reduction and not even a
 -- diagnostic line, because the wrapper simply never ran.
 --
--- SoilFertilizer already solved this and its two-layer shape is what we copy here
--- (see HookManager.lua "Layer 2: patch g_vehicleTypeManager.types[*].functions"):
+-- The same four places as SoilFertilizer's zone yield hook (HookManager.lua
+-- installZoneYieldCutterHook):
 --   Layer 1: the class, so any type registered LATER picks the wrapper up.
---   Layer 2: every already-registered vehicle type carrying the cutter spec.
+--   Layer 2: every already-registered vehicle type carrying the cutter spec, so a
+--            vehicle that loads later copies the wrapper.
+--   Layer 3: the processCutterArea field of each vehicle that exists now.
+--   Layer 4: the stored work area pointer of each vehicle that exists now. This is
+--            the pointer the engine calls for a vehicle from the savegame (#271).
 -- ============================================================
+-- Every wrapper this file makes, so a sweep can skip a slot that already holds one.
+-- Weak keys: a wrapper that nothing holds any more is not kept alive by this set.
+local harvestWrappers = setmetatable({}, { __mode = "k" })
+
+-- Factory so the identical body wraps whatever chain sits beneath it, at any
+-- layer, without duplicating the logic.
+local function makeWrapper(chainFn)
+    local wrapper = Utils.overwrittenFunction(chainFn,
+    function(self, superFunc, workArea, dt)
+        -- One cut pass takes the drought cut one time only, however many SCS wrappers
+        -- are in the chain under the one the engine called (for example a Layer 4
+        -- wrapper over a chain that already holds an SCS wrapper, or a second install
+        -- after the mod scripts were loaded again). The outer wrapper measures the
+        -- whole pass. An inner one runs the rest of the chain and changes nothing.
+        if self._csHarvestCutActive then
+            return superFunc(self, workArea, dt)
+        end
+
+        -- Capture accumulated multiplier area before this cut pass
+        local spec = self.spec_cutter
+        local multAreaBefore = spec ~= nil and spec.workAreaParameters ~= nil
+            and spec.workAreaParameters.lastMultiplierArea or 0
+
+        -- Only a wrapper that can apply the cut sets the flag. A wrapper whose manager is
+        -- not ready (for example one left from an earlier load of the mod scripts) does
+        -- not, so a ready SCS wrapper under it still applies the cut.
+        -- pcall, so an error below cannot leave the flag set and stop every later
+        -- reduction on this vehicle. The error message goes on to the caller unchanged,
+        -- with its file and line; the stack trace in the log then starts at this wrapper.
+        local lastArea, totalArea
+        if g_cropStressManager ~= nil and g_cropStressManager.isInitialized then
+            self._csHarvestCutActive = true
+            local ok
+            ok, lastArea, totalArea = pcall(superFunc, self, workArea, dt)
+            self._csHarvestCutActive = nil
+            if not ok then error(lastArea, 0) end
+        else
+            lastArea, totalArea = superFunc(self, workArea, dt)
+        end
+
+        -- Why this reports instead of returning silently: this hook spent its whole
+        -- life installed-but-never-called, and when the install was finally fixed it
+        -- STILL produced no yield change with no way to see which gate closed. Every
+        -- exit below is a legitimate no-op, but an unexplained no-op is what cost us
+        -- the original bug. The local diag below throttles to once per 2s per
+        -- vehicle so the harvest path stays cheap.
+        local function diag(reason, fieldId, stress)
+            local now = (g_currentMission and g_currentMission.time) or 0
+            if (now - (self._csDiagAt or 0)) < 2000 then return end
+            self._csDiagAt = now
+            csLog(string.format("[HarvestDiag] no reduction: %s (fieldId=%s stress=%s cap=%s)",
+                reason, tostring(fieldId), tostring(stress),
+                tostring(g_cropStressManager and g_cropStressManager.stressModifier
+                         and g_cropStressManager.stressModifier:getMaxYieldLoss())))
+        end
+
+        -- No area cut this pass, or manager not ready: nothing to do.
+        -- This one reports too. It is the ONLY path that was left silent, which meant
+        -- "wrapper never ran" and "wrapper ran but cut nothing" looked identical from
+        -- the log, and distinguishing those two is the whole diagnostic question.
+        if lastArea == nil or lastArea <= 0 then
+            diag("wrapper ran but lastArea was nil/zero", nil, nil)
+            return lastArea, totalArea
+        end
+        if g_cropStressManager == nil or not g_cropStressManager.isInitialized then
+            diag("manager not initialized", nil, nil)
+            return lastArea, totalArea
+        end
+        -- [MAINTENANCE row 269] The master switch: off stops the stress simulation, so a cut
+        -- taken while SCS is switched off gets no SCS reduction from the stress it froze at.
+        if g_cropStressManager.isSwitchedOff ~= nil and g_cropStressManager:isSwitchedOff() then
+            diag("SCS switched off", nil, nil)
+            return lastArea, totalArea
+        end
+
+        local stressModifier = g_cropStressManager.stressModifier
+
+        -- SCS-018 RW unwind: the harvest penalty is OURS on every map now.
+        -- RealisticWeather is a read-only weather source; its moisture grid
+        -- and its yield hook are neither read nor deferred to. (The old
+        -- rwModeActive step-aside was removed with the unwind.)
+
+        -- Identify field from the cut position
+        local xs, _, zs = getWorldTranslation(workArea.start)
+        local fieldId = CropStressModifier.getFieldIdAtPosition(xs, zs)
+        if fieldId == nil then
+            diag("no farmland resolved at cut position", nil, nil)
+            return lastArea, totalArea
+        end
+
+        -- A mission or NPC field has no owning farm and cannot be irrigated,
+        -- so a harvest there must never take the drought yield cut (R-87).
+        if g_cropStressManager.isFarmlandPlayerOwned ~= nil
+           and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
+           and not g_cropStressManager.isFarmlandPlayerOwned(fieldId) then
+            diag("mission or NPC land, no yield cut", fieldId, nil)
+            return lastArea, totalArea
+        end
+
+        local stress = stressModifier:getStress(fieldId)
+        if stress <= 0.01 then
+            -- The id-space trap: csForceStress writes whatever number was typed, while
+            -- this resolves g_farmlandManager:getFarmlandAtWorldPosition(...).id. If
+            -- those differ, stress reads 0 here while SoilFertilizer's panel (which
+            -- passes its own fieldId) correctly shows a reduction. Printing the
+            -- RESOLVED id is what tells the two apart.
+            diag("stress at or below 0.01 for the resolved field", fieldId, stress)
+            return lastArea, totalArea
+        end
+
+        -- Scale the grain added during this pass.
+        -- lastMultiplierArea was incremented by superFunc; we reduce that delta.
+        if spec ~= nil and spec.workAreaParameters ~= nil then
+            local maxLoss    = stressModifier:getMaxYieldLoss()
+            local keepFactor = 1.0 - (stress * maxLoss)
+            local added = spec.workAreaParameters.lastMultiplierArea - multAreaBefore
+            if added > 0 then
+                spec.workAreaParameters.lastMultiplierArea = multAreaBefore + added * keepFactor
+            end
+
+            -- The FIRST reduction of a session always logs, then it falls back to
+            -- debugMode. One line is enough to prove the feature is alive without
+            -- needing csDebugLog enabled at the right moment (that ordering cost three
+            -- test runs), and without spamming a normal harvest afterwards.
+            if not CropStressModifier._loggedFirstReduction or g_cropStressManager.debugMode then
+                CropStressModifier._loggedFirstReduction = true
+                csLog(string.format(
+                    "Harvest field %d: stress=%.2f → yield reduced by %.0f%% (area %.1f → %.1f)",
+                    fieldId, stress, (1.0 - keepFactor) * 100,
+                    added, added * keepFactor
+                ))
+            end
+        end
+
+        return lastArea, totalArea
+    end)
+    harvestWrappers[wrapper] = true
+    return wrapper
+end
+
+-- Layer 4: the stored pointer of every cutter work area of the vehicles that exist now.
+--
+-- The engine copies self[functionName] into workArea.processingFunction when the
+-- vehicle loads (LUADOC WorkArea.md:665), and the work area update calls only that
+-- stored pointer (WorkArea.md:873). A vehicle from the savegame loads before
+-- Mission00.onStartMission, so its stored pointer is the function from before the
+-- install, and Layers 1 to 3 do not change it. In game (FS25 1.25.1.0) a header from
+-- the save took no drought cut, while the same header spawned after the start did.
+-- A vehicle that loads after the install copies the wrapped type function. When that
+-- pointer is an SCS wrapper, this sweep skips it. When another mod wrapped the type
+-- function on top, the sweep wraps it one more time, and the re-entry flag in the
+-- wrapper keeps the cut to one per pass.
+---@return number workAreasPatched
+function CropStressModifier.wrapCutterWorkAreas()
+    local patched = 0
+    local vehicleSystem = g_currentMission and g_currentMission.vehicleSystem
+    if vehicleSystem == nil or vehicleSystem.vehicles == nil then return patched end
+    for _, vehicle in pairs(vehicleSystem.vehicles) do
+        local workAreas = vehicle.spec_cutter ~= nil and vehicle.spec_workArea ~= nil
+                          and vehicle.spec_workArea.workAreas or nil
+        if workAreas ~= nil then
+            for _, workArea in pairs(workAreas) do
+                if workArea.functionName == "processCutterArea"
+                   and type(workArea.processingFunction) == "function"
+                   and not harvestWrappers[workArea.processingFunction] then
+                    workArea.processingFunction = makeWrapper(workArea.processingFunction)
+                    patched = patched + 1
+                end
+            end
+        end
+    end
+    return patched
+end
+
+-- Called at every Mission00.onStartMission and by the per-frame retry in main.lua.
+-- Layers 1 to 3 install one time. Layer 4 runs at each call, because each mission
+-- loads its own saved vehicles.
 function CropStressModifier.installHarvestHook()
-    if CropStressModifier.harvestHookInstalled then return end
+    if CropStressModifier.harvestHookInstalled then
+        local workAreas = CropStressModifier.wrapCutterWorkAreas()
+        if workAreas > 0 then
+            csLog(string.format("Harvest yield hook: %d more cutter work areas patched", workAreas))
+        end
+        return
+    end
     if Cutter == nil then
-        csLog("Cutter specialization not found — harvest hook skipped")
+        csLog("Cutter specialization not found: harvest hook skipped")
         return
     end
     if Cutter.processCutterArea == nil then
-        csLog("Cutter.processCutterArea not found — harvest hook skipped")
+        csLog("Cutter.processCutterArea not found: harvest hook skipped")
         return
-    end
-
-    -- Factory so the identical body wraps whatever chain sits beneath it, at either
-    -- layer, without duplicating the logic.
-    local function makeWrapper(chainFn)
-        return Utils.overwrittenFunction(chainFn,
-        function(self, superFunc, workArea, dt)
-            -- Capture accumulated multiplier area before this cut pass
-            local spec = self.spec_cutter
-            local multAreaBefore = spec ~= nil and spec.workAreaParameters ~= nil
-                and spec.workAreaParameters.lastMultiplierArea or 0
-
-            local lastArea, totalArea = superFunc(self, workArea, dt)
-
-            -- Why this reports instead of returning silently: this hook spent its whole
-            -- life installed-but-never-called, and when the install was finally fixed it
-            -- STILL produced no yield change with no way to see which gate closed. Every
-            -- exit below is a legitimate no-op, but an unexplained no-op is what cost us
-            -- the original bug. CropStressModifier._diag throttles to once per 2s per
-            -- vehicle so the harvest path stays cheap.
-            local function diag(reason, fieldId, stress)
-                local now = (g_currentMission and g_currentMission.time) or 0
-                if (now - (self._csDiagAt or 0)) < 2000 then return end
-                self._csDiagAt = now
-                csLog(string.format("[HarvestDiag] no reduction: %s (fieldId=%s stress=%s cap=%s)",
-                    reason, tostring(fieldId), tostring(stress),
-                    tostring(g_cropStressManager and g_cropStressManager.stressModifier
-                             and g_cropStressManager.stressModifier:getMaxYieldLoss())))
-            end
-
-            -- No area cut this pass, or manager not ready — nothing to do.
-            -- This one reports too. It is the ONLY path that was left silent, which meant
-            -- "wrapper never ran" and "wrapper ran but cut nothing" looked identical from
-            -- the log, and distinguishing those two is the whole diagnostic question.
-            if lastArea == nil or lastArea <= 0 then
-                diag("wrapper ran but lastArea was nil/zero", nil, nil)
-                return lastArea, totalArea
-            end
-            if g_cropStressManager == nil or not g_cropStressManager.isInitialized then
-                diag("manager not initialized", nil, nil)
-                return lastArea, totalArea
-            end
-            -- [MAINTENANCE row 269] The master switch: off stops the stress simulation, so a cut
-            -- taken while SCS is switched off gets no SCS reduction from the stress it froze at.
-            if g_cropStressManager.isSwitchedOff ~= nil and g_cropStressManager:isSwitchedOff() then
-                diag("SCS switched off", nil, nil)
-                return lastArea, totalArea
-            end
-
-            local stressModifier = g_cropStressManager.stressModifier
-
-            -- SCS-018 RW unwind: the harvest penalty is OURS on every map now.
-            -- RealisticWeather is a read-only weather source; its moisture grid
-            -- and its yield hook are neither read nor deferred to. (The old
-            -- rwModeActive step-aside was removed with the unwind.)
-
-            -- Identify field from the cut position
-            local xs, _, zs = getWorldTranslation(workArea.start)
-            local fieldId = CropStressModifier.getFieldIdAtPosition(xs, zs)
-            if fieldId == nil then
-                diag("no farmland resolved at cut position", nil, nil)
-                return lastArea, totalArea
-            end
-
-            -- A mission or NPC field has no owning farm and cannot be irrigated,
-            -- so a harvest there must never take the drought yield cut (R-87).
-            if g_cropStressManager.isFarmlandPlayerOwned ~= nil
-               and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
-               and not g_cropStressManager.isFarmlandPlayerOwned(fieldId) then
-                diag("mission or NPC land, no yield cut", fieldId, nil)
-                return lastArea, totalArea
-            end
-
-            local stress = stressModifier:getStress(fieldId)
-            if stress <= 0.01 then
-                -- The id-space trap: csForceStress writes whatever number was typed, while
-                -- this resolves g_farmlandManager:getFarmlandAtWorldPosition(...).id. If
-                -- those differ, stress reads 0 here while SoilFertilizer's panel (which
-                -- passes its own fieldId) correctly shows a reduction. Printing the
-                -- RESOLVED id is what tells the two apart.
-                diag("stress at or below 0.01 for the resolved field", fieldId, stress)
-                return lastArea, totalArea
-            end
-
-            -- Scale the grain added during this pass.
-            -- lastMultiplierArea was incremented by superFunc; we reduce that delta.
-            if spec ~= nil and spec.workAreaParameters ~= nil then
-                local maxLoss    = stressModifier:getMaxYieldLoss()
-                local keepFactor = 1.0 - (stress * maxLoss)
-                local added = spec.workAreaParameters.lastMultiplierArea - multAreaBefore
-                if added > 0 then
-                    spec.workAreaParameters.lastMultiplierArea = multAreaBefore + added * keepFactor
-                end
-
-                -- The FIRST reduction of a session always logs, then it falls back to
-                -- debugMode. One line is enough to prove the feature is alive without
-                -- needing csDebugLog enabled at the right moment (that ordering cost three
-                -- test runs), and without spamming a normal harvest afterwards.
-                if not CropStressModifier._loggedFirstReduction or g_cropStressManager.debugMode then
-                    CropStressModifier._loggedFirstReduction = true
-                    csLog(string.format(
-                        "Harvest field %d: stress=%.2f → yield reduced by %.0f%% (area %.1f → %.1f)",
-                        fieldId, stress, (1.0 - keepFactor) * 100,
-                        added, added * keepFactor
-                    ))
-                end
-            end
-
-            return lastArea, totalArea
-        end)
     end
 
     -- Layer 1: the class, for any vehicle type registered after this point.
     Cutter.processCutterArea = makeWrapper(Cutter.processCutterArea)
 
     -- Layer 2: every already-registered vehicle type that carries the cutter spec.
-    -- This is the layer that actually makes the reduction happen, because existing
-    -- types already hold their own copy of the original pointer.
+    -- Existing types already hold their own copy of the original pointer, and a vehicle
+    -- that loads after this point copies the wrapper from its type. A vehicle that
+    -- loaded before this point is reached by Layer 4 only.
     local typesPatched, typesSeen = 0, 0
     if g_vehicleTypeManager and g_vehicleTypeManager.types then
         for _, typeDef in pairs(g_vehicleTypeManager.types) do
@@ -656,16 +784,14 @@ function CropStressModifier.installHarvestHook()
 
     -- Layer 3: live vehicle INSTANCES carrying the cutter spec.
     --
-    -- UNVERIFIED IN-GAME as of 2026-07-30. Added because Layers 1+2 patched the class
-    -- and 10/156 vehicle types and the wrapper STILL never ran on the active cutter:
-    -- a harvest at forced stress 1.0 produced no reduction and no diagnostic at all.
-    -- Instance patching is the shape SoilFertilizer uses successfully for the very same
-    -- harvest path (HookManager.installYieldModifierHook logs "N existing combines
-    -- patched"), and an instance assignment shadows the type function, so it wins
-    -- regardless of how the type tables were populated.
+    -- Added 2026-07-30, when Layers 1+2 patched the class and 10/156 vehicle types and
+    -- the wrapper still never ran on the active cutter. The instance field is not what
+    -- the work area calls: the work area calls the pointer it stored at load (Layer 4
+    -- below). In game, a header from the save had this flag set and the wrapper still
+    -- made no pass. Kept as it was; Layer 4 does not depend on it.
     --
-    -- Kept ALONGSIDE layers 1+2 rather than replacing them: a cutter attached or bought
-    -- after this sweep is not covered here, and the type patch is what catches those.
+    -- A cutter attached or bought after this sweep is not covered here, and the type
+    -- patch is what catches those.
     local instancesPatched = 0
     local vehicleSystem = g_currentMission and g_currentMission.vehicleSystem
     if vehicleSystem and vehicleSystem.vehicles then
@@ -679,11 +805,14 @@ function CropStressModifier.installHarvestHook()
         end
     end
 
+    -- Layer 4: the stored pointer the engine calls, on the vehicles loaded before now.
+    local workAreasPatched = CropStressModifier.wrapCutterWorkAreas()
+
     CropStressModifier.harvestHookInstalled = true
     csLog(string.format(
-        "Harvest yield hook installed on Cutter.processCutterArea (class + %d/%d vehicle types + %d live instances patched)",
-        typesPatched, typesSeen, instancesPatched))
-    if typesPatched == 0 and instancesPatched == 0 then
+        "Harvest yield hook installed on Cutter.processCutterArea (class + %d/%d vehicle types + %d live instances + %d cutter work areas patched)",
+        typesPatched, typesSeen, instancesPatched, workAreasPatched))
+    if typesPatched == 0 and instancesPatched == 0 and workAreasPatched == 0 then
         -- Loud, because this is the exact failure that made the hook a no-op before:
         -- "installed" with nothing actually wired is the state we must never ship again.
         csLog("WARNING: nothing was actually wired - the yield reduction will NOT apply. "
