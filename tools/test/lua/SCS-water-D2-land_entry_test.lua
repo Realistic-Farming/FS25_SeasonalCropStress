@@ -1,4 +1,4 @@
---!load: src/WaterBalance.lua, src/WinterWater.lua, src/CropCoefficient.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressWinterStateEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, tools/test/lua/SCS-273-world.lua, tools/test/lua/SCS-274-trace_fixture.lua, main.lua
+--!load: src/WaterBalance.lua, src/CropCoefficient.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, tools/test/lua/SCS-273-world.lua, tools/test/lua/SCS-274-trace_fixture.lua, main.lua
 -- SCS water part D with #263 (decision 1, user 2026-12-07): land with no owning farm
 -- (mission and NPC land, stored as farm 0) shows no drought loss and takes no harvest
 -- cut, but its drought sums run as on any field. So a field sold in a drought and bought
@@ -61,7 +61,9 @@ end
 
 local MAIZE = 5
 g_fruitTypeManager = { getFruitTypeByIndex = function(_, i)
-    if i == MAIZE then return { name = "MAIZE", minHarvestingGrowthState = 7, maxHarvestingGrowthState = 7 } end
+    -- cut states 9 and 10: only a drop from a cut state is a regrowth (#264)
+    if i == MAIZE then return { name = "MAIZE", minHarvestingGrowthState = 7, maxHarvestingGrowthState = 7,
+        cutStates = { [9] = true, [10] = true }, getIsCut = function(self, st) return self.cutStates[st] ~= nil end } end
     return nil
 end }
 local function setCrop(fti, gs)
@@ -195,7 +197,9 @@ group("L4 resets still apply on land nobody owns", function()
     dryMaize()
     tick(24)
     T.ok("L4 [reached] sums ran on NPC land", (sm().sumTp[7] or 0) > 0)
-    setCrop(MAIZE, 1)                   -- the NPC cut it and the regrowth started
+    setCrop(MAIZE, 9)                   -- the NPC cut it ...
+    tick(1)
+    setCrop(MAIZE, 1)                   -- ... and the regrowth started
     tick(1)
     T.ok("L4 the regrowth cleared the sums", sm().sumTp[7] == nil and sm().sumD[7] == nil)
     setOwner(1)
