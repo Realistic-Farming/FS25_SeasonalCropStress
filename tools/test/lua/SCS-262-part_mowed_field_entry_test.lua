@@ -576,6 +576,27 @@ group("PM26 the label cell: cut at the label, still standing at the cell centre"
     if not ok then error(err, 0) end
 end)
 
+group("LG the land gate on the parts (R-87, #263, decision 5 of #278)", function()
+    freshField(0.6)
+    drive(0, 50, 0, 40)
+    T.ok("LG a field with parts has a ledger", ForageLedger.get(sm, 7) ~= nil)
+    local fm = g_farmlandManager
+    fm.farmlandMapping = { [7] = 1, [8] = 1, [9] = 1 }
+    hour(0.20, 1)
+    T.ok("LG1 owned land keeps its parts through the dry hour", ForageLedger.get(sm, 7) ~= nil)
+    fm.farmlandMapping = { [7] = 0, [8] = 1, [9] = 1 }
+    hour(0.20, 1)
+    T.ok("LG2 NAMED: land with no owning farm drops its parts", ForageLedger.get(sm, 7) == nil)
+    T.near("LG2 and holds no drought stress", sm:getStress(7), 0, 1e-12)
+    fm.farmlandMapping = { [7] = 1, [8] = 1, [9] = 1 }
+    freshField(0.6)
+    drive(0, 50, 0, 40)
+    fm.farmlandMapping = {}
+    hour(0.20, 1)
+    T.ok("LG3 farmland absent from the mapping (NPC land): parts dropped", ForageLedger.get(sm, 7) == nil)
+    fm.farmlandMapping = nil
+end)
+
 group("RS a re-sown field drops the ledger", function()
     freshField(0.6)
     drive(0, 50, 0, 40)

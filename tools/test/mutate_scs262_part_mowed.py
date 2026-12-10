@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """#262 part-mowed field: each part keeps its own drought stress: does the bar catch the wrong fixes?
 
-24 mutants, each a plausible wrong version, and each must send SCS-262-part_mowed_field_entry_test.lua RED:
+25 mutants, each a plausible wrong version, and each must send SCS-262-part_mowed_field_entry_test.lua RED:
 
   M1  no ledger (the mower hook alone)                            order (ii), whole-field display, regrowth charges
   M2  charge the centre cell's own cohort always (no prior)       PM16, PM22
@@ -28,6 +28,7 @@
   M22  the centre mark takes the label mark's part as its prior   PM26 (the same, a period later)
   M23  the prior without reading the label point                  PM26 (regrown, cut before the next hour)
   M24  only a cut label point counts                              PM26 (the label regrowing at 2)
+  M25  the parts of a field on land with no owning farm are kept   a mission field keeps and shows part stress (LG2, LG3)
 
 M1 is the build without the ledger (the mower hook alone). M2 to M16 are the spec's
 wrong builds and the faults found while building. Not run: "multi-point majority read"
@@ -117,6 +118,8 @@ MUTATIONS = [
      [('    return fti == fruit and not ForageLedger.isReady(fti, gs)\n', '    return true\n', 1)]),
     ('M24', 'only a cut label point counts, not a regrowing one', 'FL',
      [('    return fti == fruit and not ForageLedger.isReady(fti, gs)\n', '    return fti == fruit and ForageLedger.isCut(fti, gs)\n', 1)]),
+    ('M25', 'the parts of a field on land with no owning farm are kept', 'CSM',
+     [('and not self:isLandOwned(field, fieldId) then\n', 'and false then\n', 1)]),
 ]
 
 

@@ -283,6 +283,11 @@ function CropStressModifier:hourlyUpdate(elapsedHours)
         if field ~= nil and data.aggregateState ~= "UNAVAILABLE" and type(data.moisture) == "number" then
             -- #262: a forage field mowed in parts runs one hour per part.
             local split = false
+            -- Mission and NPC land takes no drought stress, so it keeps no parts either (R-87,
+            -- #263 on the parts, decision 5 of #278): the field hour below clears its stress.
+            if ForageLedger ~= nil and ForageLedger.get(self, fieldId) ~= nil and not self:isLandOwned(field, fieldId) then
+                ForageLedger.clear(self, fieldId)
+            end
             if ForageLedger ~= nil and ForageLedger.get(self, fieldId) ~= nil and ForageLedger.isLive() then
                 local ok, handled = pcall(ForageLedger.processHour, self, field, fieldId, data.moisture, hours)
                 if ok then
@@ -298,6 +303,17 @@ function CropStressModifier:hourlyUpdate(elapsedHours)
         end
         -- If field not in map this tick, skip silently — map will be rebuilt on next lateInitialize
     end
+end
+
+--- Whether a farm owns the field's farmland (mission and NPC land has no owning farm).
+--- True when the farmland map is not there yet, as in the gate of processFieldStress.
+function CropStressModifier:isLandOwned(field, fieldId)
+    if self.manager ~= nil and self.manager.isFarmlandPlayerOwned ~= nil
+       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil then
+        local farmlandId = (field.farmland and field.farmland.id) or fieldId
+        return farmlandId ~= nil and self.manager.isFarmlandPlayerOwned(farmlandId) == true
+    end
+    return true
 end
 
 ---@param elapsedHours number|nil  SCS-037: hours this accrual covers (default 1)
