@@ -15,13 +15,13 @@
   M9  no pcall round the cut note                                        an error stops the cut
   M10  the charge at a corner, not the footprint centre                  the border row reads the wrong farmland
   M11  the frame is not closed at the end event                          a later cut outside a frame is reduced
-  M12  no release-gate check                                             the locked gate still reduces
+  M12  no land check at the cut                                          a cut on mission or NPC land is reduced (A8d)
   M13  installed once per process (no install at a later mission start)  the restore row
   M14  applies on clients too                                            A7
   M15  no check for a layer that is already this mod's                   a second start adds a layer
   M16  the multiplier layer keeps the class method it saw at install     a later class wrap by another mod is skipped
   M17  no frame sweep at the end of each frame update                    a frame left open by an error charges a later cut
-  M18  every normal-play reason logs every 2 s                           log spam with the gate locked
+  M18  every normal-play reason logs every 2 s                           log spam on mission land
   M19  the multiplier layer puts itself back after the class lookup      another mod's later instance wrapper is removed (in-game finding)
 
 M1 to M12 are the wrong builds of the spec that apply to this design (the lever is the
@@ -89,8 +89,8 @@ MUTATIONS = [
      [('x = (xw + xh) / 2, z = (zw + zh) / 2', 'x = xh, z = zh', 1)]),
     ('M11', 'the frame is not closed at the end event', 'CSM',
      [('        local w = Utils.prependedFunction(endFn, function()\n            CropStressModifier._mowerFrame = nil\n', '        local w = Utils.prependedFunction(endFn, function()\n', 1)]),
-    ('M12', 'no release-gate check', 'CSM',
-     [('    if ReleaseGate ~= nil and type(ReleaseGate.isSystemLive) == "function"\n       and not ReleaseGate.isSystemLive(CropStressModifier.MOWER_RELEASE_ROW) then\n', '    if false then\n', 1)]),
+    ('M12', 'no land check at the cut', 'CSM',
+     [('    if mgr.isFarmlandPlayerOwned ~= nil\n       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil\n       and not mgr.isFarmlandPlayerOwned(fieldId) then\n        return 1, "mission or NPC land, no loss", fieldId\n', '    if false then\n        return 1, "mission or NPC land, no loss", fieldId\n', 1)]),
     ('M13', 'installed once per process (no install at a later mission start)', 'MAIN',
      [('        CropStressModifier.installMowerHook(self)\n    end\nend)\n\n-- 8. Multiplayer', '        if CropStressModifier._mowerHookMission == nil then CropStressModifier.installMowerHook(self) end\n    end\nend)\n\n-- 8. Multiplayer', 1)]),
     ('M14', 'applies on clients too', 'CSM',

@@ -98,7 +98,7 @@ MUTATIONS = [
     ('M14', "S0's last state read after the cut", 'FL',
      [('        L = startSplit(sm, fieldId, field, cell.fti, cell.gs, poly)\n', '        L = startSplit(sm, fieldId, field, cell.fti, gsAfter, poly)\n', 1)]),
     ('M15', 'the cutter does not charge the part', 'CSM',
-     [('                if part ~= nil then stress = part end\n', '', 1)]),
+     [('            if part ~= nil then stress = part end\n', '', 1)]),
     ('M16', 'a prior falls back to S0 when it was cleared', 'FL',
      [('        else id = entry ~= nil and (entry.p or entry.c) or L.s0 end\n', '        else id = entry ~= nil and entry.p or L.s0 end\n', 1)]),
     ('M17', "a ledger starts whatever the kept field's crop", 'FL',
