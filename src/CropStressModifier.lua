@@ -102,68 +102,79 @@ CropStressModifier.LOSS_RISK_SCALE    = 0.30
 -- deficit costs little.
 -- Crops without a span keep their numeric windows.
 --
--- Part D: `ky` is the FAO-33 yield response factor of the window (Ky_w). Sources:
---   stage values, the mean of the window's stages (FAO Water Reports Y3655E Table 1;
---   maize from FAO-33 via Payero et al., USDA-ARS): wheat and spelt 0.55 (winter wheat
---   development 0.6, mid-season 0.5), maize 1.0 (flowering 1.5, yield formation 0.5),
---   soybean 0.9 (0.8, 1.0), sunflower 0.9 (1.0, 0.8), potato 0.7 (mid-season), pinto
---   and green bean 0.9 (beans 1.1, 0.75), cotton 0.5 (development), sugarcane 0.5;
---   seasonal only (FAO-56 Table 24; it overstates a short window): sugar beet 1.0,
---   sorghum 0.9, pea 1.15, onion 1.1, alfalfa 1.1;
---   no FAO value (decision D-5, an estimate): barley, oat, rye, triticale 0.55 (as
---   winter wheat), millet 0.9 (as sorghum), every other crop 1.0;
---   grass 0.45 (forage decision D3: today's grass loss size, about half of Ky 1.0).
--- Rice and long-grain rice have ky 0: no part D loss. They grow in paddies with the
--- engine's own water height, which a store at field capacity cannot judge.
+-- Part D: `ky` is the FAO-33 yield response factor of the window (Ky_w), and `kyBasis`
+-- says where it comes from. `1 - Ya/Ym = Ky (1 - ETa/ETm)` (FAO-56 eq. 90).
+--   "stage": the mean of the FAO-33 stage values of the stages the window covers, read
+--     from FAO Water Reports 22 Table 1 (fao.org/4/Y3655E/y3655e04.htm) and FAO crop
+--     yield response to water, Table 2 and Figure 1 (fao.org/4/i2800e/i2800e02.pdf),
+--     both read 2026-12-10. Stage columns: Tr.0111 initial, Tr.1011 development,
+--     Tr.1101 mid-season, Tr.1110 late. Winter wheat 0.60 / 0.50 (development,
+--     mid-season) gives wheat and spelt 0.55; maize flowering 1.50 and yield
+--     formation 0.50 gives 1.0; soybean 0.80 / 1.00 gives 0.9; sunflower 1.00 / 0.80
+--     gives 0.9; potato mid-season 0.70 (development is blank in the table) gives 0.7;
+--     beans 1.10 / 0.75 gives 0.925 (pinto and green bean); cotton development 0.50
+--     (mid-season blank); sugarcane 0.50 / 0.50.
+--   "seasonal": FAO-56 Table 24 (fao.org/4/x0490e/x0490e0e.htm), the whole-season value,
+--     because no stage values were read. It overstates a window that is only part of
+--     the season: sugar beet 1.0, sorghum 0.9, pea 1.15, onion 1.1, alfalfa 1.1.
+--   "estimate": NO FAO-33 VALUE. An assumption, not a source (FAO-56 says to use 1 or
+--     the Ky of a similar crop where Ky is unknown): barley, oat, rye and triticale
+--     0.55 (as winter wheat), millet 0.9 (as sorghum), canola, buckwheat, hemp,
+--     miscanthus, poplar, lentil, clover, mint, carrot, parsnip, beetroot and
+--     spinach 1.0. These 17 are listed in the changelog as estimates.
+--   "forage": grass 0.45, the forage decision to keep today's grass loss size (about
+--     half of a Ky of 1.0). Not an FAO value.
+--   "none": rice and long-grain rice, ky 0, no part D loss. They grow in paddies with
+--     the engine's own water height, which a store at field capacity cannot judge.
 local CEREAL_SPAN = { first = "greenMiddle2", last = "greenBig2" }
 CropStressModifier.CROP_WINDOWS = {
     -- Base game crops
-    wheat        = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
-    barley       = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
-    maize        = { stages = {4,5},     span = { first = "greenBig", last = "harvestReadyGreen" }, ky = 1.0 },
-    canola       = { stages = {6,7,8},   span = CEREAL_SPAN, ky = 1.0 },
-    sunflower    = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.9 },
-    soybean      = { stages = {4,5,6},   span = CEREAL_SPAN, ky = 0.9 },
-    sugarbeet    = { stages = {2,3,4},   ky = 1.0 },
-    potato       = { stages = {4,5},     span = { first = "greenMiddle", last = "greenBig" }, ky = 0.7 },
+    wheat        = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55, kyBasis = "stage" },
+    barley       = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55, kyBasis = "estimate" },
+    maize        = { stages = {4,5},     span = { first = "greenBig", last = "harvestReadyGreen" }, ky = 1.0, kyBasis = "stage" },
+    canola       = { stages = {6,7,8},   span = CEREAL_SPAN, ky = 1.0, kyBasis = "estimate" },
+    sunflower    = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.9, kyBasis = "stage" },
+    soybean      = { stages = {4,5,6},   span = CEREAL_SPAN, ky = 0.9, kyBasis = "stage" },
+    sugarbeet    = { stages = {2,3,4}, ky = 1.0, kyBasis = "seasonal" },
+    potato       = { stages = {4,5},     span = { first = "greenMiddle", last = "greenBig" }, ky = 0.7, kyBasis = "stage" },
     -- Small grains (rye, spelt and triticale are not base-game crops: the wheat span)
-    oat          = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, ky = 0.55 },
-    rye          = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
-    spelt        = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
-    triticale    = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55 },
+    oat          = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, ky = 0.55, kyBasis = "estimate" },
+    rye          = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55, kyBasis = "estimate" },
+    spelt        = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55, kyBasis = "stage" },
+    triticale    = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55, kyBasis = "estimate" },
     -- Drought-tolerant row crops
-    sorghum      = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, ky = 0.9 },
-    millet       = { stages = {3,4,5},   ky = 0.9 },
+    sorghum      = { stages = {3,4},     span = { first = "greenMiddle", last = "greenBig" }, ky = 0.9, kyBasis = "seasonal" },
+    millet       = { stages = {3,4,5}, ky = 0.9, kyBasis = "estimate" },
     -- High-water row crops. Rice is not changed by #251: base-game rice grows in flooded
     -- paddies with the engine's own water rules (rice.xml min/maxWaterLitersPerSqm), which
     -- this mod's soil moisture does not model. Its window needs its own review (its
     -- state 5 is harvestReady, so {3,4,5} still holds the ripe state).
-    rice         = { stages = {3,4,5},   ky = 0 },
-    ricelonggrain = { stages = {3,4,5},  ky = 0 },
-    sugarcane    = { stages = {3,4,5},   ky = 0.5 },
-    cotton       = { stages = {3,4,5},   ky = 0.5 },
+    rice         = { stages = {3,4,5}, ky = 0, kyBasis = "none" },
+    ricelonggrain = { stages = {3,4,5}, ky = 0, kyBasis = "none" },
+    sugarcane    = { stages = {3,4,5}, ky = 0.5, kyBasis = "stage" },
+    cotton       = { stages = {3,4,5}, ky = 0.5, kyBasis = "stage" },
     -- Legumes
-    pintobean    = { stages = {3,4},     ky = 0.9 },
-    pea          = { stages = {2,3},     ky = 1.15 },
-    lentil       = { stages = {2,3},     ky = 1.0 },
+    pintobean    = { stages = {3,4}, ky = 0.925, kyBasis = "stage" },
+    pea          = { stages = {2,3}, ky = 1.15, kyBasis = "seasonal" },
+    lentil       = { stages = {2,3}, ky = 1.0, kyBasis = "estimate" },
     -- Forage & cover crops
-    alfalfa      = { stages = {2,3,4},   ky = 1.1 },
-    clover       = { stages = {2,3},     ky = 1.0 },
-    grass        = { stages = {1,2,3},   ky = 0.45 },
-    buckwheat    = { stages = {2,3,4},   ky = 1.0 },
+    alfalfa      = { stages = {2,3,4}, ky = 1.1, kyBasis = "seasonal" },
+    clover       = { stages = {2,3}, ky = 1.0, kyBasis = "estimate" },
+    grass        = { stages = {1,2,3}, ky = 0.45, kyBasis = "forage" },
+    buckwheat    = { stages = {2,3,4}, ky = 1.0, kyBasis = "estimate" },
     -- Industrial / specialty
-    hemp         = { stages = {2,3,4},   ky = 1.0 },
-    miscanthus   = { stages = {2,3,4},   ky = 1.0 },
-    poplar       = { stages = {2,3},     ky = 1.0 },
-    mint         = { stages = {2,3,4},   ky = 1.0 },
+    hemp         = { stages = {2,3,4}, ky = 1.0, kyBasis = "estimate" },
+    miscanthus   = { stages = {2,3,4}, ky = 1.0, kyBasis = "estimate" },
+    poplar       = { stages = {2,3}, ky = 1.0, kyBasis = "estimate" },
+    mint         = { stages = {2,3,4}, ky = 1.0, kyBasis = "estimate" },
     -- Root vegetables
-    onion        = { stages = {2,3,4},   ky = 1.1 },
-    carrot       = { stages = {2,3,4},   ky = 1.0 },
-    beetroot     = { stages = {2,3,4},   ky = 1.0 },
-    parsnip      = { stages = {2,3,4},   ky = 1.0 },
+    onion        = { stages = {2,3,4}, ky = 1.1, kyBasis = "seasonal" },
+    carrot       = { stages = {2,3,4}, ky = 1.0, kyBasis = "estimate" },
+    beetroot     = { stages = {2,3,4}, ky = 1.0, kyBasis = "estimate" },
+    parsnip      = { stages = {2,3,4}, ky = 1.0, kyBasis = "estimate" },
     -- Leafy / pod vegetables
-    spinach      = { stages = {1,2,3},   ky = 1.0 },
-    greenbean    = { stages = {2,3,4},   ky = 0.9 },
+    spinach      = { stages = {1,2,3}, ky = 1.0, kyBasis = "estimate" },
+    greenbean    = { stages = {2,3,4}, ky = 0.925, kyBasis = "stage" },
 }
 
 -- Other names a map or mod may use for a crop above -> its canonical key. An alias
