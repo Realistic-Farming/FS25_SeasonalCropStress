@@ -31,6 +31,30 @@ CropStressModifier.__index = CropStressModifier
 -- considered together rather than alone. This is a DEFAULT, not new machinery.
 CropStressModifier.MAX_YIELD_LOSS = 0.30
 
+-- SCS-T2: drought stress per growth period, not per game hour. A crop's growth advances at
+-- most once a period (daysPerPeriod days; a winter state can hold for several), so the
+-- hours a crop spends in a stage grow with the month length: the same soil moisture on the
+-- same stage gave 10 times more stress at 10 days per month than at 1.
+-- Each hourly increment is now multiplied by DROUGHT_ANCHOR_DAYS / daysPerPeriod, so one
+-- period at the same soil moisture gives the same stress at every month length: what the
+-- per-hour numbers give at 15 days per month.
+--
+-- Why 15: FAO's yield response factor Ky (FAO Irrigation and Drainage Paper 33; the
+-- seasonal values in FAO-56 Table 24) is the yield loss share per unit of water deficit.
+-- At 15, a mild deficit through a crop's whole window, at the default 30% cap and normal
+-- difficulty (the cap and the difficulty both scale it), loses per
+-- unit of deficit ratio: wheat 0.97 (Ky 1.05 winter wheat), maize 1.30 (1.25), potato
+-- 1.30 (1.1), soybean 1.30 (0.85), sunflower 0.65 (0.95), sorghum 0.43 (0.9). The spread
+-- comes from the per-crop rates and window lengths; one factor cannot remove it. The
+-- window lengths are those of the base-game growth tables with the stem-extension to
+-- grain-fill windows proposed in #251; with another window table the numbers differ. At 10 the
+-- wheat and maize slopes are about two thirds of Ky; at 30 about twice Ky.
+--
+-- Only stress is scaled. Drying and rain stay per hour: the weather runs per game day.
+-- While growth is paused (GrowthMode.DISABLED) no crop leaves its state, so a scaled
+-- accrual would reach the cap within days: drought stress then does not build (scale 0).
+CropStressModifier.DROUGHT_ANCHOR_DAYS = 15
+
 -- Soil-moisture coupling (B3.5): the moisture-extreme bands and the waterlog
 -- stress rate. Availability is reduced at these extremes (drought < 30%, waterlog
 -- > 90%); the magnitudes are balance-pass numbers.
@@ -231,7 +255,8 @@ end
 -- ============================================================
 --- SCS-037: `elapsedHours` is how many in-game hours this tick stands for. Stress
 --- is a PER-HOUR accrual, so a three-day skip must accrue three days of it rather
---- than one hour. Defaults to 1, which is arithmetically identical to what shipped.
+--- than one hour. Defaults to 1. SCS-T2: processFieldStress scales each hour by
+--- getSeasonScale and charges at most one period of hours in one tick.
 ---@param elapsedHours number|nil
 function CropStressModifier:hourlyUpdate(elapsedHours)
     if not self.isInitialized then return end
@@ -337,12 +362,20 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     -- Below critical moisture threshold → accumulate stress
     if moisture < window.criticalMoisture then
         local hours        = math.max(1, math.floor(tonumber(elapsedHours) or 1))
+        -- SCS-T2: a catch-up tick is read at one growth state and one moisture, and can
+        -- span several periods (up to 168 hours, 7 periods at 1 day per month). It
+        -- charges at most one period.
+        local periodHours  = CropStressModifier.getPeriodHours()
+        if periodHours ~= nil then hours = math.min(hours, periodHours) end
         local deficit      = window.criticalMoisture - moisture
         local deficitRatio = deficit / window.criticalMoisture
         local rateMultiplier = (self.rateMultiplier or 1.0) * (self.rweMultiplier or 1.0)
         -- stressRatePerHour is per hour by its own name, so the elapsed count is a
         -- plain multiply. The min(1.0) cap below still bounds a long catch-up.
         local stressIncrease = window.stressRatePerHour * deficitRatio * rateMultiplier * hours
+        -- SCS-T2: per growth period, not per hour.
+        local seasonScale = self:getSeasonScale()
+        stressIncrease = stressIncrease * seasonScale
 
         -- Soil-moisture coupling (B3.5): at moisture extremes effective nutrient
         -- uptake is reduced, so the same deficit stresses the crop harder. The
@@ -357,8 +390,8 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
 
         if self.manager ~= nil and self.manager.debugMode then
             csLog(string.format(
-                "Stress Field %d (%s stage %d): +%.4f over %dh → total %.3f (moisture %.1f%% < %.0f%%)",
-                fieldId, cropName, growthState, stressIncrease, hours,
+                "Stress Field %d (%s stage %d): +%.4f over %dh (season scale %.3f) → total %.3f (moisture %.1f%% < %.0f%%)",
+                fieldId, cropName, growthState, stressIncrease, hours, seasonScale,
                 self.fieldStress[fieldId], moisture * 100, window.criticalMoisture * 100
             ))
         end
@@ -441,6 +474,41 @@ function CropStressModifier:_nutrientAvailability(fieldId, moisture)
     end
     if availability < 0.5 then availability = 0.5 end
     return availability
+end
+
+-- ============================================================
+-- SCS-T2: SEASON SCALE
+-- ============================================================
+--- The hours in one period (daysPerPeriod * 24), read live; nil when the month length is
+--- missing or bad.
+---@return number|nil
+function CropStressModifier.getPeriodHours()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    local dpp = env ~= nil and tonumber(env.daysPerPeriod) or nil
+    if dpp == nil or dpp ~= dpp or dpp <= 0 then return nil end
+    return dpp * 24
+end
+
+--- The factor for one hour of drought stress: DROUGHT_ANCHOR_DAYS / daysPerPeriod; 0 while
+--- growth is paused. daysPerPeriod is read from the environment every call, so a month
+--- length change that the game applies mid-save counts from the next hour. A missing or
+--- bad month length gives 1 (the unscaled hourly number) for that hour.
+--- Daily growth is not a special case: in game, with GrowthMode.DAILY set at 3 days per
+--- month, no crop changed state over a day inside a period and the states moved at the next
+--- period change, so a stage is taken to last a period there too.
+---@return number
+function CropStressModifier:getSeasonScale()
+    local mission = g_currentMission
+    if mission ~= nil and GrowthMode ~= nil and GrowthMode.DISABLED ~= nil then
+        local gs = mission.growthSystem
+        if type(gs) == "table" and type(gs.getGrowthMode) == "function" then
+            local ok, mode = pcall(gs.getGrowthMode, gs)
+            if ok and mode == GrowthMode.DISABLED then return 0.0 end
+        end
+    end
+    local periodHours = CropStressModifier.getPeriodHours()
+    if periodHours == nil then return 1.0 end
+    return CropStressModifier.DROUGHT_ANCHOR_DAYS * 24 / periodHours
 end
 
 -- ============================================================
