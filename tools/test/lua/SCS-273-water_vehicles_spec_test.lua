@@ -7,8 +7,10 @@
 -- Before part A the door took a share of a unitless store, and both paths
 -- converted 1 mm with 0.0024; the sprayer then multiplied by 5. Which litres and
 -- which area each path counts is not part A's: the sprayer hook, its area unit and
--- its litres are the SCS-T6 fix, the Rainstar's one write per cell is SCS-T7.
--- Here only the conversion is checked, at the door.
+-- its litres are the SCS-T6 fix, the Rainstar's one write per cell is SCS-T7
+-- (its own bar, SCS-T7-rainstar_cell_writes_spec_test.lua, checks the written mm
+-- through the real door). Here only the conversion is checked: the sprayer at the
+-- door, the Rainstar at the factor it hands to the spreading helper.
 
 local function group(name, fn)
     local ok, err = pcall(fn)
@@ -31,12 +33,19 @@ FillType = FillType or { UNKNOWN = 0 }
 g_farmlandManager = { getFarmlandAtWorldPosition = function() return { id = 3 } end }
 
 local WRITES = {}
+local SPREAD = nil
 local soil = {
     applyWaterAtCell = function(_self, fid, x, z, gain)
         WRITES[#WRITES + 1] = { fid = fid, gain = gain }
         return true
     end,
     getMoisture = function() return 0.5 end,
+    -- The Rainstar spreads its litres through this helper (SCS-T7); the stub keeps
+    -- the litres and the factor it was handed.
+    spreadLitres = function(_self, footprints, litres, step, mmPerLitrePerM2)
+        SPREAD = { litres = litres, factor = mmPerLitrePerM2, footprints = footprints }
+        return { [3] = true }, litres, true
+    end,
 }
 g_cropStressManager = { soilSystem = soil, debugMode = false }
 
@@ -75,8 +84,8 @@ group("V2 the Rainstar: 72 m3 over its sector is 52.6 mm", function()
     quiet(function() applied = isi:_tickVehicle(vehicle, soil, WATER, 3600 * 1000) end)
     T.ok("V2a [reached] the tick watered", applied == true)
     local area = math.pi * 28 * 28 * (200 / 360)
-    T.near("V2b each write carries the sector's depth, 72,000 L / 1,368 m2 = 52.6 mm",
-        WRITES[1] and WRITES[1].gain, 72000 / area, 1e-9)
-    T.ok("V2c it is about 52.6 mm", WRITES[1] and math.abs(WRITES[1].gain - 52.6) < 0.1)
-    T.ok("V2d no write is a store share (0.0024 per mm)", WRITES[1] and WRITES[1].gain > 1)
+    T.near("V2b the helper is handed 72,000 L", SPREAD and SPREAD.litres, 72000, 1e-6)
+    T.eq("V2c the factor is 1 mm per L per m2 (the sprayer's constant)", SPREAD and SPREAD.factor, 1.0)
+    T.near("V2d so the sector's depth is 72,000 L / 1,368 m2 = 52.6 mm",
+        SPREAD and SPREAD.litres / area * SPREAD.factor, 52.6, 0.1)
 end)

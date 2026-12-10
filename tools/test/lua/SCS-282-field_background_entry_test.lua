@@ -1,4 +1,4 @@
---!load: src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureSpread.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/SprayerIntegration.lua, src/IrrigatorSectorIntegration.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
+--!load: src/WaterBalance.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureSpread.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/SprayerIntegration.lua, src/IrrigatorSectorIntegration.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
 -- SCS-282: partial watering raises the field moisture by the water that was applied, and no more.
 --
 -- THE BUG (issue #282, found on development): on the zone store a positional write
@@ -13,8 +13,9 @@
 -- with a stub Rainstar, the real IrrigationManager:applyIrrigateNowTransaction, SoilMoistureSystem:
 -- hourlyUpdate, setMoisture, and the real SaveLoadHandler on both save surfaces.
 --
--- WHAT IS NOT TAKEN FROM THE MOD: the expected numbers. A moisture value of 1.0 = 1 / 0.0024 mm of
--- water (0.0024 per mm, written here), a cell is 10 m by 10 m, and the correct rise of the field
+-- WHAT IS NOT TAKEN FROM THE MOD: the expected numbers. Since part A of the water model (#273) the
+-- door takes mm and a loam field's value moves 0.8 / 155 per mm below field capacity (FAO-56
+-- Table 19, written here), a cell is 10 m by 10 m, and the correct rise of the field
 -- mean in mm is the water that landed (litres, or mm x cell area) divided by the field area. Every
 -- row computes it from the cells it wrote or from the litres the tank gave, never from a mod getter.
 --
@@ -41,7 +42,7 @@ Utils.overwrittenFunction = Utils.overwrittenFunction or function(oldFunc, newFu
 end
 math.atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 
-local PER_MM = 0.0024           -- moisture per mm (1 L per m2), written here, not read from the mod
+local PER_MM = 0.8 / 155         -- value per mm on loam below field capacity (155 mm to 0.8), written here, not read from the mod
 local CELL = 10                 -- the cell size on a 4 km terrain
 local CELL_M2 = CELL * CELL
 
@@ -82,6 +83,7 @@ ToolType = ToolType or { UNDEFINED = 0 }
 local mission = g_currentMission
 mission.settingsHub = { registerModule = function() return true end }
 mission.fieldManager = nil
+mission.addMoney = mission.addMoney or function() end   -- Irrigate Now charges one running hour (SCS-273)
 mission.missionDynamicInfo = mission.missionDynamicInfo or { isMultiplayer = false }
 g_settingsHub = nil
 
@@ -104,7 +106,7 @@ end
 local function pull(id, x0, z0, x1, z1, mm)
     local n, refused = 0, 0
     for _, c in ipairs(cellsOf(id, x0, z0, x1, z1)) do
-        if soil:applyWaterAtCell(id, c[1], c[2], mm * PER_MM) ~= true then refused = refused + 1 end
+        if soil:applyWaterAtCell(id, c[1], c[2], mm) ~= true then refused = refused + 1 end
         n = n + 1
     end
     T.eq(string.format("pull: field %d, %d cells at %g mm, none refused", id, n, mm), refused, 0)
@@ -123,6 +125,8 @@ group("E0 entry", function()
     soil = mgr.soilSystem
     quiet(function() soil:enumerateFields() end)
     quiet(function() mgr:buildFieldMap() end)
+    -- The soil class is a seeded random pick per field; every number here is loam.
+    for _, d in pairs(soil.fieldData) do d.soilType = "loamy" end
     T.ok("E0 [reached] main.lua built the manager and its soil system tracks the fields",
         mgr ~= nil and soil ~= nil and soil.fieldData[5] ~= nil and soil.fieldData[1] ~= nil)
     T.ok("E0 the zone store is the store (no moisture map)", soil:mapActive() == false)
@@ -224,7 +228,7 @@ end)
 
 -- C. Irrigate Now: the real transaction, a pivot of 150 m radius on a 9.9 ha field.
 group("C Irrigate Now from a pivot of 150 m radius on a 9.9 ha field", function()
-    clean(10, 0.50)
+    clean(10, 0.20)   -- low enough that the whole running hour stays below field capacity (the value is linear in mm there)
     local im = mgr.irrigationManager
     im.waterSources[1] = { id = 1, finite = false, hasWater = true }
     local px, pz = 2225, 110
@@ -242,11 +246,13 @@ group("C Irrigate Now from a pivot of 150 m radius on a 9.9 ha field", function(
         if dx * dx + dz * dz <= 150 * 150 then n = n + 1 end
     end
     T.eq("C the transaction wrote the cells the circle covers", r.acceptedTargetCount, n)
-    local want = n * CELL_M2 * 3 / 99000
+    -- One running GAME hour is f real hours (SCS-273, A-10): f = 30.44 / 1 day per period, written here.
+    local fHere = 30.44 / g_currentMission.environment.daysPerPeriod
+    local want = n * CELL_M2 * 3 * fHere / 99000
     T.ok("C the pivot covers part of the field, not all of it", n > 100 and n < 990, tostring(n))
     T.near("C the field mean rises by the water applied", mmOf(fieldValue(10) - before), want, 0.01)
     T.near("C ratio 1.00", mmOf(fieldValue(10) - before) / want, 1.0, 0.002)
-    T.near("C ground outside the circle keeps 0.50", soil:getMoisture(10, 2445, 5), 0.50, 1e-9)
+    T.near("C ground outside the circle keeps 0.20", soil:getMoisture(10, 2445, 5), 0.20, 1e-9)
 end)
 
 -- D. The ground with no cell, hour by hour and by a field-wide set.
@@ -254,7 +260,8 @@ group("D1 the hourly step moves the ground with no cell like the cells", functio
     clean(5, 0.50)
     pull(5, 1000, 0, 1060, 220, 43)
     local strip0, away0, field0 = soil:getMoisture(5, 1005, 5), soil:getMoisture(5, 1205, 105), fieldValue(5)
-    local weather = { getHourlyEvapMultiplier = function() return 0 end, getHourlyRainAmount = function() return 0.01 end }
+    -- SCS-273: the span's water in mm: 2 mm of rain, no demand (the same on every field).
+    local weather = { getRainMm = function() return 2.0 end, getSpanReferenceEt = function() return 0.0 end }
     quiet(function() soil:hourlyUpdate(weather, 1) end)
     local strip1, away1, field1 = soil:getMoisture(5, 1005, 5), soil:getMoisture(5, 1205, 105), fieldValue(5)
     local net = strip1 - strip0
@@ -275,7 +282,7 @@ group("D3 the daily spread keeps the water of a strip in the strip", function()
     clean(5, 0.50)
     pull(5, 1000, 0, 1060, 220, 43)
     -- two cells of the strip unequal, so the spread has something to move
-    soil:applyWaterAtCell(5, 1005, 5, 20 * PER_MM)
+    soil:applyWaterAtCell(5, 1005, 5, 10)   -- stays below field capacity: the value is linear in mm there
     local away0, field0 = soil:getMoisture(5, 1205, 105), fieldValue(5)
     local nCells = soil.fieldData[5].cellCount
     quiet(function() soil:settleDaily(3) end)
@@ -291,7 +298,7 @@ group("E the cell cap", function()
     local litres = 0
     local cells = cellsOf(20, 3000, 0, 3600, 340)
     for i = 1, 1000 do
-        soil:applyWaterAtCell(20, cells[i][1], cells[i][2], 10 * PER_MM)
+        soil:applyWaterAtCell(20, cells[i][1], cells[i][2], 10)
         litres = litres + 10 * CELL_M2
     end
     T.eq("E 1000 cells exist (the cap)", soil.fieldData[20].cellCount, 1000)
@@ -299,7 +306,7 @@ group("E the cell cap", function()
     local pending0 = soil.fieldData[20].mapPending or 0
     -- 40 more cells past the cap, 43 mm each
     for i = 1001, 1040 do
-        local ok = soil:applyWaterAtCell(20, cells[i][1], cells[i][2], 43 * PER_MM)
+        local ok = soil:applyWaterAtCell(20, cells[i][1], cells[i][2], 43)
         if ok ~= true then T.ok("E past the cap the water is accepted", false) end
         litres = litres + 43 * CELL_M2
     end
@@ -315,12 +322,12 @@ end)
 group("F no field area: the cell mean, no division by zero", function()
     for _, id in ipairs({ 30, 31 }) do
         clean(id, 0.50)
-        local ok = soil:applyWaterAtCell(id, RECTS[id].x0 + 5, 5, 43 * PER_MM)
+        local ok = soil:applyWaterAtCell(id, RECTS[id].x0 + 5, 5, 43)
         T.ok("F field " .. id .. " takes the water", ok == true)
         local v = fieldValue(id)
         T.ok("F field " .. id .. " reads a finite number", type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge, tostring(v))
         T.near("F field " .. id .. " keeps the cell mean (the old rule: the one cell)", v, 0.50 + 43 * PER_MM, 1e-9)
-        quiet(function() soil:hourlyUpdate({ getHourlyEvapMultiplier = function() return 0 end, getHourlyRainAmount = function() return 0 end }, 1) end)
+        quiet(function() soil:hourlyUpdate({ getRainMm = function() return 0 end, getSpanReferenceEt = function() return 0 end }, 1) end)
         T.ok("F field " .. id .. " survives an hour", type(fieldValue(id)) == "number")
         soil:setMoisture(id, 0.30)
         T.near("F field " .. id .. " takes a set", fieldValue(id), 0.30, 1e-9)
@@ -342,18 +349,18 @@ group("F3 a record that has cells and no stored background uses the field value"
     d.cells = { [100] = { [0] = { moisture = 0.70 } } }
     d.cellCount, d.cellSum = 1, 0.70
     T.near("F3 the ground with no cell reads the field value, not 0", soil:getMoisture(5, 1205, 105), 0.45, 1e-12)
-    soil:applyWaterAtCell(5, 1215, 105, 10 * PER_MM)
+    soil:applyWaterAtCell(5, 1215, 105, 10)
     T.near("F3 a new cell starts from it", soil:getMoisture(5, 1215, 105), 0.45 + 10 * PER_MM, 1e-12)
 end)
 group("F2 a field with no cell reads its own value", function()
     clean(5, 0.37)
     T.near("F2 getMoisture(field)", fieldValue(5), 0.37, 1e-12)
     T.near("F2 getMoisture(field, x, z)", soil:getMoisture(5, 1005, 5), 0.37, 1e-12)
-    soil:applyWaterAtCell(5, 1005, 5, 10 * PER_MM)
+    soil:applyWaterAtCell(5, 1005, 5, 10)
     T.near("F2 the first cell starts from the field value (0.37 + 10 mm)", soil:getMoisture(5, 1005, 5), 0.37 + 10 * PER_MM, 1e-12)
     T.near("F2 the rest of the field still reads 0.37", soil:getMoisture(5, 1205, 105), 0.37, 1e-12)
     T.near("F2 a second cell starts from 0.37, not from the first cell", (function()
-        soil:applyWaterAtCell(5, 1015, 5, 10 * PER_MM)
+        soil:applyWaterAtCell(5, 1015, 5, 10)
         return soil:getMoisture(5, 1015, 5)
     end)(), 0.37 + 10 * PER_MM, 1e-12)
 end)
@@ -375,7 +382,7 @@ group("G a client with the zone store", function()
         T.near("G a client's positional read in its own cell stays the cell", soil:getMoisture(5, 1005, 5), 0.50 + 43 * PER_MM, 1e-9)
     end)
     local okw, errw = pcall(function()
-        soil:applyWaterAtCell(5, 1215, 5, 5 * PER_MM)
+        soil:applyWaterAtCell(5, 1215, 5, 5)
         T.near("G a client's own water write leaves the synced field value alone", d.moisture, 0.5215, 1e-12)
     end)
     if not okw then T.ok("G [write crashed]", false, tostring(errw)) end
@@ -454,7 +461,7 @@ end
 local function stripCells(m)
     local s = m.soilSystem
     for _, c in ipairs(cellsOf(7, 6000, 0, 6060, 220)) do
-        if s:applyWaterAtCell(7, c[1], c[2], 43 * PER_MM) ~= true then T.ok("H the strip cell takes its water", false) end
+        if s:applyWaterAtCell(7, c[1], c[2], 43) ~= true then T.ok("H the strip cell takes its water", false) end
     end
 end
 local function reads(m)
@@ -529,7 +536,7 @@ group("H3 an old save: no background, the saved field value is the background, t
     T.near("H3 the background is the saved value, not 0", m3.soilSystem.fieldData[7].background or -1, WET, 1e-9)
     T.eq("H3 the wet cells are kept", m3.soilSystem.fieldData[7].cellCount, 132)
     -- a new cell on that old save starts from the background (the saved value)
-    m3.soilSystem:applyWaterAtCell(7, 6205, 105, 10 * PER_MM)
+    m3.soilSystem:applyWaterAtCell(7, 6205, 105, 10)
     T.near("H3 a new cell starts from the background", m3.soilSystem:getMoisture(7, 6205, 105), WET + 10 * PER_MM, 1e-4)
     -- an old row with no value at all and cells: the cell mean is the background
     resetSave()

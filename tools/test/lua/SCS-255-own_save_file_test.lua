@@ -13,7 +13,7 @@
 -- and its 3 log lines now name cropStressData.xml, group H).
 -- Stand-ins: an XMLFile mock over a fake disk (FS25 XMLFile.create / load / save /
 -- delete and the typed getters), and the table StateLedger delivers.
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua, src/integrations/CropStressStateLedgerBridge.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua, src/integrations/CropStressStateLedgerBridge.lua
 
 -- ── fake disk + XMLFile mock ───────────────────────────────
 local DISK = {}
