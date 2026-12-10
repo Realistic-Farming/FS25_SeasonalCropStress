@@ -224,7 +224,9 @@ group("A", function()
   -- with no own file nothing comes back (the defaults stay).
   DISK[OWN] = nil
   local m4 = load(nil)
-  expectState("own.noFileDefaults", m4, 0.50, -1, false, 6, false)
+  -- SCS-273: a loaded game with no saved water model gets the one reset to the season
+  -- start (0.60 in the bench's spring), not the enumeration default 0.50.
+  expectState("own.noFileDefaults", m4, 0.60, -1, false, 6, false)
 end)
 
 -- ============================================================
