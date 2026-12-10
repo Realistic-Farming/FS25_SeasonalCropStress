@@ -308,3 +308,14 @@
 - [ ] The rain key counts its own modelled mm (5 per game hour at full scale), not the soil's rain mm.
 - [ ] The sprayer and Rainstar paths still have their own defects (the sprayer hook, the Rainstar writes each cell more than once); this change converts only their unit.
 - [~] Owed: in game; multiplayer.
+
+## 2026-12-10: winter water, snow and frozen ground (#275, part C of #261)
+
+- [x] `src/WinterWater.lua` (new, sourced before `SoilMoistureSystem.lua`): pack, melt, pack loss, the exact frost-index step, the forecast slots for a sleep, the season table shares, state for console, load and sync.
+- [x] `CropStressManager:onHourlyTick` calls it once per live tick before the irrigation block (never from `hourlyUpdate`, so the heat simulation leaves it alone); `SoilMoistureSystem:setWinterTick` hands part B the water in, the snow cover and the frozen share; `applyWaterAtCell` turns water away on frozen ground and counts it as runoff; `settleDaily` moves nothing on frozen ground.
+- [x] `WeatherIntegration:getMoistureForecast` adds the season's snow water, melt and the frozen state; days of a season with no rain slots invent no rain.
+- [x] `SaveLoadHandler`: `snowWaterMm` and `frostIndex` on both surfaces; the part A reset clears them. `CropStressWinterStateEvent` (join and change). HUD strip and PDA line; `csSetSnow`, `csSetFrost`.
+- [x] Public getters `getSnowWater`, `isGroundFrozen`, `getFrostIndex` with the nil contract in the comment above them.
+- [~] Owed: multiplayer; a cold custom map.
+- [ ] Soil Fertilizer reads `isGroundFrozen()` (its own change). With wetter winter soil its winter leaching needs a check there.
+- [ ] The frost index is not sent to clients, so `getFrostIndex()` is nil on a client.

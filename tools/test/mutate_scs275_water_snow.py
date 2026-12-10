@@ -38,7 +38,7 @@ FILES = {
 MUTATIONS = [
     ('C1', 'snow water not x f', 'WW', [('WinterWater.SNOW_MM_PER_REAL_HOUR * snowScale * math.max(0, realHours)', 'WinterWater.SNOW_MM_PER_REAL_HOUR * snowScale', 1)]),
     ('C2', 'melt per game hour instead of per real hour', 'WW', [('WinterWater.MELT_MM_PER_C_DAY / 24 * tempC * realHours)', 'WinterWater.MELT_MM_PER_C_DAY / 24 * tempC)', 1)]),
-    ('C3', 'a sleep melts on the held reading, not the day curve', 'WW', [('temp = WinterWater.dayCurveTemp(lo, hi, abs % 24)', 'temp = wi.currentTemp', 1)]),
+    ('C3', 'a sleep melts on the held reading, not the day curve', 'WW', [('temp = WinterWater.dayCurveTemp(lo, hi, (abs + 0.5) % 24)', 'temp = wi.currentTemp', 1)]),
     ('C4', 'frost stepped by Euler', 'WW', [('local f = self.frostIndex * keep - drive * (1 - keep) / k', 'local f = self.frostIndex + (-k * self.frostIndex - drive) * realHours / 24', 1)]),
     ('C5', 'no frost cap', 'WW', [('math.min(WinterWater.FROST_CAP, f))\nend\n\n--- Pack', 'f)\nend\n\n--- Pack', 1)]),
     ('C6', 'snow insulation ignored', 'WW', [('local drive = tempC * math.exp(-WinterWater.FROST_INSULATION_PER_MM * self.snowWaterMm)', 'local drive = tempC', 1)]),
