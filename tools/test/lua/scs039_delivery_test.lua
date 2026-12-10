@@ -6,7 +6,7 @@
 -- that is where a sync bug hides: a row that packs and unpacks to something
 -- other than what it was leaves a client's ground quietly wrong, with nothing
 -- in the log and no crash to notice.
---!load: src/maps/CropStressValueMap.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
 
 local pack   = CropStressValueMap.packRow
 local unpack = CropStressValueMap.unpackRow
@@ -115,8 +115,8 @@ end
 --    of 1 is arithmetically identical to what shipped.
 do
   local weather = {
-    getHourlyEvapMultiplier = function() return 1.0 end,
-    getHourlyRainAmount     = function() return 0.0 end,
+    -- SCS-273: 0.2 mm of demand per real hour, x f per game hour, no rain.
+    getRainMm = function() return 0 end, getSpanReferenceEt = function(_, hours, f) return 0.2 * (f or 1) * (hours or 1) end,
   }
 
   local function runWith(hours)

@@ -2,7 +2,7 @@
 -- SCS-046: fitted rain-key latch and dial persist through the StateLedger table
 -- mirror (and the own-XML keys are written/read identically), and the rain-key
 -- sensor freezes when SCS master or the rain_key_pause release row is off.
---!load: src/SoilMoistureSystem.lua, src/IrrigationManager.lua, src/SaveLoadHandler.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/IrrigationManager.lua, src/SaveLoadHandler.lua
 
 local function baseManager()
   local soil = SoilMoistureSystem.new({})

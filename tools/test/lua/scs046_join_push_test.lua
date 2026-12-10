@@ -2,7 +2,7 @@
 -- SCS-046 A / SDS 8: on a pure client join the server pushes that connection's
 -- farm's COMPLETE private snapshot (CropStressIrrigationStateEvent) so the
 -- client _clientFarmCurrent flag becomes current for exactly that farm.
---!load: src/IrrigationManager.lua, src/events/CropStressIrrigationStateEvent.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/events/CropStressIrrigationStateEvent.lua
 
 local function farmManager()
   g_i18n.hasText = function() return true end

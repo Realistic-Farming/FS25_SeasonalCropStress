@@ -8,7 +8,7 @@
 -- source-field fence (a shared parcel is not permission to cross between its
 -- fields). The native-map raster union (paint / delta / read-average region
 -- ops) is the SDS remainder and is not exercised here.
---!load: src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua
 
 -- One shared node registry so parcels added later never clobber earlier ones.
 local nodePos = {}
@@ -123,13 +123,15 @@ end
 -- Runoff: a shared parcel is NOT permission to cross between its fields. The
 -- source resolves to exactly one polygon; a destination in the OTHER field of
 -- the same parcel is refused before any capacity or raw write.
-local BASE = SoilMoistureSystem.BASE_INFILTRATION_PER_HOUR
+-- SCS-273: the cell budget is the soil's infiltration in mm x f; the bench fixes it.
+local BASE = 0.018
 do
   installFields()
   local function runoffSys()
     local s = newSystem()
     s.absorptionMode = "CAPPED"
     s.agronomyRestriction = 1.0
+    s.infiltrationMmPerGameHour = function() return BASE end
     s._resolveProviderCell = function()
       return { mode = "TRUTH", grain = 2, cellX = 1, cellZ = 1,
                centerX = 0, centerZ = 0, cellKey = "TRUTH:2:1:1" }

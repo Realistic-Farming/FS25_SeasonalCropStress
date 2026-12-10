@@ -9,7 +9,7 @@
 -- SoilMoistureSystem seams, once through the own-XML path (in-memory handle
 -- driven by the prelude XML mocks) and once through the StateLedger table path
 -- (buildStateTable / applyStateTable).
---!load: src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua
 
 local function soilWithFields()
   local soil = SoilMoistureSystem.new({})

@@ -25,7 +25,7 @@
 --   P  MAINTENANCE row 90: the daily settle, entered through the accrual the moisture
 --      owner registers with Time Guard, drains nothing on a partial parcel (and the
 --      same parcel complete drains, so the bar can see drainage)
---!load: src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua
 
 local SQ = F245H.square
 local DEF = CropStressValueMap.LAYER_DEF
@@ -200,13 +200,14 @@ group("F", function()
         #polys .. ":" .. tostring(sys._fieldVerts[1].partial), "1:true")
     T.eq("F2 the seed paints nothing on a partial parcel and does not mark it seeded",
         sys:seedMapFromStore() .. ":" .. F245H.count(grid) .. ":" .. tostring(sys._mapSeeded[1]), "0:0:nil")
+    -- SCS-273: 9.6875 mm of rain (0.05 of a loam store below field capacity).
     local weather = setmetatable({
-        getHourlyEvapMultiplier = function() return 0 end,
-        getHourlyRainAmount = function() return 0.05 end,
+        getSpanReferenceEt = function() return 0 end,
+        getRainMm = function() return 9.6875 end,
     }, { __index = function() return function() return 0 end end })
     sys:hourlyUpdate(weather, 1)
     T.eq("F3 the hourly weather keeps its water pending on a partial parcel: no cell moved, the accumulator holds the whole net",
-        F245H.count(grid) .. ":" .. tostring(d.mapPending ~= nil and d.mapPending > 0.04), "0:true")
+        F245H.count(grid) .. ":" .. tostring(d.mapPending ~= nil and d.mapPending > 9.6), "0:true")
     T.eq("F4 the publication refresh never publishes a partial parcel as complete: unavailable geometry, not OK",
         tostring(d.aggregateState) .. ":" .. tostring(d.aggregateUnavailableReason), "UNAVAILABLE:INVALID_FIELD_GEOMETRY")
     T.eq("F5 the whole-field replacement refuses on a partial parcel and paints nothing",
@@ -239,12 +240,13 @@ group("E", function()
         seeded .. ":" .. F245H.count(grid) .. ":" .. raw(grid, 19.5, 5.5), "1:180:0")
 
     local before = raw(grid, 1.5, 5.5)
-    -- 0.05 of rain on loamy ground is twelve raw steps: enough to move, inside
+    -- 9.6875 mm of rain on loamy ground is twelve raw steps: enough to move, inside
     -- the written range (a delta that would push a cell past the top is filtered
     -- out by the one-polygon rule the union keeps).
+    -- SCS-273: 9.6875 mm of rain (0.05 of a loam store below field capacity).
     local weather = setmetatable({
-        getHourlyEvapMultiplier = function() return 0 end,
-        getHourlyRainAmount = function() return 0.05 end,
+        getSpanReferenceEt = function() return 0 end,
+        getRainMm = function() return 9.6875 end,
     }, { __index = function() return function() return 0 end end })
     sys:hourlyUpdate(weather, 1)
     local a, o, b = raw(grid, 1.5, 5.5), raw(grid, 8.5, 5.5), raw(grid, 15.5, 5.5)

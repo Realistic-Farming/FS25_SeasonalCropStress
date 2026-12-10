@@ -10,7 +10,7 @@
 --   • schedule lookup only reports ACTIVE systems,
 --   • the heat-fold decision holds: getStress is moisture-only, heat lives on
 --     getTemperature / getEvaporativeDemand.
---!load: src/CropStressManager.lua
+--!load: src/WaterBalance.lua, src/CropStressManager.lua
 
 local function newManager(overrides)
   local m = setmetatable({}, CropStressManager)
@@ -83,7 +83,8 @@ do
   local fakeAD = { getCriticalAlertHint = function() return "haul water" end }
   local fakeWeather = {
     getCurrentTemp          = function() return 28.5 end,
-    getHourlyEvapMultiplier = function() return 2.1 end,
+    -- SCS-273: demand is today's reference ET0 in mm against a 4.63 mm midsummer day.
+    getReferenceEtDayMm     = function() return 2.1 * 4.63 end,
   }
   local m = newManager({
     irrigationManager    = fakeIrr,
@@ -141,7 +142,7 @@ do
   local fakeStress = { getStress = function(_self, _fid) return 0.0 end }
   local fakeWeather = {
     getCurrentTemp          = function() return 40.0 end,
-    getHourlyEvapMultiplier = function() return 2.4 end,
+    getReferenceEtDayMm     = function() return 2.4 * 4.63 end,
   }
   local m = newManager({ stressModifier = fakeStress, weatherIntegration = fakeWeather })
   T.eq("heatwave: stress still 0",        m:getStress(1), 0.0)

@@ -11,7 +11,7 @@
 --   3. RealisticWeather (legacy, retired from the ecosystem but still probed).
 --   4. The old broken weatherSystem probes last, as harmless legacy.
 --
---!load: src/WeatherIntegration.lua
+--!load: src/WaterBalance.lua, src/WeatherIntegration.lua
 
 local function newWI(env, weatherGuard)
   g_currentMission = { environment = env or {} }

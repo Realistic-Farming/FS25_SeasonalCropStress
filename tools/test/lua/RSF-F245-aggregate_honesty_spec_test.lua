@@ -1,4 +1,4 @@
---!load: src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/SaveLoadHandler.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/SaveLoadHandler.lua
 -- RSF-F245 v0.7 items 1-4 and the host rules of item 6 on the pixel-grid engine.
 -- Groups: E enumeration dirty (Bob's named row), H refresh outcomes, G aggregate
 -- helpers, R getMoisture, P publication refresh, S map seed and marking pass,
@@ -225,7 +225,8 @@ group("G aggregate helpers", function()
     e.moisture = 0.41
     T.eq("G5d a scalar beats the last-known value", sys:_seedBase(e), 0.41)
     e.cells, e.cellCount, e.cellSum = { [0] = { [0] = { moisture = 0.2 } } }, 1, 0.2
-    T.eq("G5e cells beat the scalar", sys:_seedBase(e), 0.2)
+    -- #282: the base is the ground with no cell (the background), not the cell mean.
+    T.eq("G5e the background (the scalar here) beats the cells", sys:_seedBase(e), 0.41)
 end)
 
 -- =====================================================================
@@ -323,7 +324,8 @@ group("S seed and marking pass", function()
     T.eq("S2b a field with no base is not painted", F245H.count(grid, F245H.rawOf(0.5)), 0)
     T.eq("S2c and has no current value", state(d2), "UNAVAILABLE:NO_CURRENT_VALUE")
     T.eq("S2d nor a seeded flag", sys._mapSeeded[2], nil)
-    T.ok("S2e a field with cells takes the cell mean as base", F245H.count(grid, F245H.rawOf(0.8)) == 0)
+    -- #282: the base coat is the background; the cell is stamped over it.
+    T.ok("S2e a field with cells takes the background as base", F245H.count(grid, F245H.rawOf(0.8)) > 0)
 
     sys, vm, grid = F245H.newSystem({ ready = false })
     F245H.addField(sys, 1, SQ, 0.3)
@@ -364,7 +366,7 @@ group("W write paths", function()
     z.isInitialized = true
     z.providerMode = "ZONE"
     local zd = F245H.addField(z, 1, SQ, 0.4)
-    z:applyWaterAtCell(1, 2, 2, 0.05)
+    z:applyWaterAtCell(1, 2, 2, 9.6875)   -- SCS-273: mm; 9.6875 mm is 0.05 of a loam store below FC
     local cx, cz = z:worldToCell(2, 2)
     T.near("W3 ZONE: a new cell starts from the field value, never 0", zd.cells[cx][cz].moisture, 0.45, 1e-9)
 
@@ -386,7 +388,7 @@ end)
 -- U: hourly update (item 6 host rules)
 -- =====================================================================
 group("U hourly", function()
-    local weather = { getHourlyEvapMultiplier = function() return 1 end, getHourlyRainAmount = function() return 0 end }
+    local weather = { getRainMm = function() return 0 end, getSpanReferenceEt = function(_, hours, f) return 0.2 * (f or 1) * (hours or 1) end }
     local sys, vm, grid, mgr = F245H.newSystem({ carrier = false })
     local d1 = F245H.addField(sys, 1, SQ, 0.5)
     local d2 = F245H.addField(sys, 2, SQ2, 0.05)

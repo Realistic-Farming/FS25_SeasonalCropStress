@@ -24,7 +24,7 @@
 -- one state in which relief runs). The manager is a bare instance of the real class,
 -- marked initialized as CropStressManager:initialize leaves it (its constructor builds
 -- weather and settings subsystems the updater never touches).
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua
 
 local function group(tag, fn)
     local ok, err = pcall(fn)
@@ -91,8 +91,7 @@ local function cells(fid)
     return n
 end
 local weather = setmetatable({
-    getHourlyEvapMultiplier = function() return 0 end,
-    getHourlyRainAmount = function() return 0 end,
+    getRainMm = function() return 0 end, getSpanReferenceEt = function() return 0 end,
 }, { __index = function() return function() return 0 end end })
 
 -- ════════════════════════════════════════════════════════════

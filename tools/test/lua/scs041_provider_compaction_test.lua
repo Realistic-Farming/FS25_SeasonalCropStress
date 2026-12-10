@@ -3,7 +3,7 @@
 -- driven on a real SoilMoistureSystem instance. The spec bar's Group A tracks
 -- surface existence; this proves the shipped helpers resolve TRUTH/ZONE identity
 -- and read compaction guarded, neutral-when-absent.
---!load: src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua
 
 local function newSys()
   return SoilMoistureSystem.new({})

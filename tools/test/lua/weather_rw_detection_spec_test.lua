@@ -5,7 +5,7 @@
 -- CLAUDE.md documents as unreliable cross-mod. _rwHandle now probes every surface
 -- (bare global, g_currentMission bridge, getfenv(0)) and records which matched;
 -- detection and the weather reads use the same resolver so they cannot disagree.
---!load: src/WeatherIntegration.lua
+--!load: src/WaterBalance.lua, src/WeatherIntegration.lua
 
 local function newWI()
   return setmetatable({}, WeatherIntegration)

@@ -1,4 +1,4 @@
---!load: src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/WeatherIntegration.lua, src/CropStressModifier.lua, src/CropConsultant.lua, src/ui/CsPDAScreen.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/WeatherIntegration.lua, src/CropStressModifier.lua, src/CropConsultant.lua, src/ui/CsPDAScreen.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua
 -- RSF-F245 v0.7 item 6: the host consumer floor. A field with no current moisture
 -- is never compared, ranked, averaged, formatted or alerted on as a number, and each
 -- door refreshes first. Groups: M stress modifier, C consultant handlers, W weather

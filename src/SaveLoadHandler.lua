@@ -215,6 +215,19 @@ function SaveLoadHandler:initialize()
     self.isInitialized = true
 end
 
+-- SCS-273: the water model a save was written with. A save without it is from
+-- before the millimetre model and is reset once at load (decision A-8).
+SaveLoadHandler.WATER_MODEL = "mm1"
+
+--- The water model the loaded save carried (any staged surface), or nil.
+function SaveLoadHandler:getLoadedWaterModel()
+    if type(self._staged) ~= "table" then return nil end
+    for _, snap in pairs(self._staged) do
+        if type(snap) == "table" and snap.waterModel ~= nil then return snap.waterModel end
+    end
+    return nil
+end
+
 -- ============================================================
 -- SAVE
 -- xmlFile is an XMLFile OBJECT (method API, not globals): the own file from
@@ -288,6 +301,12 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
                 local packed = soilSystem:packCells(fieldId)
                 if packed ~= nil then
                     setString(key .. "#cells", packed)
+                    -- #282: the value of the ground with no cell. A save without
+                    -- it (an older save) uses the saved field value instead.
+                    if type(soilSystem._background) == "function" then
+                        local bg = soilSystem:_background(data)
+                        if type(bg) == "number" then setFloat(key .. "#background", bg) end
+                    end
                 end
             end
             -- SCS-039 v2.1 (SDS 3.5 capture groundwork): the field-wide pending
@@ -304,6 +323,8 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
         -- cursor is written only once seeded, so a fresh save keeps nil and the
         -- first wake seeds the current day without inventing history.
         setInt(root .. "#moistureRevision", soilSystem.moistureRevision or 1)
+        -- SCS-273: the values above are millimetre-model values.
+        setString(root .. "#waterModel", SaveLoadHandler.WATER_MODEL)
         if soilSystem._lastSettledDay ~= nil then
             setInt(root .. "#lastSettledDay", soilSystem._lastSettledDay)
         end
@@ -524,6 +545,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
             stress     = getFloat(key .. "#stress",   0.0),
             soilType   = getString(key .. "#soilType", nil),
             cells      = getString(key .. "#cells", nil),
+            background = (hasKey(key .. "#background") == true) and getFloat(key .. "#background", nil) or nil,
             mapPending = getFloat(key .. "#mapPending", nil),
         }
         i = i + 1
@@ -531,6 +553,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
     snap.fieldCount = i
 
     snap.moistureRevision = getInt(root .. "#moistureRevision", nil)
+    snap.waterModel       = getString(root .. "#waterModel", nil)
     snap.lastSettledDay   = getInt(root .. "#lastSettledDay", nil)
     snap.saveGeneration   = getInt(root .. "#saveGeneration", nil)
     local pendingPacked = getString(root .. "#mapWaterPending", nil)
@@ -615,6 +638,11 @@ function SaveLoadHandler:buildStateTable()
             -- SCS-018 3.8: packed cell leaf rides the ledger table (nil when no cells).
             if soilSystem.packCells ~= nil then
                 entry.cells = soilSystem:packCells(fieldId)
+                -- #282: the value of the ground with no cell (the same leaf as the
+                -- own XML writes), only where cells are saved.
+                if entry.cells ~= nil and type(soilSystem._background) == "function" then
+                    entry.background = soilSystem:_background(data)
+                end
             end
             out.fields[fieldId] = entry
         end
@@ -623,6 +651,7 @@ function SaveLoadHandler:buildStateTable()
         -- the ledger so the mirror matches the own-XML carrier. The cursor is
         -- carried only once seeded (nil otherwise, mirroring the XML path).
         out.moistureRevision = soilSystem.moistureRevision or 1
+        out.waterModel = SaveLoadHandler.WATER_MODEL   -- SCS-273
         if soilSystem._lastSettledDay ~= nil then
             out.lastSettledDay = soilSystem._lastSettledDay
         end
@@ -1632,6 +1661,12 @@ function SaveLoadHandler:restoreMissionWater(ctx)
             end
             if f.cells ~= nil and type(soil.unpackCells) == "function" then
                 soil:unpackCells(fieldId, f.cells)
+                -- #282: the saved background of the ground with no cell. A save
+                -- without one stays nil here, and the settle below gives it the
+                -- saved field value.
+                if type(f.background) == "number" and (d.cellCount or 0) > 0 then
+                    d.background = clamp01(f.background)
+                end
             end
             if f.mapPending ~= nil then d.mapPending = f.mapPending end
             result.fieldsApplied = result.fieldsApplied + 1
@@ -1763,12 +1798,26 @@ function SaveLoadHandler:restoreMissionWater(ctx)
     -- so every screen agrees with getMoisture from the first frame. Under TRUTH
     -- cells are migration evidence only and never enter the current slot.
     if not mapLive then
-        for _, d in pairs(soil.fieldData) do
+        for fieldId, d in pairs(soil.fieldData) do
             if d.cellCount ~= nil and d.cellCount > 0 and d.aggregateState ~= "UNAVAILABLE" then
+                -- #282: an older save has no background: the saved field value is
+                -- the background and the wet cells stay as they were saved. Only a
+                -- value the save really held counts; with none, the cell mean is
+                -- the background, as the field value was before.
+                if type(d.background) ~= "number" then
+                    local rec = soil._restoredMoisture ~= nil and soil._restoredMoisture[fieldId] or nil
+                    if rec ~= nil and rec.kind == "SAVED" then
+                        d.background = rec.value
+                    else
+                        d.background = d.cellSum / d.cellCount
+                    end
+                end
+                local value = type(soil._zoneAggregate) == "function"
+                    and soil:_zoneAggregate(d, d.background) or d.cellSum / d.cellCount
                 if type(soil._markAggregateCurrent) == "function" then
-                    soil:_markAggregateCurrent(d, d.cellSum / d.cellCount)
+                    soil:_markAggregateCurrent(d, value)
                 else
-                    d.moisture = d.cellSum / d.cellCount
+                    d.moisture = value
                 end
             end
         end
