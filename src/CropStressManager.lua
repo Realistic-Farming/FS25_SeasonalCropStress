@@ -1082,6 +1082,8 @@ function CropStressManager:resetOldWaterModel()
             end
             d.cellSum = start * (d.cellCount or 0)
         end
+        -- #282: the ground with no cell holds an old-unit value too.
+        if (d.cellCount or 0) > 0 then d.background = start else d.background = nil end
         if mapOn then
             -- A map restored from its own image keeps its old pixels (the seed skips
             -- it), so the reset paints each field's outline too.

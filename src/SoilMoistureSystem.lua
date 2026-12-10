@@ -82,7 +82,7 @@ SoilMoistureSystem.DAILY_OPS_PER_FRAME     = 400
 -- SCS-041 THIRSTY GROUND (controlled-irrigation absorption)
 -- ============================================================
 -- SCS-273: a provider cell absorbs controlled water at its soil's basic
--- infiltration (WaterBalance.SOILS: 25 / 15 / 3 mm per real hour, FAO TM1
+-- infiltration (WaterBalance.SOILS: 25 / 15 / 3 mm per real hour, FAO Training Manual 5
 -- Table 7) x f per game hour, at the neutral Standard restriction on open,
 -- uncompacted ground. (SCS-041 SDS 5.6.)
 

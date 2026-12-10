@@ -50,7 +50,7 @@ MUTATIONS = [
     ('V2', 'the old 0.0024 conversion kept', 'SPR',
      [('SprayerIntegration.MM_PER_LITRE_PER_M2 = 1.0\n', 'SprayerIntegration.MM_PER_LITRE_PER_M2 = 0.0024\n', 1)]),
     ('V3', 'f applied to vehicles (Rainstar)', 'ISI',
-     [('    local gain = mm * perLiter\n', '    local gain = mm * perLiter * (365.25 / 12) / math.max(1, (g_currentMission.environment and g_currentMission.environment.daysPerPeriod) or 1)\n', 1)]),
+     [('soilSystem:spreadLitres({ footprint }, liters, step, perLiter)\n', 'soilSystem:spreadLitres({ footprint }, liters, step, perLiter * WaterBalance.currentTimeFactor())\n', 1)]),
 ]
 
 

@@ -65,6 +65,13 @@ local function loadWith(snapshot, opts)
     end
     -- The pending stores and the absorption window hold old-unit values.
     soil.fieldData[7].mapPending = 0.003
+    if opts.cells then
+        -- What the restore leaves on a field with saved cells (#282): old-unit cells
+        -- and the old-unit value of the ground with no cell.
+        local d = soil.fieldData[7]
+        d.cells = { [10] = { [10] = { moisture = 0.9 } } }
+        d.cellCount, d.cellSum, d.background, d.areaM2 = 1, 0.9, 0.05, 100000
+    end
     soil._mapWaterPending[7] = { [5] = 0.002 }
     soil:_absorptionState().cells["ZONE:10:1:1"] = { windowId = 5, used = 0.01, capacity = 0.018 }
     mgr.stressModifier.fieldStress = mgr.stressModifier.fieldStress or {}
@@ -93,6 +100,15 @@ group("C11 an old save (no water model) resets once to the season start", functi
     soil.fieldData[7].moisture = 0.3
     S273.openBarrier(mgr)
     T.near("C11 a second barrier call does not reset again", soil.fieldData[7].moisture, 0.3, 1e-12)
+end)
+
+group("C11b an old save with cells: the ground with no cell is reset with them (#282)", function()
+    local mgr = loadWith(oldSnapshot(nil), { cells = true })
+    local soil = mgr.soilSystem
+    local d = soil.fieldData[7]
+    T.near("C11b the cell is at the season start", d.cells[10][10].moisture, 0.55, 1e-12)
+    T.near("C11b the background is at the season start", soil:_background(d), 0.55, 1e-12)
+    T.near("C11b so the area-weighted field value is the season start", soil:getMoisture(7), 0.55, 1e-9)
 end)
 
 group("C11 a save with the water model does not reset", function()

@@ -318,6 +318,19 @@ group("E the cell cap", function()
     T.near("E the ground with no cell took that water (1.65 mm)", bgRise, 40 * CELL_M2 * 43 / 104000, 0.005)
 end)
 
+-- E2. The cell cap with cells that cover the whole field (SCS-273: the water shares over the cells, in mm).
+group("E2 at the cap with the cells covering the whole field the water is shared over the cells in mm", function()
+    clean(20, 0.20)
+    local d = soil.fieldData[20]
+    local cells = cellsOf(20, 3000, 0, 3600, 340)
+    for i = 1, 1000 do soil:applyWaterAtCell(20, cells[i][1], cells[i][2], 10) end
+    d.areaM2 = 1000 * CELL_M2          -- the 1000 cells are the whole field
+    local first = soil:getMoisture(20, cells[1][1], cells[1][2])
+    soil:applyWaterAtCell(20, cells[1500][1], cells[1500][2], 30)   -- no cell can be made: 30 mm shared by 1000 cells
+    T.eq("E2 still 1000 cells", d.cellCount, 1000)
+    T.near("E2 each cell took 30 / 1000 mm", mmOf(soil:getMoisture(20, cells[1][1], cells[1][2]) - first), 0.03, 1e-6)
+end)
+
 -- F. Edge cases: no area, area 0.
 group("F no field area: the cell mean, no division by zero", function()
     for _, id in ipairs({ 30, 31 }) do

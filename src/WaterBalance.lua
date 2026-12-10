@@ -15,11 +15,16 @@
 -- the hourly path is multiplied by f = (365.25 / 12) / daysPerPeriod, so one
 -- game month moves one real month of water at every month length.
 --
--- Sources: FAO Irrigation and Drainage Paper 56 (Allen et al. 1998): Table 19
--- (soil water), eq. 21 and 28 (extraterrestrial radiation), eq. 52
--- (Hargreaves), eq. 53 (hourly Penman-Monteith). FAO Irrigation Water
--- Management Training Manual 1, Table 7 (basic infiltration). Rawls,
--- Brakensiek and Saxton (1982) (porosity by texture).
+-- Sources (read 2026-12-10): FAO Irrigation and Drainage Paper 56 (Allen et al.
+-- 1998): Table 19 (soil water, https://www.fao.org/4/x0490e/x0490e0c.htm),
+-- eq. 21 and 28 (extraterrestrial radiation), eq. 52 (Hargreaves, units mm per
+-- day for ET0 and Ra), eq. 53 (hourly Penman-Monteith,
+-- https://www.fao.org/4/x0490e/x0490e07.htm and x0490e08.htm). FAO Training
+-- Manual 5, Irrigation Water Management: Irrigation Methods, Annex 2 Table 7
+-- (basic infiltration, https://www.fao.org/4/s8684e/s8684e0a.htm). Porosity by
+-- texture (0.437 loamy sand, 0.463 loam, 0.475 clay): Rawls et al. as listed in
+-- the TxDOT Hydraulic Design Manual table 4-27 (a secondary source that cites
+-- Rawls et al. 1993); the Rawls 1982 paper itself was not read.
 -- ============================================================
 
 WaterBalance = WaterBalance or {}
@@ -30,11 +35,18 @@ WaterBalance.FC_VALUE = 0.8
 -- Days in one real month. One game period stands for one real month.
 WaterBalance.DAYS_PER_REAL_MONTH = 365.25 / 12
 
--- Rain per real hour at rain scale 1.0, in mm. Calibrated so the base-map
--- weather table gives Peoria's mean rain per real month (decision A-1).
+-- Rain per real hour at rain scale 1.0, in mm. A calibration constant, not a
+-- measured one: chosen so that the base-map weather table (rain slots by season
+-- and their rain scales) gives about Peoria's March to November total of 809 mm
+-- of rain and snow water (ERA5 1991-2020, Open-Meteo archive, 40.69 N 89.59 W,
+-- precipitation_sum, read 2026-12-10: 809.5 mm). Decision A-1.
 WaterBalance.RAIN_MM_PER_REAL_HOUR = 2.3
 
 -- Reference evapotranspiration is multiplied by this in an hour with rain.
+-- No source: kept from the drying model it replaces. (ERA5 for Peoria shows that
+-- days with 5 mm or more of rain have about two thirds of the ET0 of dry days,
+-- so a rain HOUR at 0.1 is a stronger cut than the data; the hourly rain share
+-- in the game is small, so the effect on the totals is small.)
 WaterBalance.RAIN_HOUR_ET_FACTOR = 0.1
 
 -- Root zone of the published store, in metres (decision A-2: one 1.0 m store
@@ -44,10 +56,20 @@ WaterBalance.ROOT_ZONE_M = 1.0
 -- Soil water by the mod's three soil classes (loamy sand, loam, clay), for a
 -- 1.0 m root zone:
 --   tawMm          plant-available water, FAO-56 Table 19 midpoints
---   aboveFcMm      porosity minus field capacity (Rawls 1982, Table 19)
---   drainTauHours  water above field capacity drains with this time constant
---                  (field capacity is the water held 1 to 3 days after wetting)
---   infiltrationMmPerHour  basic infiltration, FAO TM1 Table 7 (absorption cap
+--   aboveFcMm      porosity minus field capacity: porosity as above, field
+--                  capacity the midpoint of the FAO-56 Table 19 range (0.15,
+--                  0.25, 0.36 m3/m3). No measured source for the water above
+--                  field capacity itself; it only sets how the value 0.8..1.0
+--                  maps to mm.
+--   drainTauHours  water above field capacity drains with this time constant.
+--                  No source for the numbers: FAO-56 defines field capacity as
+--                  the water held 1 to 3 days after wetting, and 6 / 12 / 24
+--                  hours (sandy / loam / clay) leave 1.8 % / 0.25 % / 5 % of the
+--                  excess after 1 / 3 / 3 days. A stand-in for Darcy flow.
+--   infiltrationMmPerHour  basic infiltration, FAO Training Manual 5 Table 7:
+--                  sand under 30, sandy loam 20-30, loam 10-20, clay 1-5 mm/h.
+--                  Loam 15 and clay 3 are the range midpoints; loamy sand 25
+--                  is a choice inside the sand to sandy loam ranges (absorption cap
 --                  of controlled irrigation water)
 WaterBalance.SOILS = {
     sandy = { tawMm =  90, aboveFcMm = 287, drainTauHours =  6, infiltrationMmPerHour = 25 },
