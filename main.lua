@@ -65,6 +65,7 @@ source(modDir .. "src/SoilMoistureSpread.lua")
 -- to SoilMoistureSystem, so it loads right after it).
 source(modDir .. "src/SoilMoistureGround.lua")
 source(modDir .. "src/CropStressModifier.lua")
+source(modDir .. "src/ForageLedger.lua")        -- #262: a forage field mowed in parts
 source(modDir .. "src/IrrigationManager.lua")
 -- SCS-042 one-hop runoff: after IrrigationManager, before CropStressManager, which
 -- constructs it beside the moisture owner.

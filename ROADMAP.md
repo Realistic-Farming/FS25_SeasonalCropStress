@@ -283,6 +283,15 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, stress set to 1.0 on a test segment against stress-0 segments): a mower from the savegame, a spawned mower and a mower bought in the shop each gave 0.70 of the litres per cut area (development: about 1.0); after a save and reload 0.70; with Soil Fertilizer 0.70; with Precision Farming 0.70; with the gate locked about 1.0 (that gate no longer exists, R-106). A direct-cut forage header takes one reduction (the cutter's), not two.
 - [~] Not proved: multiplayer; a contract mowing job; alfalfa and clover (no map on the test machine has them); the size of a real loss in normal play (it needs the water model).
 
+## 2026-12-06: a grass field mowed in parts keeps one drought stress per part (#262, #278)
+
+- [x] When a grass field is mowed in parts across growth periods, each part keeps its own drought stress: a mowed strip starts its own regrowth cycle, standing grass keeps its stress until it is cut, and each cut takes the loss of the part it cuts. Before, the stress hour read one point of the field, so mowing round that point and sleeping past a period end could remove the loss of the whole field (with the #264 reset), or a regrown strip was charged the old cycle's stress again.
+- [x] The HUD, the PDA and the published stress show the loss of the parts that are ready to cut. A fully mowed field shows 0 at the next game hour.
+- [x] Mowers, direct-cut headers and mulchers mark the cut cells. The parts are saved on both save surfaces. Behind the same release-gate row as the mower loss.
+- [x] Tests: new bar `SCS-262-part_mowed_field_entry_test.lua`, 57 of 57; battery `tools/test/mutate_scs262_part_mowed.py`, 20 of 20 killed (the first mutant is the mower hook without this change); full suite 3617 assertions, 0 failed, 88 files.
+- [~] Not proved: multiplayer; alfalfa and clover; a real drought before the water model.
+- [x] 2026-12-08: fixed a wrong charge of this change: a pass that reached the field label before the centre of the label's 4 m cell gave some cuts no loss. Tests now: bar 63 of 63, battery 24 of 24, full suite 3623 assertions, 0 failed, 88 files. In game: the label strip and the direct-cut header cases, all label strip cuts reduced.
+- [~] Known, not fixed (found offline): a cell marked only for its label point can lose its mark, or later charge the standing grass at its centre with the cut part's stress.
 ## 2026-12-09: irrigation schedules are saved under the pivot's unique id (#265)
 
 - [x] A schedule was saved under placeable.id, a run-time id that can change between loads, so a load could miss the pivot and leave its schedule at the default. The save now also writes the placeable's unique id, which the game keeps across loads: `irrigation.system#uniqueId` in the XML file, `uniqueId` in the state table that StateLedger and the own save file carry. The load finds the pivot by it and activates the live id.

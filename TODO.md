@@ -280,6 +280,16 @@
 - [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check on the water model (#277 decision 2).
 - [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).
 
+## 2026-12-06: the part-mowed forage field (#262, #278)
+
+- [x] `src/ForageLedger.lua` (new): cells, parts (cohorts), marking, the charge of a cut, the hourly pass per part (the narrowed regrowth reset, merge, fold, the shown value), pack and unpack with signed cell indices.
+- [x] `src/CropStressModifier.lua`: the mower, cutter and new mulcher layers mark and charge; `droughtIncrement` is the one stress formula of the field hour and of each part; `resetStress` drops the parts. `src/CropStressManager.lua`: `csForceStress` drops the parts; the `getYieldKeepFactor` comment. `src/SaveLoadHandler.lua`: `forageLedger` on the XML rows and the StateLedger table, installed by the restore barrier. `main.lua`: sources the new file.
+- [x] Bar 57 of 57, battery 20 of 20.
+- [ ] #263: whichever merges second adds its land gate to `ForageLedger.processHour` and to the marks.
+- [ ] `SaveLoadHandler.lua` and `CropStressManager.lua` are over 1500 lines; this change adds only wiring there (the ledger is its own file).
+- [~] Owed: multiplayer; the frame cost on a large field at high time scale.
+- [x] 2026-12-08: the cut at the field label takes the stress of the grass it cuts (`src/ForageLedger.lua`, `labelAhead`). Bar 63 of 63, battery 24 of 24.
+- [ ] A cell marked only for its label point: nothing saves that its centre still stands. A narrow pass that cuts only an off-centre label is forgotten after an hour; with other grass cut in the same period, the cell's centre is later charged that part's stress.
 ## 2026-12-09: irrigation schedules by unique id (#265)
 
 - [x] src/SaveLoadHandler.lua: `systemUniqueId` and `resolveIrrigationSystem`; the unique id is written and read on the XML path and carried in `buildStateTable`; the restore activates the live id.
