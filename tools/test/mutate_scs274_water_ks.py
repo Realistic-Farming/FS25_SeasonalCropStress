@@ -122,6 +122,12 @@ MUTATIONS = [
      [('                bgNew = WaterBalance.mmToValue(bw, soil)\n', '                bgNew = bg\n', 1)]),
     ('K39', 'the ground with no cell takes the cells\' Ks (stepped at the first cell value)', 'SMS',
      [('local bw = WaterBalance.stepColumn(WaterBalance.valueToMm(bg, soil), col)', 'local bw = WaterBalance.stepColumn(WaterBalance.valueToMm(data.cells[next(data.cells)][next(data.cells[next(data.cells)])].moisture, soil), col)', 1)]),
+    ('K40', 'the flows are the mean over the cells only (the ground with no cell has no weight)', 'SMS',
+     [('                if bgParts ~= nil and area ~= nil and n * cs * cs < area then\n', '                if false then\n', 1)]),
+    ('K41', 'De keeps its rise when no water left the map', 'SMS',
+     [('                data.evapDepl = deBefore\n', '', 1)]),
+    ('K42', 'root-zone water counts the water above field capacity', 'MGR',
+     [('rootZoneMm = math.min(mm, soil.tawMm) + ', 'rootZoneMm = mm + ', 1)]),
     ('K37', 'drip water wets the surface layer in the forecast', 'WI',
      [('(inMm - dripMmPerGameHour * 24)', 'inMm', 1)]),
 ]
