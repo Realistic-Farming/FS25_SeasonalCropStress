@@ -2,7 +2,7 @@
 -- CropStressFieldWaterEvent.lua  (SCS-274, spec part B, wiring row 8b)
 --
 -- Server to clients: part B's per-field values (lower layer, Ks, stress
--- point, deep-root flag) for the fields whose values changed since the last
+-- point, deep-root flag, surface-layer depletion De) for the fields whose values changed since the last
 -- send. Sent once per SCS hour after the soil hour, only when the NetworkSync
 -- bridge is not active (with it, CropStressNetworkSyncBridge carries the same
 -- values). A client never computes part B: it shows the values it receives.
@@ -16,8 +16,14 @@
 -- A field is sent when it has a current value (the RSF-F245 rule) and has had
 -- its first part B hour (a number in lastKs), and since its last send:
 -- lowerMm moved by 1 mm or more, Ks by 0.02 or more, the stress point by 0.01
--- or more, or a value went from nil to a number or back, or the deep flag
--- changed.
+-- or more, De by 1 mm or more, or a value went from nil to a number or back,
+-- or the deep flag changed.
+--
+-- De (evapDepl) is what the client's moisture forecast needs from the server.
+-- It is the LAST value of each row. The stream has no version byte: a client
+-- and a server must run the same mod files (the game refuses mismatched mod
+-- files at join; mixed versions were not tested). A row that carries no De
+-- (-1) leaves the client with no De, and its forecast shows nothing, as before.
 --
 -- Wire format:
 --   count        : UInt16
@@ -27,6 +33,7 @@
 --     ks         : Float32  (0..1; -1 = none)
 --     stressPoint: Float32  (0..1; -1 = none)
 --     rootDeep   : Bool
+--     evapDepl   : Float32  (mm, 0..TEW; -1 = none)
 -- ============================================================
 
 CropStressFieldWaterEvent = CropStressFieldWaterEvent or {}
@@ -37,6 +44,7 @@ InitEventClass(CropStressFieldWaterEvent, "CropStressFieldWaterEvent")
 CropStressFieldWaterEvent.LOWER_STEP_MM = 1.0
 CropStressFieldWaterEvent.KS_STEP       = 0.02
 CropStressFieldWaterEvent.POINT_STEP    = 0.01
+CropStressFieldWaterEvent.DE_STEP       = 1.0
 
 local function toWire(v)
     if type(v) ~= "number" or v ~= v then return -1 end
@@ -51,7 +59,7 @@ function CropStressFieldWaterEvent.emptyNew()
     return Event.new(CropStressFieldWaterEvent_mt)
 end
 
----@param rows table list of { fieldId, lowerMm, ks, stressPoint, rootDeep }
+---@param rows table list of { fieldId, lowerMm, ks, stressPoint, rootDeep, evapDepl }
 function CropStressFieldWaterEvent.new(rows)
     local self = Event.new(CropStressFieldWaterEvent_mt)
     self.rows = rows or {}
@@ -66,6 +74,7 @@ function CropStressFieldWaterEvent:writeStream(streamId, connection)
         streamWriteFloat32(streamId, toWire(row.ks))
         streamWriteFloat32(streamId, toWire(row.stressPoint))
         streamWriteBool(streamId, row.rootDeep == true)
+        streamWriteFloat32(streamId, toWire(row.evapDepl))
     end
 end
 
@@ -78,6 +87,7 @@ function CropStressFieldWaterEvent:readStream(streamId, connection)
         row.ks          = fromWire(streamReadFloat32(streamId))
         row.stressPoint = fromWire(streamReadFloat32(streamId))
         row.rootDeep    = streamReadBool(streamId) == true
+        row.evapDepl    = fromWire(streamReadFloat32(streamId))
         self.rows[#self.rows + 1] = row
     end
     -- The engine's dispatch calls readStream only, never run (SCS #191).
@@ -99,6 +109,7 @@ function CropStressFieldWaterEvent:run(connection)
             target.lastKs      = row.ks
             target.stressPoint = row.stressPoint
             target.rootDeep    = row.rootDeep == true
+            target.evapDepl    = row.evapDepl
         end
     end
 end
@@ -126,12 +137,14 @@ function CropStressFieldWaterEvent.changedRows(fieldData, sent)
                 ks = d.lastKs,
                 stressPoint = type(d.stressPoint) == "number" and d.stressPoint or nil,
                 rootDeep = d.rootDeep == true,
+                evapDepl = type(d.evapDepl) == "number" and d.evapDepl or nil,
             }
             local last = sent[fieldId]
             if last == nil
                or moved(now.lowerMm, last.lowerMm, CropStressFieldWaterEvent.LOWER_STEP_MM)
                or moved(now.ks, last.ks, CropStressFieldWaterEvent.KS_STEP)
                or moved(now.stressPoint, last.stressPoint, CropStressFieldWaterEvent.POINT_STEP)
+               or moved(now.evapDepl, last.evapDepl, CropStressFieldWaterEvent.DE_STEP)
                or now.rootDeep ~= last.rootDeep then
                 rows[#rows + 1] = now
                 sent[fieldId] = now

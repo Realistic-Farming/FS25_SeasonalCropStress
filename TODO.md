@@ -317,7 +317,8 @@
 - [x] Soil Fertilizer's organic matter modifier (`getFieldEvapMod`) now scales soil evaporation only; before it scaled the whole demand. The growth feedback of SCS-020 scales transpiration only, as before.
 - [x] Saved in the own file and the ledger (`lowerMm`, `evapDepl`); an old part A save starts the lower layer at the same share of its capacity as the top layer (at its first part B hour).
 - [x] `CropStressFieldWaterEvent` (new), `CropStressMoistureInitEvent` and the NetworkSync bridge carry the new values; HUD, PDA and consultant show them.
-- [x] Tests: bar 294 assertions in 5 files, battery 43 of 43, full suite 4859 assertions.
+- [x] Tests: bar 310 assertions in 5 files, battery 43 of 43, full suite 4875 assertions.
+- [x] De (`evapDepl`) is the last value of each row of the join event and the hourly event, and a block of its own (`__SCS_DE__`) in the NetworkSync payload; `getMoistureForecast` runs on a client when it has De for the field.
 - [~] Owed: multiplayer; a southern map; the 2 m map at scale.
 - [ ] Known: part C (snow water) and part D (drought loss from the shortfall) are separate PRs; until D, yield loss still comes from the moisture thresholds.
 - [ ] Known: wind and humidity do not enter Kc max yet (eq. 72 is taken at its standard climate).

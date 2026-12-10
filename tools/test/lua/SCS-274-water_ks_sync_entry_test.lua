@@ -139,7 +139,7 @@ do
     local s = deliver(CropStressMoistureInitEvent,
         CropStressMoistureInitEvent.new(server.soilSystem.fieldData, server.stressModifier.fieldStress), server, client)
     T.eq("J0 [the join stream drains exactly: write order = read order]", drained(s), "true:0:0")
-    T.eq("J0b three rows of seven values (the unavailable field is left out)", #s.q, 1 + 3 * 7)
+    T.eq("J0b three rows of eight values (the unavailable field is left out)", #s.q, 1 + 3 * 8)
     for _, fid in ipairs({ 3, 5, 8 }) do compare("J1 after join the client's getters equal the server's:", server, client, fid) end
     T.eq("J2 a nil stress point arrives as nil (sent as -1)", client:getStressPoint(3), nil)
     T.eq("J3 a field before its first part B hour has no Ks or lower layer on the client",
@@ -188,7 +188,7 @@ do
     -- The client receives only the field-water event (the init broadcast is held back here).
     local s = deliver(CropStressFieldWaterEvent, fw, server, client)
     T.eq("H3 [the field-water stream drains exactly]", drained(s), "true:0:0")
-    T.eq("H3b two rows of five values", #s.q, 1 + 2 * 5)
+    T.eq("H3b two rows of six values", #s.q, 1 + 2 * 6)
     compare("H4 after the push the client's getters equal the server's:", server, client, 5)
     compare("H4", server, client, 8)
     T.near("H5 field 3, not sent, stays within the 1 mm step of the server",
@@ -348,6 +348,80 @@ do
     T.eq("C6 switched off: getKs, getStressPoint, getFieldWater nil",
         tostring(client:getKs(5)) .. ":" .. tostring(client:getStressPoint(5)) .. ":" .. tostring(client:getFieldWater(5)), "nil:nil:nil")
     client.settings.enabled = true
+end
+
+-- =====================================================================
+-- D: the client's forecast strip equals the server's (De is synced)
+-- =====================================================================
+do
+    local srvFd, cliFd = serverFields(), clientFields()
+    srvFd[3].evapDepl, srvFd[5].evapDepl = 12.5, 3.0
+    cliFd[3].evapDepl, cliFd[8].evapDepl = 99.0, 99.0     -- stale values on the client
+    local srvM, cliM = newManager(srvFd), newManager(cliFd)
+    local wiS, wiC = WeatherIntegration.new(nil), WeatherIntegration.new(nil)
+    wiS.manager, wiC.manager = srvM, cliM
+    local function forecast(side, wi, fid)
+        if side == "server" then asServer(srvM) else asClient(cliM) end
+        return wi:getMoistureForecast(fid, 4)
+    end
+    local function sameForecast(a, b)
+        if a == nil or b == nil then return a == b end
+        for i = 1, #a do if math.abs(a[i] - b[i]) > 1e-6 then return false end end
+        return #a == #b
+    end
+
+    cliFd[3].evapDepl = nil
+    T.eq("D0 a client with no De for the field: no forecast, no error", forecast("client", wiC, 3), nil)
+
+    -- join
+    deliver(CropStressMoistureInitEvent,
+        CropStressMoistureInitEvent.new(srvM.soilSystem.fieldData, srvM.stressModifier.fieldStress), srvM, cliM)
+    local fs, fc = forecast("server", wiS, 3), forecast("client", wiC, 3)
+    T.ok("D1 [reached] the server forecast exists", fs ~= nil and #fs == 4)
+    T.ok("D1b after join the client's forecast strip equals the server's (field 3, De 12.5 mm)", sameForecast(fs, fc))
+    T.ok("D1c and for field 5 (De 3.0 mm)", sameForecast(forecast("server", wiS, 5), forecast("client", wiC, 5)))
+    T.eq("D1d a field the server has no De for clears the client's stale one", cliFd[8].evapDepl, nil)
+    T.eq("D1e and its forecast is nil on the client", forecast("client", wiC, 8), nil)
+
+    -- hourly event (De moves by 4.25 mm: past the 1 mm step)
+    srvFd[5].evapDepl = 7.25
+    local rows = CropStressFieldWaterEvent.changedRows(srvFd, {})
+    local s = deliver(CropStressFieldWaterEvent, CropStressFieldWaterEvent.new(rows), srvM, cliM)
+    T.eq("D2 [the field-water stream drains exactly with De in the row]", drained(s), "true:0:0")
+    T.ok("D2b after the hourly event the client's forecast equals the server's (De 7.25 mm)",
+        sameForecast(forecast("server", wiS, 5), forecast("client", wiC, 5)))
+    local rec = {}
+    CropStressFieldWaterEvent.changedRows(srvFd, rec)
+    srvFd[5].evapDepl = 7.9
+    T.eq("D2c De moving 0.65 mm is not sent", #CropStressFieldWaterEvent.changedRows(srvFd, rec), 0)
+    srvFd[5].evapDepl = 8.4
+    T.eq("D2d De moving 1.15 mm from the last send is sent", #CropStressFieldWaterEvent.changedRows(srvFd, rec), 1)
+
+    -- NetworkSync block
+    srvFd[5].evapDepl = 7.25
+    asServer(srvM)
+    local arr = CropStressNetworkSyncBridge.serializeFields(srvFd, {})
+    local _a, _b, _c, water = CropStressNetworkSyncBridge.deserializeFields(arr)
+    T.eq("D3 the bridge carries De (field 3 and 5)",
+        tostring(water and water[3].evapDepl) .. ":" .. tostring(water and water[5].evapDepl), "12.5:7.25")
+    T.eq("D3b a field with no De reads as nil, not 0", water and water[8].evapDepl, nil)
+    -- a payload without the De block (an older writer): everything else reads, De is nil
+    local cut = {}
+    for i = 1, #arr do
+        if arr[i] == CropStressNetworkSyncBridge.DE_MARKER then break end
+        cut[#cut + 1] = arr[i]
+    end
+    local ok2, _a2, _b2, _c2, w2 = pcall(CropStressNetworkSyncBridge.deserializeFields, cut)
+    T.ok("D4 a payload without the De block reads without error", ok2 and w2 ~= nil)
+    T.eq("D4b and reads De as nil", w2 and w2[3].evapDepl, nil)
+    T.eq("D4c while Ks and the lower layer still read", tostring(w2 and w2[5].lastKs ~= nil) .. ":" .. tostring(w2 and w2[5].lowerMm ~= nil), "true:true")
+    -- through the real read
+    cliFd[5].evapDepl = nil
+    asClient(cliM)
+    CropStressNetworkSyncBridge.active = false
+    CropStressNetworkSyncBridge._onReadState(arr)
+    T.ok("D5 after the bridge read the client's forecast equals the server's",
+        sameForecast(forecast("server", wiS, 5), forecast("client", wiC, 5)))
 end
 
 g_server, g_client, g_cropStressManager = nil, nil, nil
