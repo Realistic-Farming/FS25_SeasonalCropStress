@@ -199,13 +199,6 @@
 - [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
 - [~] Owed: multiplayer; a harvest on a contract field.
 
-## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
-
-- [x] New isFarmlandPlayerOwned helper in src/CropStressManager.lua, exposed on the manager, reading farmlandMapping with a positive farmId (the engine stores unowned land as 0).
-- [x] src/CropStressModifier.lua: the hourly accrual and the harvest wrapper both return before stress or the yield cut when the farmland has no owning farm. The accrual also clears a stress value the field was holding.
-- [x] Drought paths only: heat and frost (#253) are not gated.
-- [~] In game (owed, TESTING row 658): owned fields still accrue and cut; mission and NPC land do neither, including a harvest on a contract field; a field that is sold loses its stress.
-
 ## 2026-12-05: negative cell coordinates (#269)
 
 - [x] `src/SoilMoistureSystem.lua` `unpackCells`: the pattern takes an optional minus sign on both coordinates, `"^(%-?%d+),(%-?%d+):(%d+)$"`; the value stays unsigned (packCells writes 0 to 10000).
@@ -338,44 +331,10 @@
 - [~] Owed: multiplayer; a cold custom map.
 - [ ] Soil Fertilizer reads `isGroundFrozen()` (its own change). With wetter winter soil its winter leaching needs a check there.
 - [ ] The frost index is not sent to clients, so `getFrostIndex()` is nil on a client.
-## 2026-12-03: drought windows (#251)
 
-- [x] `src/CropStressModifier.lua`: `CROP_WINDOWS` spans (wheat, barley, rye, spelt, triticale, canola, sunflower, soybean: greenMiddle2 to greenBig2; oat, sorghum, potato: greenMiddle to greenBig; maize: greenBig to harvestReadyGreen), numeric fallback; `isInCriticalWindow` resolves the span per fruit name (cache cleared in `initialize`); `src/utils/GrowthStageSpans.lua` (the same file as #253), sourced in `main.lua`; README crop table; `config/cropStressDefaults.xml` (documentation).
-- [x] Bar 40 of 40, battery 13 of 13, in game 10 of 10 (development 4 of 10).
-- [~] Owed: multiplayer client check.
-- [ ] Follow-ups: rice, long-grain rice, millet and sugarcane windows (rice and its ripe state 5; paddy water); spinach window holds state 1 (invisible); the Crop Consultant and the FarmTablet irrigation app do not read the window.
+## 2026-12-10: drought loss from the transpiration shortfall (#276, part D of #261)
 
-## 2026-12-05: stress resets when the next crop or regrowth starts (#257, R-88)
-
-- [x] src/CropStressModifier.lua: lastGrowthState per field, set on every accrual, cleared with the crop and growth state on no crop and on resetStress.
-- [x] A growth state lower than the remembered one clears fieldStress before the window check. A harvest raises the state to the engine's cut state, so the stress stays until the next crop is sown or the regrowth starts.
-- [~] In game (owed): harvest a dry stressed crop, then sow the same crop on the stubble and on a multi-cut forage field; the next crop must start from zero stress.
-
-## 2026-12-07: drought loss from the transpiration shortfall (part D of #261)
-
-- [x] `src/CropStressModifier.lua`: `ky` per window (FAO-33 stage means, seasonal values, decision D-5 estimates, grass 0.45, rice 0); per-field `sumTp`, `sumD` (Ky x m x (Tp - Ta)), `forced`; `getDroughtLoss`, `refreshStress`, `refreshAll`, `markSumsRestored`, `forceStress`, `clearDrought`, `displayCriticalMoisture`, `isGrowthDisabled`; the cap a ceiling; the moisture term of `_nutrientAvailability` removed.
-- [x] `src/CropStressManager.lua`: a cap change refreshes and pushes (server, after the restore); the restore barrier refreshes; the old-water-model reset clears the sums; `csForceStress` sets the forced flag.
-- [x] `src/SaveLoadHandler.lua`: `tp`, `d`, `forced` on the XML rows and the StateLedger table; a millimetre save without them keeps its shown loss as a 100 mm window.
-- [x] `src/CropConsultant.lua`: in-window alerts from Ks; `src/ui/CsRfPdaGuest.lua`: display threshold 0.8 x (1 - p) before any part B value; settings panel: Critical Threshold under "Soil Water Alerts"; English help texts.
-- [ ] Owed: in game (`tests/FS25_SeasonalCropStress-water-D` in sw-suite); translations other than English still describe the old accrual; Market Dynamics contract change.
-
-## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
-
-- [x] New isFarmlandPlayerOwned helper in src/CropStressManager.lua, exposed on the manager, reading farmlandMapping with a positive farmId (the engine stores unowned land as 0).
-- [x] src/CropStressModifier.lua: the hourly accrual and the harvest wrapper both return before stress or the yield cut when the farmland has no owning farm. The accrual also clears a stress value the field was holding.
-- [x] Drought paths only: heat and frost (#253) are not gated.
-- [~] In game (owed, TESTING row 658): owned fields still accrue and cut; mission and NPC land do neither, including a harvest on a contract field; a field that is sold loses its stress.
-
-## 2026-12-07: #263 with part D, decision 1 (the land gate on the shown loss and the cut)
-
-- [x] `src/CropStressModifier.lua`: `showsLoss`; `refreshStress` publishes 0 on land with no owning farm; `processFieldStress` no longer returns early or resets on that land; `hourlyUpdate` ends with `refreshAll`.
-- [x] `src/SoilMoistureSystem.lua`: `onFarmlandOwnerChanged` (server, not at load) refreshes the field's published loss and pushes it.
-- [x] This replaces the #263 lines above on this build: the hourly accrual no longer returns or clears a field's stress on land with no owning farm; only the published value and the cut are gated.
-- [x] `src/CropStressManager.lua`: `csForceStress` says when the field has no owning farm; the helper's comment.
-- [ ] Owed: in game (`tests/FS25_SeasonalCropStress-water-D2` in sw-suite).
-
-## 2026-12-07: decision 2, warnings and cut-offs read the loss
-
-- [x] `src/CropStressModifier.lua`: `LOSS_*` thresholds, `getLoss`, `lossRiskTerm`; the harvest hook reads the loss.
-- [x] Readers: `src/HUDOverlay.lua` ("!"), `gui/IrrigationScheduleDialog.lua` ("!"), `src/ui/CsPDAScreen.lua` (mean and row colours), `src/ui/CsRfPdaGuest.lua` (tip, risk), `src/CropConsultant.lua` (INFO), `gui/CropConsultantDialog.lua` (risk).
-- [ ] Owed: Market Dynamics `RWEIntegration.lua` (critical count at `fieldStress` 0.70 is a loss of 21 % at the factory cap; it must read `1 - getYieldKeepFactor`); FarmTablet `IrrigationSuiteApp.lua` reads `getStress`; in game.
+- [x] `processFieldStress` adds part B's Tp and (Tp - Ta) times Ky and the hour's multiplier to two sums per field, inside the crop's window; the loss is min(cap, sumD / max(sumTp, 100 mm)); `fieldStress` is loss / cap. Both save surfaces carry the sums; a save from before this change is seeded so the shown loss does not change. The ownership gate sits on the published value and the cut, not on the sums.
+- [x] `csForceStress` holds the loss at the cap until the next sowing, regrowth or no crop (server only).
+- [~] Owed: the 17 estimated Ky values are replaced by sourced values as they are found; the translations other than English still describe the old accrual; Market Dynamics reads the loss (other mod); in game: the real-pivot case and multiplayer.
+- [ ] Known gaps: one Ky per window (flowering and grain fill count the same); a late wet spell dilutes an early deficit; the spring reads low at short months.

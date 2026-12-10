@@ -208,13 +208,6 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [ ] Do not release this without #256. Alone, an owned field is judged on the crop the game last refreshed: in game one owned field reached stress 0.997 while its crop on the ground had left the window, and a cultivated field went on taking stress.
 - [~] Not proved: multiplayer, a harvest on a contract field, a mission vehicle at the harvest.
 
-## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
-
-- [x] A farmland with no owning farm cannot be irrigated, so it neither accrues drought stress nor takes the harvest drought yield cut. The engine stores such land as farm 0, not as a missing entry, so the manager ownership helper reads g_farmlandManager.farmlandMapping and asks for a farm id above 0. The gate runs in both the hourly accrual and the harvest wrapper. Land that any farm owns, the local one or another, is unchanged. The gate sits on the drought paths only; heat and frost are not part of it.
-- [x] Stress a field was holding when it stopped being owned (sold, or a farm deleted) is cleared on the next hour, so the PDA, the yield getter and a later buy-back agree.
-- [x] Tests: new bar `SCS-263-land_ownership_entry_test.lua`, 22 assertions, through main.lua's real entry. The stress rows go through the stress modifier's hourly update and the manager's hourly tick, the harvest rows through the wrapped Cutter.processCutterArea. Three fields: one owned by the local farm, one by farm 2, one stored as 0. Five mutants of the production code are each killed: the helper reading any non-nil as owned, the helper reading only the local farm, no clearing, no accrual gate, no harvest gate.
-- The in-game check is the TESTING row for this PR.
-
 ## 2026-12-05: saved moisture cells keep negative coordinates (#269)
 
 - [x] A field whose moisture cells have a negative map coordinate keeps its moisture and its cells over a save and reload. Before, the load dropped those cells and the next save wrote the field without them. Where the relief pass makes cells, the load after that put the field back at its season start value (50% to 70%). A field across x = 0 or z = 0 lost the cells on its negative side. On Zielonka, 25 of the 30 fields with cells had a negative cell. The cell parser now reads the minus sign that the save writes.
@@ -343,47 +336,12 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-275-water_snow_entry_test.lua` (through the mission's hourly tick, `applyWaterAtCell`, the heat simulation, both save surfaces, the join hook and the event) and `SCS-275-water_snow_spec_test.lua` (the model itself, against an independent run), 197 assertions; on part B's tip neither file can load (no `src/WinterWater.lua`). Battery `tools/test/mutate_scs275_water_snow.py`, 53 of 53 killed; full suite 5056 assertions, 0 failed, 110 files.
 - [ ] Ships live with no release gate (decided on #275). The winter soil water rises and the loss of winter crops and, at long months, of summer crops falls; see the PR body for the measurement.
 - [~] Not proved: multiplayer; a cold custom map; Soil Fertilizer reading `isGroundFrozen()`.
-## 2026-12-03: drought windows on stem extension to grain fill (#251)
 
-- [x] A drought in late spring and early summer now costs cereal yield, and a drought in July and August costs soybean and sunflower yield. Autumn wheat, barley and canola no longer take drought stress in winter, and oat and sorghum no longer take it when ripe.
-- [x] The changed windows are spans of growth-state names, resolved to the numbers of the loaded fruit type, so a map that renumbers or skips states still meets them. A fruit type without the names uses the base-game numbers, with one log line.
-- [x] Tests: new bar `SCS-251-drought_windows_spec_test.lua`, 40 of 40; battery `tools/test/mutate_scs251_drought_windows.py`, 13 of 13 killed; full suite 3533 assertions, 0 failed, 87 files, on development with #266 and #267.
-- [x] In game (FS25 1.25.1.0, single player, real growth from a direct-seeding call in early autumn to mid summer, moisture held at 0.10 for the test): 10 of 10 checks pass on this build; development with #266 and #267 fails the 6 window checks.
-- [~] Not proved: multiplayer; a map with other state names (the fallback is tested offline only).
-- [~] Not changed: rice (its paddy water is the engine's own; its window still holds its ripe state), sugar beet, pea, the vegetables, grass, forage crops, poplar, long-grain rice.
+## 2026-12-10: drought loss from the crop's real water shortfall, FAO-33 Ky (#276, part D of #261)
 
-## 2026-12-05: stress resets when the next crop or regrowth starts (#257, R-88)
-
-- [x] The engine's cut states sit above the growing states (maize: growing 1 to 7, cut 9 and 10; grass: growing 1 to 4, cut 5), so a harvest raises the growth state. The stress is kept while the cut crop stands, because the accrual reads one point of the field and every cutter pass of one harvest must see the same stress.
-- [x] The hourly accrual remembers the last growth state per field and clears the stress when the state goes back down. That is the next crop sown on the stubble, or the regrowth of grass, alfalfa and clover starting, so stress does not carry into either. The cutter hook is left alone: one harvest makes many passes, and resetting there would cut only the first.
-- [x] Tests: a production-entry bar follows the engine's real state sequence for maize (5, 7, cut 10, sown again at 1) and for grass (3, 4, cut 5, regrowth at 2), plus bare ground and the explicit reset helper. Removing the reset fails the restart rows; resetting on any change of state fails the cut-state rows.
-- The in-game check is the TESTING row for this PR.
-
-## 2026-12-07: drought loss from the crop's real water shortfall (part D of #261)
-
-- [x] The drought loss of a crop is now FAO-33's yield response to the water it did not get: Ky of the crop's window times the share of its potential transpiration that the soil did not give during its drought window (part B's Ks). The moisture thresholds, the per-hour rates and the extra drought multiplier below 30% are gone.
-- [x] The loss does not depend on the month length. Later rain or irrigation in the window lowers it; the loss when the window closes stays to the harvest. The first 100 mm of the window count as a full window, so a few dry hours read small.
-- [x] Max Yield Loss is a ceiling only. Difficulty and world events act on each hour's shortfall. Nothing builds while growth is disabled. Rice takes no loss of this kind (paddy crop).
-- [x] Inside a crop's window the consultant alert follows Ks (WARNING below 1, CRITICAL below 0.5). The Critical Threshold setting now sets the soil-water alerts outside the window only.
-- [ ] Do not release this without parts A to C. Not proved in game. Market Dynamics must read the loss, not fieldStress, before release (spec D section 8).
-
-## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
-
-- [x] A farmland with no owning farm cannot be irrigated, so it neither accrues drought stress nor takes the harvest drought yield cut. The engine stores such land as farm 0, not as a missing entry, so the manager ownership helper reads g_farmlandManager.farmlandMapping and asks for a farm id above 0. The gate runs in both the hourly accrual and the harvest wrapper. Land that any farm owns, the local one or another, is unchanged. The gate sits on the drought paths only; heat and frost are not part of it.
-- [x] Stress a field was holding when it stopped being owned (sold, or a farm deleted) is cleared on the next hour, so the PDA, the yield getter and a later buy-back agree.
-- [x] Tests: new bar `SCS-263-land_ownership_entry_test.lua`, 22 assertions, through main.lua's real entry. The stress rows go through the stress modifier's hourly update and the manager's hourly tick, the harvest rows through the wrapped Cutter.processCutterArea. Three fields: one owned by the local farm, one by farm 2, one stored as 0. Five mutants of the production code are each killed: the helper reading any non-nil as owned, the helper reading only the local farm, no clearing, no accrual gate, no harvest gate.
-- The in-game check is the TESTING row for this PR.
-
-## 2026-12-07: #263 with part D: the land gate on the shown loss and the cut, not on the sums (decision 1)
-
-- [x] With part D, #263's gate moves from the drought sums to the published loss and the harvest cut. Land with no owning farm (mission and NPC land, farm 0) shows no loss and takes no cut, but its sums run as on any field. So a field sold in a drought and bought back, or an NPC field bought in its window, shows the whole window's loss; #263 alone cleared it at the sale. This replaces #263's "neither accrues drought stress" and "cleared on the next hour" above on this build.
-- [x] Land cases: own land and another farm's land show the loss and take the cut; unowned, NPC and contract land show 0 and take no cut (the hook reads the owner at the cut); a sale or a purchase republishes at once (FARMLAND_OWNER_CHANGED on the server) and every hour (also outside the window); sowing, regrowth and no crop still clear the sums on any land; `csForceStress` on unowned land holds the flag and shows 0 until a farm owns it.
-- [x] Tests: `SCS-water-D2-land_entry_test.lua` (criteria 10 and 23 of spec D, both save surfaces, the console, a client) through onHourlyTick, the owner message, the cutter wrapper and the restore barrier; 17 of its rows fail on #263 alone. `SCS-263-land_ownership_entry_test.lua` row S now expects the kept loss.
-- [ ] Not proved in game.
-
-## 2026-12-07: warnings and cut-offs read the loss, not the stress scale (decision 2)
-
-- [x] With part D the published stress is the loss over Max Yield Loss, so cut-offs on it moved with the setting. They now read the loss (a share of the yield) and keep their value at the factory cap 0.30: HUD "!" above 4.5 %; irrigation schedule dialog "!" above 6 %; PDA mean stress colour yellow above 6 %, red above 15 %; PDA irrigation row colour yellow from 6.3 %, red from 15.3 % (the old floored-percent test); PDA "Stress is high" tip from 1.5 %; consultant INFO above 0.3 %; harvest hook no cut at or below 0.3 %; the consultant risk score (dialog and PDA) uses loss / 0.30 in place of the stress, so its 0.20 floor and the order do not move.
-- [x] Shown numbers do not change: the stress percents on the PDA and the console stay the share of the cap.
-- [x] Tests: `SCS-water-D2-loss_readers_entry_test.lua`: each reader, the loss just under and just over its threshold, at cap 0.30 and 0.75, through main.lua's update and draw, the dialogs, the PDA screen and host calls, the hourly tick and the cutter wrapper; on the code before this change every reader fails at cap 0.75 only.
-- [ ] Market Dynamics (another mod) must read the loss the same way before release; FarmTablet reads `getStress` too. Not proved in game.
+- [x] The drought loss of a crop is the FAO-33 yield response to the water it did not get: the window's Ky times the share of its potential transpiration that the soil did not give during its drought window (part B's Ks), at most Max Yield Loss. The moisture thresholds, the per-hour rates, the extra divide below moisture 0.30 and the 15 / days-per-month factor of #260 are gone from the drought path. The loss does not depend on the month length: part A's millimetres already follow it.
+- [x] The loss is set while the window runs and stays to the harvest. Rain or irrigation inside the window lowers it. The first 100 mm of the window count as a full window, so a few dry hours read small. Nothing builds while growth is disabled. Rice and long-grain rice take no loss of this kind (paddy crops).
+- [x] Max Yield Loss is a ceiling only. Difficulty, world events and the Soil Fertilizer nutrient factor act on each hour's shortfall. The Critical Threshold setting no longer touches yield: it sets the soil-water alerts outside a crop's window, and has its own group in the settings panel. Inside a window the consultant alert follows Ks (WARNING below 1, CRITICAL below 0.5).
+- [x] Every window Ky has a basis in the code: 10 crops from FAO-33 stage values, 5 from the FAO-56 seasonal value, grass from the forage decision, rice none, and 17 crops with no FAO-33 value are ESTIMATES (listed in the PR). The bar `SCS-276-ky_sources_spec_test.lua` holds the source rows.
+- [x] Land with no owning farm (mission and NPC land) shows no loss and takes no cut, but its sums run, so a field sold in a drought and bought back carries its window's loss. The warnings and cut-offs that read `fieldStress` now read the loss, so the Max Yield Loss setting does not move them; each keeps its value at the factory cap.
+- [x] Tests: see the PR body. [~] Not proved: multiplayer; Market Dynamics must read the loss in percent (its own change, filed on its side).
