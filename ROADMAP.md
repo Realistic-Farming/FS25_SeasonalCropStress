@@ -71,7 +71,7 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] The Esc RF module selector hid its page dots when Worker Costs or Market Dynamics was the active module. Soil and Crop Stress always showed theirs, so WC never read as the 3rd module and the left panel was inconsistent. All four RfPdaMenuPage copies now keep the dots visible (dots = N, chrome unchanged, per the esc-rf-pda umbrella brief). Built, deployed, PR open.
 
 ## 2026-08-08 (Fred): SCS-018 per-cell moisture store (combined spatial-soil drop, head)
-- [x] Moisture is now a property of the ground, cell by cell, on the same grid SoilFertilizer uses (10m at 4x, 20m at 8x, 40m at 16x). Cells materialise where relief exceeds the threshold or water is applied; the field scalar stays the derived aggregate. Single write path, packed persistence (StateLedger SCHEMA 2 + XML), daily settle via the TimeGuard `simulation` flow class with a day-hook fallback, per-cell pivot/drip/sprayer water, Irrigate Now server-routed, and the RealisticWeather moisture unwind (RW stays a weather source only). Three offline benches green (relief sparsity, drainage conservation, real-scheduler catch-up). In-game observation owed (acceptance checks in the brief).
+- [x] Moisture is now a property of the ground, cell by cell, on the same grid SoilFertilizer uses (10 m on 2 km and 4 km maps, 20 m on 8 km maps; 40 m only on a 16 km terrain). Cells materialise where relief exceeds the threshold or water is applied; the field scalar stays the derived aggregate. Single write path, packed persistence (StateLedger SCHEMA 2 + XML), daily settle via the TimeGuard `simulation` flow class with a day-hook fallback, per-cell pivot/drip/sprayer water, Irrigate Now server-routed, and the RealisticWeather moisture unwind (RW stays a weather source only). Three offline benches green (relief sparsity, drainage conservation, real-scheduler catch-up). In-game observation owed (acceptance checks in the brief).
 
 ## 2026-08-08 (Fred): SCS-018 positional read facade fixed
 - [x] The SCS-018 contract claimed getMoisture(fieldId, x, z) shipped, but the CropStressManager facade forwarded only fieldId, so SF-18's positional reads degraded to the field aggregate. SoilMoistureSystem already had the positional getter; the facade now forwards x, z. One-arg callers unchanged. Suite 162/0 across 9 files. Built and deployed. The SF-18 keystone (FS25_SoilFertilizer) consumes the positional read.
@@ -178,3 +178,116 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] Clicking a field row never filled the 5-day forecast (joeynuggetz, #234, on 1.2.6.0). In edit mode the press on the fields pane started a drag at once, so every release ended a drag and never reached row select. The drag still starts on the press, but a release that never left a small slop (0.004 of the screen per axis) is now a click: the pane goes back exactly where it was and the row is selected. In a cab, outside edit mode, the vehicle check read fields the 1.24 engine never sets, so the cab's click path never armed; it now asks the engine first (`g_localPlayer:getCurrentVehicle()`). That also brings back two cab rules the check had been missing: a right-click on the HUD no longer enters edit mode in a cab, and entering edit mode in a cab leaves the vehicle camera alone. The cab's no-selection hint, never shown before, uses the same translated line as on foot.
 - The in-game check is TESTING row 557.
+
+## 2026-10-14 (Fred (via Desk)): keyboard defaults (Wizard, #227)
+
+- [x] Toggle Moisture HUD moves from Right Shift + M (Soil's map-layer cycling) to Right Ctrl + M. Open Crop Stress Settings, Open Irrigation Manager and Open Crop Consultant are bound to Right Ctrl + B, R and C (they were unbound), and RWSM53_REEL_TOGGLE moves from N to Right Ctrl + G. The Esc settings header (refreshed on a binding change), the panel's close hint and the help dialog read the live key, and name no key when none is bound (`src/utils/CsLiveKeyLabel.lua`). The help strings that stated a factory key are corrected in all 26 languages, the Moisture System (Ozz) detection line states only this mod's own key, and the eight Reinke pivot defaults are unchanged. (Wizard's #227, merged at 6803fb52 on 2026-10-11, one PR of his keyboard-defaults wave.)
+- The in-game check is TESTING row 538. Docs by Fred's catch-up (R-51), on Tyson's word of 2026-10-14.
+
+## 2026-10-14 (Fred (via Desk)): the build script packs only the mod (MAINTENANCE row 310)
+
+- [x] `build.py` keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
+- Build tooling only, no in-game check (TESTING row 572). Found by a fleet sweep that built every mod once from development in a throwaway worktree, on Tyson's word of 2026-10-14.
+
+## 2026-12-05: stress and screens read the crop that is on the field now (#256)
+
+- [x] The HUD, the crop consultant, the PDA screens, the two dialogs and the stress hour read the crop and the growth stage on the ground. On the player's own fields the game keeps an old copy of the crop; the mod never touches that copy.
+- [x] A point that cannot be read is not "no crop": the stress hour changes nothing, and the screens show "?" instead of Fallow or a dash. A block of fields is named from the members that can be read.
+- [x] Tests: new bar `SCS-256-live_field_state_entry_test.lua`, 77 of 77 (development passes 20 and fails 54; two groups stop there); battery `tools/test/mutate_scs256_live_field_state.py`, 39 of 39 killed; full suite 3474 assertions, 0 failed, 85 files.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on), this change alone against development: the HUD rows, both PDA screens, the next-step tip, the consultant and both dialogs match the ground after real sowing, growth and a reload. No stress builds without #254, as expected.
+- [x] Contract fields: this build's live read and consultant name matched the ground on two contract fields in game. The check on the combined build before the split (`51900c5`, 2026-12-04) passed 12 of 12, with the stress rows that need #254, and showed that the game's own copy can go stale on a contract field too.
+- [~] Not proved: multiplayer, a merged block of fields in game (offline tests only), a field with two crops, a real failed read (the "?" was shown in game only with a forced failed read).
+
+## 2026-12-05: drought stress builds up in the game (#254)
+
+- [x] Drought stress now builds up in the game. Before, the hourly stress stopped at its first line, because the game has no mission field manager, so no field took stress and no harvest was cut. Now a dry crop in its critical window gains stress each hour, and the harvest cut follows it up to the yield cap.
+- [x] The consultant and dialog field lookups and the Courseplay field match read `g_fieldManager.fields`.
+- [x] Tests: new bar `SCS-254-field_manager_entry_test.lua`, 19 of 19 (development passes 5 and fails 14); battery `tools/test/mutate_scs254_field_manager.py`, 8 of 8 killed; full suite 3416 assertions, 0 failed, 85 files.
+- [x] In game (FS25 1.25.1.0, single player, StateLedger on), this change alone against development: stress builds on unowned fields, on two contract fields and on an owned field, and is kept through a save and a reload; a real combine pass on a stressed wheat field took the yield cut (3% at stress 0.11). Development builds no stress in the same runs.
+- [x] Contract fields, on the combined build before the split (`51900c5`, 2026-12-04): 12 of 12 in-game checks passed (6 of them set-up rows), with stress on a borrowed-vehicle contract field and on an own-equipment contract field.
+- [ ] Do not release this without #256. Alone, an owned field is judged on the crop the game last refreshed: in game one owned field reached stress 0.997 while its crop on the ground had left the window, and a cultivated field went on taking stress.
+- [~] Not proved: multiplayer, a harvest on a contract field, a mission vehicle at the harvest.
+
+## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
+
+- [x] A farmland with no owning farm cannot be irrigated, so it neither accrues drought stress nor takes the harvest drought yield cut. The engine stores such land as farm 0, not as a missing entry, so the manager ownership helper reads g_farmlandManager.farmlandMapping and asks for a farm id above 0. The gate runs in both the hourly accrual and the harvest wrapper. Land that any farm owns, the local one or another, is unchanged. The gate sits on the drought paths only; heat and frost are not part of it.
+- [x] Stress a field was holding when it stopped being owned (sold, or a farm deleted) is cleared on the next hour, so the PDA, the yield getter and a later buy-back agree.
+- [x] Tests: new bar `SCS-263-land_ownership_entry_test.lua`, 22 assertions, through main.lua's real entry. The stress rows go through the stress modifier's hourly update and the manager's hourly tick, the harvest rows through the wrapped Cutter.processCutterArea. Three fields: one owned by the local farm, one by farm 2, one stored as 0. Five mutants of the production code are each killed: the helper reading any non-nil as owned, the helper reading only the local farm, no clearing, no accrual gate, no harvest gate.
+- The in-game check is the TESTING row for this PR.
+
+## 2026-12-05: saved moisture cells keep negative coordinates (#269)
+
+- [x] A field whose moisture cells have a negative map coordinate keeps its moisture and its cells over a save and reload. Before, the load dropped those cells and the next save wrote the field without them. Where the relief pass makes cells, the load after that put the field back at its season start value (50% to 70%). A field across x = 0 or z = 0 lost the cells on its negative side. On Zielonka, 25 of the 30 fields with cells had a negative cell. The cell parser now reads the minus sign that the save writes.
+- [x] Tests: new bar `SCS-269-negative_cell_coords_test.lua`, 32 of 32 (development passes 13 and fails 19), through the StateLedger and career XML paths; battery `tools/test/mutate_scs269_negative_cells.py`, 6 of 6 killed; full suite 3525 assertions, 0 failed, 87 files, on development with #266 and #267 (with the FS25_TimeGuard sibling checkout).
+- [x] In game (FS25 1.25.1.0, macOS, single player, Zielonka, save, reload, save, reload): with StateLedger, this branch kept the moisture and cells of all 25 fields with a negative cell, and of the 5 control fields (16 of 16 checks); development lost the cells of all 25 at the first reload and put them back at 0.5, the start value in that save, at the second (6 of 16 checks failed). Without StateLedger, on #268's own file, the same: 16 of 16 with this fix, 6 of 16 failed without it.
+- [~] Not proved: multiplayer (the cells stay on the server), a dedicated server, the moisture map (TRUTH mode, where the cells are only migration data).
+
+## 2026-12-05: field data survives a save without StateLedger (#255)
+
+- [x] Without StateLedger, a save now keeps field moisture, drought stress, the irrigation schedules, the HUD flags and the consultant row. Before, FS25 1.25.1.0 gave the save hook no XML file, so nothing was written and every load started from the defaults. The data now goes to the mod's own file, `cropStressData.xml`, in the savegame folder, at every save, with or without StateLedger. A new career never reads a file that an older career left in the slot folder.
+- [x] The StateLedger path is not changed: the ledger copy is still built, delivered and staged as before, and applies last. With the ledger, the own file is the safety copy, so removing the ledger later loses nothing.
+- [x] The StateLedger bridge log lines now name `cropStressData.xml`, the file that the data goes to. Before, they named `careerSavegame.xml`, which gets no data in FS25 1.25.1.0.
+- [x] Tests: new bar `SCS-255-own_save_file_test.lua`, 133 of 133 (development passes 57 and fails 55, 3 of the fails are test groups that stop with an error); battery `tools/test/mutate_scs255_own_save_file.py`, 20 of 20 killed; full suite 3626 assertions, 0 failed, 87 files, on development with #266 and #267 (with the FS25_TimeGuard sibling checkout).
+- [x] In game (FS25 1.25.1.0, macOS, single player, one copy of a test save for each build): this branch passed 34 of 34 checks in six loads, without StateLedger, with it, with it added, removed and added back. Development lost moisture, stress and schedules on a load without StateLedger (10 of 10 checks failed, also after the ledger was removed) and passed 6 of 6 with it.
+- [~] Not proved: multiplayer, a dedicated server, a new career in a used slot (unit test only), consoles.
+
+## 2026-12-08: a Courseplay driver on a dry field shows in the alert (#283)
+
+- [x] With Courseplay loaded, the crop stress alert for one of your fields is followed by a line with the number of Courseplay drivers on that field, and the field number. Before, the line never showed.
+- [x] Tests: new bar `SCS-283-courseplay_field_match_entry_test.lua`, 22 of 22 (development passes 12 and fails 10); battery `tools/test/mutate_scs283_courseplay.py`, 15 of 15 killed; full suite 3514 assertions, 0 failed, 87 files. The Courseplay row of the #254 bar and its mutant M5 are retired: the match no longer reads the field list (#254 bar 18 of 18, battery 7 of 7).
+- [x] In game with Courseplay 8.1.0.3 (FS25 1.25.1.0), one driver on one owned field: development 5 passed 3 failed, this change 8 passed 0 failed.
+- [~] Not proved: multiplayer; two drivers; a driver farther than 75 m from the field label point (unit test only).
+
+## 2026-12-07: the Rainstar writes the water it throws (prerequisite of #273 to #276)
+
+- [x] The Rainstar puts the litres it throws into the soil one time. Each moisture cell under its sector gets the share that lands on the field part of the cell, in one write. Before, parts of the throw got the water up to 7 times (1.75 times in total on 10 m cells, 7 times on 20 m cells), and on the 2 m moisture map only 7 % of it landed, in 24 dots.
+- [x] The wetted sector stays on one area, on the side where the jet lands. Before, it turned with the gun through 218 degrees and was centred 180 degrees from the jet.
+- [x] A full cell no longer makes the field value drift above the mean of its cells (pivots, drip lines, the sprayer and the Rainstar).
+- [x] A field shows as irrigated by a Rainstar only when water reached it.
+- [x] Tests: new bar `SCS-T7-rainstar_cell_writes_spec_test.lua`, 129 of 129 (development passes 28, fails 57, then stops with a Lua error); battery `tools/test/mutate_scs_t7.py`, 41 of 41 killed; full suite 3622 assertions, 0 failed, 87 files.
+- [x] In game (FS25 1.25.1.0, single player, 2 km map, 10 m cells and the 2 m map), this change against development: written / litres 1.0000 on cells and on the map (development 1.7540 and 0.0702), no cell written twice in a tick, the same cells on every tick while the gun turns 109 degrees, the jet and the work area on the sector axis within 1 degree. Two Rainstars cost 0.12 ms (cells) and 1.19 ms (map) for each 500 ms tick.
+- [~] Not proved: multiplayer, a dedicated server (the gun is found by its i3d mapping, which the server loads; offline test only), an 8 km map (20 m cells; offline test only).
+- [ ] Known, not in this change: the field value is the mean of the cells that exist, not of the field's ground, so the cells under one Rainstar set the value of a flat field. While the player sleeps, one Rainstar tick empties the tank.
+
+## 2026-12-09: stress resets when the next crop or regrowth starts
+
+- [x] The hourly accrual remembers the growth state it last read on each field. Stress clears when the field leaves a cut, rolled-cut or withered state for a lower state: the next crop sown on the stubble, or grass regrowing after a cut. A new crop type and bare ground already cleared it and still do.
+- [x] Every other drop keeps the stress. Sugar beet and potato go from their prepared state down to their cut state while they are harvested (sugar beet 11 to 10, potato 9 to 8), and the base game knocks uncut harvest-ready grass back from 4 to 3 in late autumn. Neither starts a new crop.
+- [x] The stress stays on the stubble until the next sowing, the regrowth or bare ground, so every pass of one harvest takes the same yield cut. The HUD and PDA show the old crop's stress on the stubble until then.
+- [~] Known limits: the mod reads one point of each field, so a grass field mowed in parts across a growth period resets when that point regrows (#278). The remembered state is not saved, so a crop sown on the stubble before the first hourly read after a load keeps the old stress.
+- The in-game check is the TESTING row for this change.
+
+## 2026-12-06: a combine header loaded from the savegame takes the drought loss (#271)
+
+- [x] A header that the savegame loads now takes the drought yield loss, the same as a header bought or spawned after the start. Before, the hook never reached the pointer that the work area of a saved header calls, so after one save and reload no header of the player took the loss.
+- [x] One cut pass takes the loss one time, also with more than one wrapper of this mod in the chain, and with another mod's wrapper on the same pointer.
+- [x] Tests: new bar `SCS-271-saved_header_harvest_entry_test.lua`, 23 of 23 (development passes 9 and fails 13; one group stops there); battery `tools/test/mutate_scs271_saved_header.py`, 8 of 8 killed; full suite 3516 assertions, 0 failed, 87 files.
+- [x] In game (FS25 1.25.1.0, single player, stress forced to 1.0 on the test segment): on `development` the saved header kept its full yield (stressed/control 1.012, no wrapper pass) while a spawned header gave 0.714 and a header bought in the shop 0.702; on this branch the saved header gave 0.739, spawned 0.728, bought 0.746 (expected 0.70); a second harvest after this build saved and loaded again gave 0.724; with Soil Fertilizer on 0.724, 0.691 and 0.758. The log has one reduction line per cut pass. A test-only build that cuts twice gave 0.496, and the check failed it. StockGuard refused to load in the test save, so it is not tested in game.
+- [~] Not proved: multiplayer, a contract harvest (merge #263 first or with this), a second savegame in one game process, StockGuard in game.
+
+## 2026-12-03: crop water use follows the crop and its growth stage (#249)
+
+- [x] The transpiration half of each hour's water loss now follows the crop and its growth stage (FAO-56 basal crop coefficient, Kcb). A fallow or harvested field loses only soil evaporation. A freshly sown crop uses little water, a crop at full cover slightly more than before, a ripe crop less again. Crops with no listed Kcb (grass, alfalfa, clover and the other forage and perennial crops) keep the old rate. The moisture forecast uses the same split.
+- [x] Kcb reads the crop and the stage on the ground now, through the same live read as drought stress (#256). On the player's own fields the game keeps an old copy of the crop; Kcb never reads that copy.
+- [x] Tests: new bar `SCS-249-crop_water_use_spec_test.lua`, 109 assertions (7 of them for the live read; the held-state read fails those 7); battery `tools/test/mutate_scs249_kcb.py`, 29 of 29 killed; full suite 3602 assertions, 0 failed, 87 files, on development with #266 and #267.
+- [x] In game (FS25 1.25.1.0, single player, on development with #266 and #267): a water-loss A/B over 6 dry hours gave 0.50 (no crop), 0.61 (sown maize) and 1.075 (full maize) of the old rate, where development gave 1.0 on all three (8 of 8 checks against 5 of 8). With StateLedger on, maize sown by a real planter on an owned field and grown by the game from period 2 to period 8. Kcb followed the ground stage at all 14 reads and in all 302 moisture hours on the two watched fields; the maize field took 5 Kcb values (0.15 to 1.15). The held field state stayed at the load (no crop), so it would have given another Kcb at all 14 reads.
+- [~] Not proved: multiplayer; the forecast in game.
+
+## 2026-12-06: mowed grass takes the drought loss that the screen shows (#262)
+
+- [x] A mower cut of grass is reduced by the field's drought loss, the "Est. yield loss" that the HUD and the PDA show (`1 - stress x maxYieldLoss`). This is true for a mower from the savegame and for a mower bought or spawned later. The loss is inside the engine's own mower cut (the harvest multiplier), so the windrow, a mower's own tank, bales and silage all follow it.
+- [x] Ships live, with no release-gate row (R-106, 2026-12-10, on #277). An earlier version of this PR locked it behind a `forage_mower_loss` row until the water model ships; that row is removed.
+- [x] A cut on mission or NPC land (a field with no owning farm) takes no loss, checked at the cut itself, as the cutter does (R-87, R-99).
+- [x] Grass only. Alfalfa and clover (map and mod crops) wait for their normal-year check on the water model.
+- [x] Tests: new bar `SCS-262-mower_drought_loss_entry_test.lua`, 71 of 71 (without the 2026-12-10 change it fails 5 rows); battery `tools/test/mutate_scs262_mower_loss.py`, 19 of 19 killed; full suite 4008 assertions, 0 failed, 94 files.
+- [x] In game (FS25 1.25.1.0, single player, stress set to 1.0 on a test segment against stress-0 segments): a mower from the savegame, a spawned mower and a mower bought in the shop each gave 0.70 of the litres per cut area (development: about 1.0); after a save and reload 0.70; with Soil Fertilizer 0.70; with Precision Farming 0.70; with the gate locked about 1.0 (that gate no longer exists, R-106). A direct-cut forage header takes one reduction (the cutter's), not two.
+- [~] Not proved: multiplayer; a contract mowing job; alfalfa and clover (no map on the test machine has them); the size of a real loss in normal play (it needs the water model).
+
+## 2026-12-09: irrigation schedules are saved under the pivot's unique id (#265)
+
+- [x] A schedule was saved under placeable.id, a run-time id that can change between loads, so a load could miss the pivot and leave its schedule at the default. The save now also writes the placeable's unique id, which the game keeps across loads: `irrigation.system#uniqueId` in the XML file, `uniqueId` in the state table that StateLedger and the own save file carry. The load finds the pivot by it and activates the live id.
+- [x] A saved unique id must match exactly. If no pivot has it (the pivot was sold) nothing is restored, so a schedule never lands on another pivot that took over the old run-time id.
+- [x] Saves written before this change have no unique id and restore by the run-time id they were saved under, as before. They keep the old fault until the first save with this change writes the unique id.
+- [x] Tests: a new bar goes through main.lua's entry and the real save and load paths, 113 of 113 (development fails 68 of its rows); a battery of 9 mutants, all killed.
+- [~] In game (owed): the TESTING row for this PR.
+- SaveLoadHandler.lua is already over the 1,500-line file rule and this adds about 40 lines. Splitting it is its own item.

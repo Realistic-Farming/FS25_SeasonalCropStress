@@ -55,7 +55,12 @@ source(modDir .. "src/maps/CropStressValueMap.lua")
 source(modDir .. "src/SoilFineSnapshot.lua")
 
 -- Core simulation
+-- SCS-249: the FAO-56 crop coefficient. SoilMoistureSystem reads it each hour.
+source(modDir .. "src/CropCoefficient.lua")
 source(modDir .. "src/SoilMoistureSystem.lua")
+-- SCS-T7: spreadLitres, one write per moisture cell for a machine's footprint
+-- (adds methods to SoilMoistureSystem, so it loads right after it).
+source(modDir .. "src/SoilMoistureSpread.lua")
 -- RSF-F247: the parcel probe, fill, ground check and member anchor (adds methods
 -- to SoilMoistureSystem, so it loads right after it).
 source(modDir .. "src/SoilMoistureGround.lua")
@@ -300,7 +305,7 @@ Mission00.loadMission00Finished = Utils.appendedFunction(Mission00.loadMission00
     SeasonalSettingsHubBridge.register(g_csManager)
 
     -- Register with StateLedger (if installed) so crop-stress state persists into
-    -- the shared master save file. careerSavegame.xml stays the safety fallback.
+    -- the shared master save file. cropStressData.xml stays the safety copy (#255).
     -- No-ops safely if absent.
     CropStressStateLedgerBridge.register(g_csManager)
 
@@ -342,7 +347,8 @@ Mission00.loadMission00Finished = Utils.appendedFunction(Mission00.loadMission00
         addConsoleCommand("csSetMoisture", "Set field moisture: csSetMoisture <fieldId> <0.0-1.0>",        "consoleSetMoisture", g_csManager)
         addConsoleCommand("csForceStress", "Force maximum stress: csForceStress <fieldId>",                "consoleForceStress", g_csManager)
         addConsoleCommand("csSimulateHeat","Simulate heat wave: csSimulateHeat <days>",                    "consoleSimulateHeat",g_csManager)
-        addConsoleCommand("csDebug",       "Toggle verbose debug logging",                                 "consoleToggleDebug", g_csManager)
+        -- Cultivator Settings owns csDebug; keep our toggle distinct and remove only our command on unload.
+        addConsoleCommand("csDebugLog",    "Toggle verbose debug logging",                                 "consoleToggleDebug", g_csManager)
         addConsoleCommand("csConsultant",  "Open the Crop Consultant dialog",                              "consoleConsultant",  g_csManager)
         addConsoleCommand("csRelease",     "Release gate: show STABLE vs experimental-LOCKED systems",     "consoleRelease",     g_csManager)
         addConsoleCommand("csMapStats",    "Moisture value map: grain, settle cost, sync progress",       "consoleMapStats",    g_csManager)
@@ -363,6 +369,18 @@ FSBaseMission.update = Utils.appendedFunction(FSBaseMission.update, function(sel
     if CropStressModifier ~= nil and not CropStressModifier.harvestHookInstalled
        and Cutter ~= nil and type(Cutter.processCutterArea) == "function" then
         CropStressModifier.installHarvestHook()
+    end
+    -- Mower-hook backstop (#262, block 8b below): one comparison per frame once the
+    -- hook is in place on this mission.
+    if CropStressModifier ~= nil and CropStressModifier._mowerHookMission ~= self
+       and CropStressModifier.installMowerHook ~= nil then
+        CropStressModifier.installMowerHook(self)
+    end
+    -- A mower frame lives inside one work tick. Close any frame that an error left open,
+    -- so a later cut outside a mower is never charged (#262).
+    if CropStressModifier ~= nil then
+        CropStressModifier._mowerFrame = nil
+        CropStressModifier._mowerCut = nil
     end
 end)
 
@@ -393,6 +411,13 @@ FSBaseMission.delete = Utils.appendedFunction(FSBaseMission.delete, function(sel
     -- Reset dialog instances so the next mission load creates fresh ones.
     CsDialogLoader.cleanup()
 
+    -- The mower hook (#262) keeps no reference to this mission or its vehicles.
+    if CropStressModifier ~= nil then
+        CropStressModifier._mowerHookMission = nil
+        CropStressModifier._mowerFrame = nil
+        CropStressModifier._mowerCut = nil
+    end
+
     -- Retained deep page must not survive a mission unload.
     if CsPDAScreen ~= nil then
         CsPDAScreen._retainedDeepScreen = nil
@@ -409,7 +434,7 @@ FSBaseMission.delete = Utils.appendedFunction(FSBaseMission.delete, function(sel
             removeConsoleCommand("csSetMoisture")
             removeConsoleCommand("csForceStress")
             removeConsoleCommand("csSimulateHeat")
-            removeConsoleCommand("csDebug")
+            removeConsoleCommand("csDebugLog")
             removeConsoleCommand("csConsultant")
             removeConsoleCommand("csRelease")
             removeConsoleCommand("csMapStats")
@@ -421,11 +446,16 @@ end)
 
 -- 6. Save
 -- 'self' here is the FSCareerMissionInfo object, which IS the missionInfo
--- (it has savegameDirectory, xmlFile, etc. — same object CropStressSettings:load() receives).
+-- (it has savegameDirectory etc.; the same object CropStressSettings:load() receives).
+-- #255: FS25 1.25.1.0 calls this with no xmlFile, and self.xmlFile is nil
+-- (in-game probe), so the field data goes to the mod's own file. During the
+-- call, self is g_currentMission.missionInfo and self.savegameDirectory is the
+-- tempsavegame folder that the game then puts in place of the save (probe).
 FSCareerMissionInfo.saveToXMLFile = Utils.appendedFunction(FSCareerMissionInfo.saveToXMLFile, function(self, xmlFile)
     if g_csManager == nil then return end
-    -- Save field moisture / stress / irrigation schedules into careerSavegame.xml
-    g_csManager:saveToXMLFile(xmlFile)
+    -- Save field moisture / stress / irrigation schedules into the own file
+    -- cropStressData.xml (and into xmlFile, if the engine passes one)
+    g_csManager:saveToXMLFile(xmlFile, self)
     -- Save settings into separate sidecar cropStressSettings.xml
     if g_csManager.settings ~= nil then
         g_csManager.settings:saveToXMLFile(self)
@@ -498,9 +528,23 @@ end)
 -- silently doing nothing for the rest of the session. installHarvestHook() sets
 -- harvestHookInstalled only on success, so the retry costs one boolean test per frame
 -- once it lands, and a genuine "Cutter absent" case still logs its reason.
+--
+-- Called at every mission start, with no flag check here: the savegame's vehicles
+-- loaded before this point, so the work area pointers they stored at load hold no
+-- wrapper. installHarvestHook() wraps those pointers at each call (Layer 4) and
+-- installs Layers 1 to 3 one time only.
 Mission00.onStartMission = Utils.appendedFunction(Mission00.onStartMission, function(self, ...)
-    if not CropStressModifier.harvestHookInstalled then
-        CropStressModifier.installHarvestHook()
+    CropStressModifier.installHarvestHook()
+end)
+
+-- 8b. Install the mower drought-loss hook (#262). At EVERY mission start, with no
+-- once-per-process flag: the harvest multiplier layer lives on the mission object, so
+-- each mission needs its own, and a layer that another mod's unload put back to the
+-- engine function is wrapped again. Layers that are already this mod's are left alone.
+-- (CropStressModifier.installMowerHook explains the three layers.)
+Mission00.onStartMission = Utils.appendedFunction(Mission00.onStartMission, function(self, ...)
+    if CropStressModifier ~= nil and CropStressModifier.installMowerHook ~= nil then
+        CropStressModifier.installMowerHook(self)
     end
 end)
 

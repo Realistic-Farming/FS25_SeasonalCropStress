@@ -5,15 +5,19 @@
 -- =========================================================
 -- Optional bridge to FS25_StateLedger. SeasonalCropStress ships standalone, so
 -- this is strictly delegate-when-present:
---   * StateLedger installed  -> the master save file is the LOAD source of truth
---     (careerSavegame.xml is still written every save as a safety copy, so
---     removing the ledger later never loses moisture / stress / irrigation data).
---   * StateLedger absent     -> nothing changes; careerSavegame.xml is primary.
+--   * StateLedger installed  -> the master save file also carries the state. The
+--     ledger copy applies last for the HUD, schedules and consultant row; the
+--     field water follows the higher save generation of the two copies (SCS-039).
+--     The own file cropStressData.xml in the save folder is still written every
+--     save as a safety copy, so removing the ledger later never loses
+--     moisture / stress / irrigation data (#255).
+--   * StateLedger absent     -> the server saves to and loads from its own
+--     cropStressData.xml (#255).
 --
 -- On the first load after installing the ledger onto an existing save, the ledger
--- has no crop-stress block yet (deserialize delivers nil), so loadFromXMLFile
--- falls back to importing the existing careerSavegame.xml. From then on the ledger
--- carries the state.
+-- has no crop-stress block yet (deserialize delivers nil), so the state staged
+-- from the XML copy stands: cropStressData.xml, or the career XML path when there
+-- is no own file. From then on the ledger copy also loads.
 --
 -- The cross-mod handle is g_currentMission.stateLedger (the bare g_stateLedger
 -- global is only visible inside StateLedger's own mod environment). Registration
@@ -44,7 +48,8 @@ CropStressStateLedgerBridge.delivered    = false   -- deserialize has fired (onc
 CropStressStateLedgerBridge.pendingState = nil     -- cached table from deserialize (nil = new/no block)
 
 -- Compose the full crop-stress state via the persistence handler's table
--- serializer. Mirrors exactly what saveToXMLFile writes into careerSavegame.xml.
+-- serializer. Mirrors what saveToXMLFile writes into the XML copy (cropStressData.xml,
+-- or a career XML when the engine passes one).
 function CropStressStateLedgerBridge.buildState(mgr)
     local out = { schema = CropStressStateLedgerBridge.SCHEMA }
     if mgr ~= nil and mgr.saveLoad ~= nil and mgr.saveLoad.buildStateTable ~= nil then
@@ -64,7 +69,8 @@ end
 
 -- True when the ledger is the source of truth for this load (present, registered,
 -- and it delivered an actual block). When present but empty, loadFromXMLFile
--- imports the existing careerSavegame.xml instead.
+-- uses the XML copy instead: cropStressData.xml, or the career XML path when
+-- there is no own file.
 function CropStressStateLedgerBridge.hasLedgerState()
     return CropStressStateLedgerBridge.active
         and CropStressStateLedgerBridge.delivered
@@ -82,7 +88,7 @@ function CropStressStateLedgerBridge.register(mgr)
 
     local ledger = (g_currentMission ~= nil and g_currentMission.stateLedger) or g_stateLedger
     if ledger == nil then
-        print("[CropStress] StateLedger not detected; crop-stress data uses its own careerSavegame.xml")
+        print("[CropStress] StateLedger not detected; the server saves crop-stress data to its own cropStressData.xml")
         return
     end
     if mgr == nil then return end
@@ -106,12 +112,12 @@ function CropStressStateLedgerBridge.register(mgr)
 
     if ok and registered == true then
         CropStressStateLedgerBridge.active = true
-        print(string.format("[CropStress] Registered with StateLedger as '%s' (careerSavegame.xml kept as safety copy)",
+        print(string.format("[CropStress] Registered with StateLedger as '%s' (the server also keeps cropStressData.xml as a safety copy)",
             CropStressStateLedgerBridge.MODULE_ID))
     else
         CropStressStateLedgerBridge.active = false
         local why = ok and ("registerModule returned " .. tostring(registered)) or tostring(err)
-        print(string.format("[CropStress] StateLedger registration failed or refused: %s (falling back to careerSavegame.xml)",
+        print(string.format("[CropStress] StateLedger registration failed or refused: %s (the server saves to its own cropStressData.xml)",
             why))
     end
 end

@@ -223,8 +223,9 @@ Hooks into FS25 lifecycle via `Utils.appendedFunction`:
 | `FSBaseMission.delete` | Cleanup + unsubscribe all events |
 | `FSCareerMissionInfo.saveToXMLFile` | Save moisture/stress/schedule state |
 | `Mission00.onStartMission` | Load saved state |
+| `Mower.onStartWorkAreaProcessing` / `onEndWorkAreaProcessing`, `FSDensityMapUtil.updateMowerArea`, `g_currentMission.getHarvestScaleMultiplier` | Drought loss on mowed grass (#262): installed at every `Mission00.onStartMission`, see `CropStressModifier.installMowerHook` |
 | `FSBaseMission.sendInitialClientState` | Multiplayer initial sync |
-| `HarvestingMachine.doGroundWorkArea` | Intercept harvest fill to apply yield multiplier |
+| `Cutter.processCutterArea` (class, vehicle types, instances, and the stored `workArea.processingFunction` of each cutter work area) | Scale the grain of each cut pass by the stress keep factor (`installHarvestHook`, at `Mission00.onStartMission`) |
 
 ### Message Bus (CropEventBus)
 
@@ -346,9 +347,10 @@ Profile MUST have `imageSliceId value="noSlice"` and extend `baseReference`.
 | `getfenv(0)["g_NPCSystem"]` for cross-mod globals | `getfenv(0)` is **per-mod scoped** in FS25 — NOT shared between mods. Each mod has its own level-0 environment. Writing `getfenv(0)["g_NPCSystem"] = value` in ModA only sets it in ModA's env; reading `getfenv(0)["g_NPCSystem"]` from ModB always returns nil. Proven via log: csStatus showed `NPCFavor: false` even with both mods running. | Attach cross-mod data to `g_currentMission` (a true game-provided shared global). In ModA: `mission.npcFavorSystem = npcSystem` inside `Mission00.load` hook. In ModB: `g_currentMission.npcFavorSystem`. |
 | NPCFavor `registerExternalNPC` / `sendNPCDialog` / `getRelationshipLevel` | These API methods do not exist in NPCFavor. Log showed `NPCIntegration: registerExternalNPC API not found`. NPCFavor has no push-favor API either — favor system is entirely player-initiated. | Real NPCFavor API: `npcSystem:createNPCAtLocation(pos)` → set `npc.name`, `npc.role`, `npc.relationship` → `npcSystem:initializeNPCData(npc, pos, index)` → `table.insert(npcSystem.activeNPCs, npc)` → `npcSystem.npcCount++`. Notifications: `npcSystem:showNotification(title, msg)`. Relationship: read `npc.relationship` directly via `getNPCById`. |
 | NPCFavor NPC registration timing | NPCFavor defers NPC init via `addUpdateable` until `isMissionStarted && terrainRootNode` — can be minutes after `loadMission00Finished`. It calls `clearAllNPCs()` before spawning, wiping any NPCs registered too early. | Poll `npcSystem.isInitialized` each frame in `update()`. Only call `createNPCAtLocation` after that flag is true. Also scan `activeNPCs` by name first — if Alex Chen was saved, adopt him instead of spawning a duplicate. |
-| `field.fieldId` / `field.id` / `field.index` | All three return nil on every FS25 field object. Silent failure — no error, just nil data. | Correct field identifier: `field.farmland and field.farmland.id`. Enumerate via `g_currentMission.fieldManager:getFields()` (cache; don't call every frame). |
+| `field.fieldId` / `field.id` / `field.index` | All three return nil on every FS25 field object. Silent failure: no error, just nil data. | Correct field identifier: `field.farmland and field.farmland.id`. Enumerate via `g_fieldManager.fields` (cache; don't call every frame). `g_currentMission.fieldManager` is nil in FS25 1.25 (#254). |
 | `g_farmlandManager:getFarmlandIdAtWorldPosition()` | Method does not exist. No error — just nil return, silently skipping the hook. | Use `g_farmlandManager:getFarmlandAtWorldPosition(x, z)` → returns farmland **object**. Then read `farmland.id`. |
-| `g_fieldManager:getFieldByFarmland(farmlandId)` | Method does not exist in FS25. | Iterate `g_currentMission.fieldManager:getFields()` and match `field.farmland.id == targetId`, or work directly with the farmland object returned by `getFarmlandAtWorldPosition`. |
+| `g_fieldManager:getFieldByFarmland(farmlandId)` | Method does not exist in FS25. | Iterate `g_fieldManager.fields` and match `field.farmland.id == targetId`, or work directly with the farmland object returned by `getFarmlandAtWorldPosition`. |
+| `field.fieldState` for the crop and growth stage | The engine does not refresh it on fields a player owns: it keeps the crop and stage of its last refresh (the load, or a field update task) through sowing, growth, harvest, save and reload (#256). | `CropStressModifier.readFieldCrop(field)`: one private `FieldState` per field, updated at `field.posX/posZ` before each read. Never write the shared `field.fieldState`. |
 
 ---
 
@@ -384,8 +386,8 @@ Profile MUST have `imageSliceId value="noSlice"` and extend `baseReference`.
 - **Player detection:** 4 fallback methods — `g_localPlayer`, `mission.player`, `controlledVehicle`, camera.
 - **Initialization guard:** Always `if g_currentMission == nil then return end` + `self.isInitialized` flag.
 - **Hourly tick:** Register via `addUpdateable`; track elapsed time against `g_currentMission.environment:getHour()`.
-- **Field enumeration:** `g_currentMission.fieldManager:getFields()` — call once, cache. Refresh on field buy/sell events.
-- **Harvest hook:** `HarvestingMachine.doGroundWorkArea` via `appendedFunction` — intercept fill amount to apply stress multiplier.
+- **Field enumeration:** `g_fieldManager.fields`: read once, cache. Refresh on field buy/sell events.
+- **Harvest hook:** `Cutter.processCutterArea` via `Utils.overwrittenFunction`, scaling `lastMultiplierArea`. A vehicle stores `self[functionName]` in its work area when it loads (LUADOC `WorkArea.md:665`) and the update calls only that pointer (`WorkArea.md:873`), so the stored pointer of each saved vehicle is wrapped too (#271).
 - **Optional mod detection:** Runtime global check (`g_npcFavorSystem`, `g_usedPlusManager`).
 
 ---
@@ -400,7 +402,7 @@ Type `csHelp` in the developer console (`~` key). Key debug commands:
 | `csSetMoisture <fieldId> <0.0-1.0>` | Force moisture on a field |
 | `csForceStress <fieldId>` | Force max stress on a field |
 | `csSimulateHeat <days>` | Simulate heat wave for N days |
-| `csDebug` | Toggle debug mode (verbose logging) |
+| `csDebugLog` | Toggle debug mode (verbose logging); `csDebug` belongs to Cultivator Settings |
 
 ---
 

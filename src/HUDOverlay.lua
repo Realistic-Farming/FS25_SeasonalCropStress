@@ -1371,15 +1371,19 @@ function HUDOverlay:getMoistureColor(moisture)
 end
 
 function HUDOverlay:resolveCropName(field)
-    if field == nil then return "?" end
+    return (self:resolveCrop(field))
+end
+
+--- #256: the crop name and the growth stage on the field now, from one read of the
+--- ground (CropStressModifier.readFieldCrop), not the stale field.fieldState.
+---@return string, number|nil
+function HUDOverlay:resolveCrop(field)
+    if field == nil then return "?", nil end
 
     local ft = nil
-
-    -- FS25 confirmed API: field.fieldState.fruitTypeIndex
-    -- (field.currentFruitTypeIndex, field:getFruitType(), field.fruitType do NOT exist in FS25)
-    local fieldState = field.fieldState
-    local fti = fieldState and fieldState.fruitTypeIndex
-    if fti ~= nil and fti > 0 and g_fruitTypeManager ~= nil then
+    local fti, growthState = CropStressModifier.readFieldCrop(field)
+    if fti == nil then return CropStressModifier.UNREAD_CROP, nil end   -- not "no crop"
+    if fti > 0 and g_fruitTypeManager ~= nil then
         ft = g_fruitTypeManager:getFruitTypeByIndex(fti)
     end
 
@@ -1387,11 +1391,11 @@ function HUDOverlay:resolveCropName(field)
         local name = ft.name:lower()
         if name == "grass" or name == "drygrass" or name == "weed"
         or name == "stone" or name == "meadow" then
-            return "Fallow"
+            return "Fallow", growthState
         end
-        return ft.name:sub(1,1):upper() .. ft.name:sub(2):lower()
+        return ft.name:sub(1,1):upper() .. ft.name:sub(2):lower(), growthState
     end
-    return "Fallow"
+    return "Fallow", growthState
 end
 
 --- BUILD 19:23 (George CLOSED DESIGN 19:12): the Soil list-row merge module on the mission bridge
@@ -1512,11 +1516,8 @@ function HUDOverlay:rebuildDisplayRows()
 
         local field = fieldById[entry.fieldId]
         if field ~= nil then
-            -- FS25-native crop resolution: getFieldState() → fruitTypeIndex
-            cropName = self:resolveCropName(field)
-
-            -- Growth stage (FS25: field.fieldState.growthState — confirmed from rtmnet/sdk)
-            growthStage = field.fieldState and field.fieldState.growthState
+            -- #256: crop and stage from one read of the ground now
+            cropName, growthStage = self:resolveCrop(field)
         end
 
         -- BUG FIX: Previously this block filtered out any field whose crop wasn't in
@@ -1528,17 +1529,15 @@ function HUDOverlay:rebuildDisplayRows()
         -- only drives the "!" stress-window indicator — it no longer gates row visibility.
         local inStressWindow = false
         if cropName ~= nil then
-            local win = CropStressModifier.CROP_WINDOWS[cropName:lower()]
-            if win ~= nil and growthStage ~= nil then
-                for _, s in ipairs(win.stages) do
-                    if growthStage == s then inStressWindow = true; break end
-                end
-            end
+            -- SCS-T1: the shared resolver, so Maize / Soybean match their windows
+            inStressWindow = CropStressModifier.isInCriticalWindow(cropName, growthStage)
         end
 
         -- BUILD 19:23: the other members of a block fold in here: max stress, Mixed when a
         -- member grows something else, any member in its stress window. HUD-local math only.
         if entry.memberIds ~= nil and #entry.memberIds > 1 then
+            -- A member that cannot be read does not make the block Mixed or Fallow.
+            local unread = cropName == CropStressModifier.UNREAD_CROP
             for _, mid in ipairs(entry.memberIds) do
                 if mid ~= entry.fieldId then
                     if self.manager.stressModifier ~= nil then
@@ -1547,20 +1546,21 @@ function HUDOverlay:rebuildDisplayRows()
                     end
                     local mf = fieldById[mid]
                     if mf ~= nil then
-                        local mc = self:resolveCropName(mf)
-                        if mc ~= nil and cropName ~= nil and mc ~= cropName then
+                        local mc, mg = self:resolveCrop(mf)
+                        if mc == CropStressModifier.UNREAD_CROP then
+                            unread = true
+                        elseif cropName == CropStressModifier.UNREAD_CROP then
+                            cropName = mc
+                        elseif mc ~= nil and cropName ~= nil and mc ~= cropName then
                             cropName = "Mixed"
                         end
-                        local mg = mf.fieldState and mf.fieldState.growthState
-                        local mwin = mc ~= nil and CropStressModifier.CROP_WINDOWS[mc:lower()] or nil
-                        if mwin ~= nil and mg ~= nil then
-                            for _, s in ipairs(mwin.stages) do
-                                if mg == s then inStressWindow = true; break end
-                            end
+                        if mc ~= nil and CropStressModifier.isInCriticalWindow(mc, mg) then
+                            inStressWindow = true
                         end
                     end
                 end
             end
+            if unread and cropName == "Fallow" then cropName = CropStressModifier.UNREAD_CROP end
         end
 
         -- Collect SoilFertilizer per-field data if the integration is active.
@@ -1657,22 +1657,16 @@ function HUDOverlay:toggle()
             local count = 0
             for fid, field in pairs(fieldById) do
                 if count >= HUDOverlay.MAX_FIELDS then break end
-                local cn = self:resolveCropName(field)
+                local cn, gs = self:resolveCrop(field)
                 -- BUG FIX: removed CROP_WINDOWS gate — show all fields in the stub fallback,
                 -- same as the main rebuildDisplayRows path (fallow fields are now visible).
                 local stress = 0
                 if self.manager ~= nil and self.manager.stressModifier ~= nil then
                     stress = self.manager:getStress(fid) or 0
                 end
-                local gs = field.fieldState and field.fieldState.growthState
                 local inSW = false
                 if cn ~= nil then
-                    local win = CropStressModifier.CROP_WINDOWS[cn:lower()]
-                    if win ~= nil and gs ~= nil then
-                        for _, s in ipairs(win.stages) do
-                            if gs == s then inSW = true; break end
-                        end
-                    end
+                    inSW = CropStressModifier.isInCriticalWindow(cn, gs)
                 end
                 table.insert(self.displayRows, {
                     fieldId        = fid,

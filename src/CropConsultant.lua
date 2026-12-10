@@ -312,7 +312,7 @@ end
 -- HELPERS
 -- ============================================================
 -- Look up a field object by fieldId using the manager's pre-built map.
--- Falls back to a linear scan of getFields() if the map isn't ready yet
+-- Falls back to a linear scan of g_fieldManager.fields if the map isn't ready yet
 -- (e.g. called before lateInitialize completes on a slow-loading map).
 --
 -- WHY NOT getFieldByIndex(fieldId):
@@ -328,11 +328,9 @@ function CropConsultant:getFieldObject(fieldId)
     end
 
     -- Slow fallback: linear scan (map not built yet or field was added dynamically)
-    if g_currentMission == nil or g_currentMission.fieldManager == nil then return nil end
-    local ok, fields = pcall(function()
-        return g_currentMission.fieldManager:getFields()
-    end)
-    if ok and fields ~= nil then
+    -- #254: g_currentMission.fieldManager is nil in FS25; the list is g_fieldManager.fields.
+    local fields = g_fieldManager ~= nil and g_fieldManager.fields or nil
+    if fields ~= nil then
         for _, f in pairs(fields) do
             if f ~= nil and f.farmland ~= nil and f.farmland.id == fieldId then return f end
         end
@@ -341,15 +339,15 @@ function CropConsultant:getFieldObject(fieldId)
 end
 
 -- Returns display name for the crop on a field, e.g. "Wheat", "Corn", "Fallow".
--- Uses FS25 getFieldState() API first (FS25-native), then legacy getFruitType()
--- as fallback for compatibility.
+-- Reads the crop on the ground now (CropStressModifier.readFieldCrop, #256).
 function CropConsultant:getCropName(fieldId)
     local field = self:getFieldObject(fieldId)
     if field == nil then return "?" end
 
-    -- FS25 confirmed API: field.fieldState.fruitTypeIndex (no getter method exists)
-    local fti = field.fieldState and field.fieldState.fruitTypeIndex
-    if fti ~= nil and fti > 0 and g_fruitTypeManager ~= nil then
+    -- #256: the crop on the ground now, not the stale field.fieldState
+    local fti = CropStressModifier.readFieldCrop(field)
+    if fti == nil then return CropStressModifier.UNREAD_CROP end   -- not "Fallow"
+    if fti > 0 and g_fruitTypeManager ~= nil then
         local ft = g_fruitTypeManager:getFruitTypeByIndex(fti)
         if ft ~= nil and ft.name ~= nil then
             return self:formatCropName(ft.name)

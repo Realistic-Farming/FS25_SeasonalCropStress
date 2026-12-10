@@ -268,6 +268,7 @@ end
 
 --- Sensitive growth window + moisture threshold from CropStressModifier.CROP_WINDOWS.
 --- Returns inWindow, criticalMoisture, hasCrop, growthState.
+--- hasCrop is nil when the point cannot be read: unknown, not "no crop".
 local function getSensitiveWindowInfo(fieldId)
     local mgr = getMgr()
     if mgr == nil then
@@ -275,42 +276,39 @@ local function getSensitiveWindowInfo(fieldId)
     end
     local fieldById = mgr.fieldById or {}
     local field = fieldById[fieldId]
-    local fti = field and field.fieldState and field.fieldState.fruitTypeIndex or 0
-    if fti == nil or fti == 0 then
+    -- #256: the crop and the stage on the ground now, not the stale field.fieldState
+    local fti, liveGrowthState = 0, nil
+    if field ~= nil then fti, liveGrowthState = CropStressModifier.readFieldCrop(field) end
+    if fti == nil then
+        return false, nil, nil, 0
+    end
+    if fti == 0 then
         return false, nil, false, 0
     end
     local ft = g_fruitTypeManager and g_fruitTypeManager:getFruitTypeByIndex(fti)
     if ft == nil or ft.name == nil then
         return false, nil, true, 0
     end
-    local windows = CropStressModifier and CropStressModifier.CROP_WINDOWS
-    if windows == nil then
+    if CropStressModifier == nil or CropStressModifier.getCropWindow == nil then
         return false, nil, true, 0
     end
-    local window = windows[ft.name:lower()]
+    local window = CropStressModifier.getCropWindow(ft.name)
     if window == nil then
         return false, nil, true, 0
     end
-    local growthState = field.fieldState and field.fieldState.growthState or 0
+    local growthState = liveGrowthState or 0
     if growthState == 0 then
         return false, window.criticalMoisture, true, growthState
     end
-    local inWindow = false
-    if window.stages ~= nil then
-        for _, s in ipairs(window.stages) do
-            if growthState == s then
-                inWindow = true
-                break
-            end
-        end
-    end
+    local inWindow = CropStressModifier.isInCriticalWindow(ft.name, growthState)
     return inWindow, window.criticalMoisture, true, growthState
 end
 
 --- One first-action tip for the selected field (Samantha ladder + George APIs).
 --- Returns body (no "Next:" prefix), severityColor.
+--- memberIds: the fields of the selected row's block, when it is one.
 ---@return string|nil, table|nil
-function CsRfPdaGuest.buildNextStepLine(fieldId)
+function CsRfPdaGuest.buildNextStepLine(fieldId, memberIds)
     if fieldId == nil then
         return nil, nil
     end
@@ -336,8 +334,20 @@ function CsRfPdaGuest.buildNextStepLine(fieldId)
         watering = mgr:isFieldIrrigated(fieldId) == true
     end
     local inWindow, winMoist, hasCrop = getSensitiveWindowInfo(fieldId)
+    -- A block with a member that cannot be read is not known to be empty.
+    if hasCrop == false and memberIds ~= nil then
+        for _, mid in ipairs(memberIds) do
+            local member = (mgr.fieldById or {})[mid]
+            if member ~= nil and CropStressModifier.readFieldCrop(member) == nil then
+                hasCrop = nil
+                break
+            end
+        end
+    end
 
-    if not hasCrop then
+    -- Only a field read as empty gets this line. An unread field or block member
+    -- (nil) keeps the moisture and stress advice below.
+    if hasCrop == false then
         return tr("cs_rf_pda_next_no_crop",
             "No crop on this field - nothing to stress; pick another row."), COLOR_HEALTHY
     end
@@ -562,6 +572,7 @@ function CsRfPdaGuest.buildFieldRows()
         local anyIrrigated = false
         local cropName = nil
         local cropMixed = false
+        local cropUnread = false
         for _, fid in ipairs(members) do
             local entry = soilSystem.fieldData[fid]
             local moisture = moistureFor(fid, entry)
@@ -578,12 +589,17 @@ function CsRfPdaGuest.buildFieldRows()
                 anyIrrigated = true
             end
             local field = fieldById[fid]
-            local fti = field and field.fieldState and field.fieldState.fruitTypeIndex or 0
-            local cn = getCropName(fti)
-            if cropName == nil then
-                cropName = cn
-            elseif cn ~= cropName and cn ~= "-" then
-                cropMixed = true
+            local fti = 0
+            if field ~= nil then fti = CropStressModifier.readFieldCrop(field) end
+            if fti == nil then
+                cropUnread = true     -- not "no crop": it takes no part in the block's name
+            else
+                local cn = getCropName(fti)
+                if cropName == nil then
+                    cropName = cn
+                elseif cn ~= cropName and cn ~= "-" then
+                    cropMixed = true
+                end
             end
         end
         -- RSF-F245: no member with a reading shows a blank moisture text with no
@@ -591,6 +607,9 @@ function CsRfPdaGuest.buildFieldRows()
         local statusText, statusColor = "", nil
         if minMoist ~= nil then
             statusText, statusColor = moistureStatus(minMoist)
+        end
+        if cropUnread and (cropName == nil or cropName == "-") then
+            cropName = CropStressModifier.UNREAD_CROP
         end
         local displayCrop = cropMixed and tr("cs_rf_pda_crop_mixed", "Mixed") or (cropName or "-")
         local displayLabel = label
@@ -947,9 +966,14 @@ end
 
 --- Top owned fields by risk, highest first. Owned-only, same farmland filter as
 --- buildFieldRows so the consultant cannot advise on land the player does not have.
+--- Floored at risk 0.20: below that the "at risk" claim is not true. 0.20 is not a new
+--- number - it's this mod's own INFO-tier moisture boundary (CropConsultant.SEVERITY_INFO_MAX
+--- = 0.50, CropConsultant.lua:23) run through the formula below at zero stress.
+--- Second return is hasFields: true when the farm owns at least one tracked field, so a
+--- caller can tell "nothing at risk" apart from "no fields to report" when #out == 0.
 local function topRiskFields(mgr, limit)
     local out = {}
-    if mgr == nil then return out end
+    if mgr == nil then return out, false end
     local rows = CsRfPdaGuest.buildFieldRows() or {}
     for _, r in ipairs(rows) do
         -- buildFieldRows carries FORMATTED strings (moistureText / stressText), not
@@ -975,8 +999,15 @@ local function topRiskFields(mgr, limit)
         end
     end
     table.sort(out, function(a, b) return a.risk > b.risk end)
+    -- Floor after the sort, before the truncate: drop anything that never earned
+    -- the "at risk" header rather than let the top-N cut hide a healthy field.
+    for i = #out, 1, -1 do
+        if out[i].risk < 0.20 then
+            table.remove(out, i)
+        end
+    end
     while #out > (limit or 5) do table.remove(out) end
-    return out
+    return out, #rows > 0
 end
 
 --- Samantha sit lock: Field Detail + Schedule resolve follow the crowned field
@@ -1117,7 +1148,7 @@ function CsRfPdaGuest.onPaintConsultant(container)
     end
     if not relShown then consSetText(container, "csConsRelation", nil, false) end
 
-    local top = topRiskFields(mgr, 5)
+    local top, hasFields = topRiskFields(mgr, 5)
     local page = getHostPage()
     if page ~= nil then
         page._csConsultTop = top
@@ -1147,7 +1178,12 @@ function CsRfPdaGuest.onPaintConsultant(container)
     -- Honest empty: no owned field data at all.
     consSetText(container, "csConsEmpty",
         tr("cs_rf_pda_cons_empty", "No field data yet - fields appear after the simulation runs."),
-        #top == 0)
+        #top == 0 and not hasFields)
+
+    -- All clear: fields are tracked, none of them cleared the risk floor.
+    consSetText(container, "csConsAllClear",
+        tr("cs_rf_pda_cons_top_allclear", "All fields healthy. No action needed."),
+        #top == 0 and hasFields)
 
     -- Recommendations. Each line is omitted rather than guessed when its source
     -- has nothing usable to say.
@@ -2253,7 +2289,7 @@ local function updateAgronomistCard(container, fieldId)
         setPivotText(container, "csAgroRelationship", "", false)
     end
 
-    local top = topRiskFields(mgr, 5)
+    local top, hasFields = topRiskFields(mgr, 5)
     setPivotText(container, "csAgroTopHeader", tr("cs_rf_pda_agro_top_header", "Top 5 at risk"), #top > 0)
     for i = 1, 5 do
         local e = top[i]
@@ -2305,7 +2341,12 @@ local function updateAgronomistCard(container, fieldId)
     -- Honest empty: no owned field data at all, so say that rather than show blanks.
     setPivotText(container, "csAgroEmpty",
         tr("cs_rf_pda_agro_empty", "No field data yet - fields appear once the simulation runs."),
-        #top == 0)
+        #top == 0 and not hasFields)
+
+    -- All clear: fields are tracked, none of them cleared the risk floor.
+    setPivotText(container, "csAgroTopAllClear",
+        tr("cs_rf_pda_agro_top_allclear", "All fields healthy. No action needed."),
+        #top == 0 and hasFields)
 end
 
 --- Esc PIVOT remote: send CropStressPivotRemoteEvent (server authority).
@@ -2535,7 +2576,7 @@ local function updateDetailBand(container)
 
     -- Line 2: Next (coach). Ladder unchanged; optional Critical-tip alert append only.
     -- RSF-F245: no critical append for a field with no reading.
-    local nextBody, nextColor = CsRfPdaGuest.buildNextStepLine(fieldId)
+    local nextBody, nextColor = CsRfPdaGuest.buildNextStepLine(fieldId, members)
     local alertOnStatus = false
     if alertHint ~= nil and nextBody ~= nil and nextBody ~= "" and type(moisture) == "number" and moisture < 0.25 then
         local sepTpl = tr("cs_rf_pda_next_alert_sep", " - %s")

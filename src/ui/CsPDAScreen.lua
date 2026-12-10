@@ -451,8 +451,10 @@ function CsPDAScreen:_rebuildData()
         end
 
         if include then
-            local ftiIndex   = field and field.fieldState and field.fieldState.fruitTypeIndex or 0
-            local cropName   = getCropName(ftiIndex)
+            -- #256: the crop on the ground now, not the stale field.fieldState
+            local ftiIndex   = 0
+            if field ~= nil then ftiIndex = CropStressModifier.readFieldCrop(field) end   -- nil = unread
+            local cropName   = ftiIndex == nil and CropStressModifier.UNREAD_CROP or getCropName(ftiIndex)
             -- RSF-F245: the row stays; its moisture is nil when there is no reading.
             local moisture   = (entry.aggregateState ~= "UNAVAILABLE" and type(entry.moisture) == "number")
                 and entry.moisture or nil
@@ -495,6 +497,9 @@ function CsPDAScreen:_rebuildData()
                         cropName = lead.cropName, moisture = lead.moisture, stress = lead.stress,
                         irrigated = lead.irrigated, systemId = lead.systemId,
                     }
+                    -- A member that cannot be read does not make the block Mixed or empty.
+                    -- The members include the lead.
+                    local unread = false
                     for _, mid in ipairs(members) do
                         local m = byId[mid]
                         if m ~= nil then
@@ -505,9 +510,16 @@ function CsPDAScreen:_rebuildData()
                             if m.stress > row.stress then row.stress = m.stress end
                             if m.irrigated then row.irrigated = true end
                             if row.systemId == nil then row.systemId = m.systemId end
-                            if m.cropName ~= row.cropName then row.cropName = tr("cs_rf_pda_crop_mixed", "Mixed") end
+                            if m.cropName == CropStressModifier.UNREAD_CROP then
+                                unread = true
+                            elseif row.cropName == CropStressModifier.UNREAD_CROP then
+                                row.cropName = m.cropName
+                            elseif m.cropName ~= row.cropName then
+                                row.cropName = tr("cs_rf_pda_crop_mixed", "Mixed")
+                            end
                         end
                     end
+                    if unread and row.cropName == getCropName(0) then row.cropName = CropStressModifier.UNREAD_CROP end
                     grouped[#grouped + 1] = row
                 elseif lead ~= nil then
                     lead.memberFieldIds = members

@@ -13,6 +13,32 @@ the repo's git history and README.
 
 ## [Unreleased]
 
+## [1.2.7.0] - 2026-12-10
+
+> **This is not a final release.** It gives everyone, testers and players, new or returning, everything we have built so far, so nobody has to wait on an old version any longer. The Realistic Farming suite is far from done: we are still building and expanding every mod, and completing it could take months, possibly a year. Expect changes and rough edges along the way, and please report anything that looks wrong.
+
+### Changed
+- **Irrigation matters now: drought stress builds in the game, and a dry crop loses yield at harvest.** Until this release the hourly stress did not run, so crops took no drought stress at all. Now a crop that sits below its moisture threshold in its critical window builds stress, and the harvest is cut by that stress times the Max Yield Loss setting (30 % by default, so a fully stressed crop still yields 70 %). Existing saves start with no stress; it builds from the first game hour after the update. A field that is not irrigated loses yield in dry spells.
+- **Crop water use follows the crop and its growth stage (FAO-56 crop coefficients).** A fallow, stubble, dead or topped field now dries at half the old rate, a freshly sown crop (except rice) and ripe wheat, barley, oat or maize at a little over half, and full-cover maize and wheat a little faster. Many crops dry more slowly early in their drought window, canola, sugar beet, spinach, potato and onion the most, and oat, sorghum and rice dry more slowly at the ripe stage inside theirs. A crop with no coefficient (grass, clover and many crops from other mods) keeps the old rate.
+- **Stress and the screens read the crop that is on the field now,** also on your own fields. A field that cannot be read shows "?" instead of Fallow.
+- **Drought stress no longer carries into the next crop.** It clears when the field is sown again or when grass regrows after a cut, and it holds through the whole harvest.
+- **Mission and NPC land takes no drought stress or yield cut,** because it is not your land to irrigate. A field that stops being yours loses its stress.
+- **The Rainstar puts the water it throws into the soil one time,** on the side where the jet lands. Before, parts of its throw counted up to 7 times, the wet area turned with the gun, and on the 2 m moisture map only 7 % of the water landed.
+- **The Agronomist's "at risk" list no longer lists healthy fields.**
+
+### Added
+- **Mowed grass takes the drought yield loss that the HUD shows.** A mower cut of grass loses yield from the field's drought stress, the same number the screens show. Grass only for now, and it applies without a setting.
+
+### Fixed
+- Give Crop Stress's verbose-log console toggle its own `csDebugLog` name so it does not collide with Cultivator Settings' `csDebug` command or remove that command on mission unload.
+- **Maize, soybean and long-grain rice now take drought stress.** Their stress windows were keyed `corn` and `soybeans`, names FS25 does not use, so these crops never built stress, never lost yield, and never showed the HUD "!" or the PDA's sensitive-window tip. Crops that have no stress window now log one `[CropStress]` line each per session.
+- A combine header loaded from the savegame now takes the drought yield loss, the same as a header bought or spawned after the start.
+- Field moisture, drought stress and irrigation schedules are now saved without StateLedger.
+- Soil moisture is no longer lost after a second reload on fields at negative map coordinates.
+- An irrigation schedule now comes back to the same pivot after a load, even when the game gives the pivot a different id.
+- With Courseplay, a crop stress alert now shows how many Courseplay drivers are on that field.
+- The LIZARD irrigation pull bar's collision now matches the pump's, so it should load onto a truck bed or trailer. This is not confirmed in game yet.
+
 ## [1.2.6.1] - 2026-10-14
 
 > **This is not a final release.** It gives everyone, testers and players, new or returning, everything we have built so far, so nobody has to wait on an old version any longer. The Realistic Farming suite is far from done: we are still building and expanding every mod, and completing it could take months, possibly a year. Expect changes and rough edges along the way, and please report anything that looks wrong.

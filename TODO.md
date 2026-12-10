@@ -169,3 +169,121 @@
 
 - [x] `src/HUDOverlay.lua`: `CLICK_SLOP`; the fields-pane press records where it began, the drag block latches `pressMoved`, and the release selects the row when the press never left the slop; `isPlayerInVehicle` asks `g_localPlayer:getCurrentVehicle()` first; the cab hint reads `cs_hud_click_forecast`. Bar `SCS-234-hud_row_select_entry_test.lua` from main.lua's own mouse listener, 27 of 27 (development fails 11); battery 7 of 8 killed by named rows, one equivalent.
 - [~] In game (owed): TESTING row 557.
+
+## 2026-10-14 (Fred (via Desk)): keyboard defaults (Wizard, #227)
+
+- [x] `modDesc.xml`: CS_TOGGLE_HUD on Right Ctrl + M, CS_OPEN_SETTINGS / CS_OPEN_IRRIGATION / CS_OPEN_CONSULTANT on Right Ctrl + B / R / C, RWSM53_REEL_TOGGLE on Right Ctrl + G; the settings integration, panel, help dialog, HUD overlay and manager read the live key through `src/utils/CsLiveKeyLabel.lua` (new, sourced in `main.lua`); the 26 translation files.
+- [~] In game (owed): TESTING row 538.
+
+## 2026-10-14 (Fred (via Desk)): build packaging (MAINTENANCE row 310)
+
+- [x] `build.py`: keeps the `.git` file and `.github/` out of the zip. `build.sh`, which the releases use, was already clean and is unchanged.
+- [x] Built with build.py from a worktree before and after this change: development's zip had 184 entries, ten of them the worktree `.git` file and `.github/`; this branch's has 174, with exactly those ten removed, every other entry byte-identical (CRC), nothing added.
+- Build tooling only, no in-game check (TESTING row 572).
+
+## 2026-12-05: the live field read (#256)
+
+- [x] `src/CropStressModifier.lua`: new `CropStressModifier.readFieldCrop(field)` (one `FieldState` per field, updated at `field.posX/posZ`, weak-keyed cache, nil on a failed or invalid read, the held state when the field has no point) and `UNREAD_CROP`; `processFieldStress` reads it and changes nothing on a nil read.
+- [x] `src/HUDOverlay.lua` `resolveCrop`; `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/ui/CsPDAScreen.lua`, `src/ui/CsRfPdaGuest.lua` read it and keep an unread point apart from no crop; `CLAUDE.md` row added.
+- [x] Bar 77 of 77, battery 39 of 39, in game with this change alone and combined with #254 (one live read costs approximately 2.5 microseconds). The contract-field check on the combined build before the split passed 12 of 12.
+- [ ] The PDA next-step tip of a block of fields judges its first field. This is older than this change, except that an unread member no longer gives the "No crop" line.
+- [~] Owed: multiplayer client check; merged blocks of fields in game.
+
+## 2026-12-05: the hourly stress runs (#254)
+
+- [x] `src/CropStressModifier.lua`: the `g_currentMission.fieldManager` check left `hourlyUpdate`.
+- [x] `src/CropConsultant.lua`, `gui/CropConsultantDialog.lua`, `gui/IrrigationScheduleDialog.lua`, `src/CoursePlayIntegration.lua`: the field list is `g_fieldManager.fields`; `CLAUDE.md` rows corrected.
+- [x] Bar 19 of 19, battery 8 of 8, in game with this change alone and combined with #256. The contract-field check on the combined build before the split passed 12 of 12.
+- [ ] Release only with #256 (see ROADMAP.md).
+- [x] The Courseplay match is not reached in game: `hourlyRefresh` read `g_currentMission.vehicles`, nil in FS25 1.25.1.0. Changed by #283 (below).
+- [ ] Maintainer decisions: contract and unowned land (#263, R-87 and R-99), carryover (#264, R-88, R-97 and R-98), month length (#260, R-89), existing saves (release note only, R-90). Also not in this change: #255 (no field data saved without StateLedger).
+- [~] Owed: multiplayer; a harvest on a contract field.
+
+## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
+
+- [x] New isFarmlandPlayerOwned helper in src/CropStressManager.lua, exposed on the manager, reading farmlandMapping with a positive farmId (the engine stores unowned land as 0).
+- [x] src/CropStressModifier.lua: the hourly accrual and the harvest wrapper both return before stress or the yield cut when the farmland has no owning farm. The accrual also clears a stress value the field was holding.
+- [x] Drought paths only: heat and frost (#253) are not gated.
+- [~] In game (owed, TESTING row 658): owned fields still accrue and cut; mission and NPC land do neither, including a harvest on a contract field; a field that is sold loses its stress.
+
+## 2026-12-05: negative cell coordinates (#269)
+
+- [x] `src/SoilMoistureSystem.lua` `unpackCells`: the pattern takes an optional minus sign on both coordinates, `"^(%-?%d+),(%-?%d+):(%d+)$"`; the value stays unsigned (packCells writes 0 to 10000).
+- [x] Bar 32 of 32, battery 6 of 6, in game 16 of 16 with StateLedger, and 16 of 16 without it on #268's own file (development and #268 alone: 6 of 16 failed each).
+- [~] Owed: multiplayer, dedicated server, a map in TRUTH mode.
+- [ ] Not changed here: a save written before this fix stays partial (a field across an axis keeps only its non-negative cells; a field with only negative cells already lost its value). A field whose relief pass runs after the restore (its geometry was collected late) writes the relief seed over the restored cells (`SoilMoistureSystem.lua` `materialiseRelief`; found by code reading, not run), also before this fix.
+
+## 2026-12-05: own save file (#255)
+
+- [x] `src/SaveLoadHandler.lua`: `saveOwnFile` and `loadOwnFile` write and read `{savegameDirectory}/cropStressData.xml` (root `cropStress`) through the existing XML save and load, which now take a root key. `src/CropStressManager.lua`: the save writes the own file (server only), and the career XML only when the engine passes one; the load reads the own file first (server only, loaded savegames only), then the career XML path, then the unchanged StateLedger step. `main.lua`: the save hook passes its missionInfo.
+- [x] `src/integrations/CropStressStateLedgerBridge.lua`: the header comments and the 3 log lines name `cropStressData.xml`, not `careerSavegame.xml` (text only; the StateLedger path is not changed).
+- [x] Bar 133 of 133, battery 20 of 20, in game without and with StateLedger, and with it added, removed and added back.
+- [ ] Not changed here: irrigation schedules are keyed by the run-time placeable id (#265); in game the id moved between loads, so a schedule was saved but not applied. Fields with relief cells at negative coordinates lose their moisture on a second reload, on both save paths (#269; the fix is in #270, open).
+- [ ] Maintainer question in the PR: when the StateLedger copy is older than the own file, the water follows the higher save generation but the HUD, schedules and consultant row follow the ledger. Not reached in game (a save without StateLedger removes its master file).
+- [~] Owed: multiplayer, dedicated server.
+
+## 2026-12-08: the Courseplay field match (#283)
+
+- [x] `src/CropStressManager.lua`: Courseplay is detected with `g_modIsLoaded["FS25_Courseplay"]`. Its global `g_Courseplay` is in its own mod environment and is nil here.
+- [x] `src/CoursePlayIntegration.lua`: the vehicle list is `g_currentMission.vehicleSystem.vehicles`; a driver is on the farmland under its root node when that point is field ground (was a 75 m circle round the field label point); the alert line ends with the field number, because the HUD merges equal warnings.
+- [x] In game with one Courseplay driver on one owned field: development 5 passed 3 failed, this change 8 passed 0 failed.
+- [~] Owed: multiplayer; two drivers; a large field.
+- [ ] AutoDrive is detected with the global `AutoDrive`, which is in AutoDrive's own mod environment: the same fault, not changed here.
+- [ ] `README.md` says that Courseplay and AutoDrive vehicle positions refine irrigation coverage. No code does that.
+- [ ] `CoursePlayIntegration:getVehiclesOnStressedFields` has no caller.
+- [ ] The match reads the vehicle once an hour. A driver that is off field ground at that moment (a turn onto grass or a track) is not counted.
+
+## 2026-12-07: the Rainstar writes the water it throws (prerequisite of #273 to #276)
+
+- [x] `src/SoilMoistureSpread.lua` (new, loaded after `SoilMoistureSystem.lua`): `spreadLitres(footprints, litres, step, moisturePerLitre)` for sector and parallelogram footprints, one `applyWaterAtCell` call for each field and cell, kept bins per Rainstar; `getWaterGrainAt`, `forgetLitreBins`.
+- [x] `src/SoilMoistureSystem.lua`: `_rawWaterStore` adds the real cell change to `cellSum`; the kept bins drop on fail-closed, a collected outline, a new field and `delete`; the cell size comment corrected (also `ROADMAP.md`).
+- [x] `src/IrrigatorSectorIntegration.lua`: the 24-point loop replaced by `spreadLitres`; the sector sits at the gun pivot (i3d mapping `Regner_vis`) on the mount's +Z; a field is marked only when the door accepted water for it; the tank drain rule is unchanged.
+- [x] Bar 129 of 129, battery 41 of 41, full suite 3622 assertions in 87 files; in game on cells and on the 2 m map against development (single player).
+- [ ] The field value in the zone store is the mean of the cells that exist (`getFieldAggregate`): a separate change.
+- [ ] Asleep (time scale 5000), one Rainstar tick asks for 51,500 L and empties the tank: for the water model spec.
+- [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
+- [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
+
+## 2026-12-09: stress reset on the next crop or regrowth
+
+- [x] src/CropStressModifier.lua: lastGrowthState per field; CropStressModifier.isTerminalState (the fruit type's cut states, rolledCutState and witheredState); the reset runs before the window check and is cleared on no crop, on a crop change and in resetStress.
+- [x] Tests: new bar SCS-264-stress_restart_entry_test.lua from main.lua's entry and the hour over g_fieldManager, 84 of 84 (development fails 17); state numbers from the base-game foliage XML for maize, grass, sugar beet, potato and wheat. Battery of 8 mutants, 8 killed.
+- [~] In game (owed, TESTING row 660): the yield cut holds on every pass of one harvest, including sugar beet or potato; the next sowing and a grass regrowth start from 0; an untouched field keeps its stress.
+- [ ] One stress per mowed part of a grass field: #278.
+- [ ] Not saved: the remembered growth state (see ROADMAP.md).
+
+## 2026-12-06: the stored work area pointer of saved headers (#271)
+
+- [x] `src/CropStressModifier.lua`: new `CropStressModifier.wrapCutterWorkAreas()` (Layer 4); `installHarvestHook` runs it at the first install and at each later call; the wrapper factory is at file level; a re-entry flag on the vehicle (set only by a ready wrapper, cleared under `pcall`) keeps one cut per pass; a weak-keyed set of the wrappers; wrong comments corrected.
+- [x] `main.lua`: `Mission00.onStartMission` calls `installHarvestHook()` with no flag check. `CLAUDE.md`: the two harvest hook rows corrected.
+- [x] Bar 23 of 23, battery 8 of 8, in game (development: saved header 1.012, FAIL; branch: saved 0.739, spawned 0.728, bought 0.746, second harvest after reload 0.724, with Soil Fertilizer 0.724; a test-only double-cut build 0.496, FAIL).
+- [ ] A vehicle that loads after the install, of a type that Layer 2 does not see as a cutter (no `specializationsByName.cutter`), keeps the old stored pointer until the next mission start. This was also true before.
+- [~] Owed: multiplayer; a contract harvest; a second savegame in one game process; StockGuard in the chain in game (it refused to load in the test save).
+
+## 2026-12-03: crop water use, FAO-56 Kcb (#249)
+
+- [x] `src/CropCoefficient.lua` (new, sourced in `main.lua` before `SoilMoistureSystem.lua`): the Kcb table (FAO-56 Table 17), the stage curve from growth state 1 to the ripe state, and `forField`, which reads the crop through `CropStressModifier.readFieldCrop` (the held `field.fieldState` only on the offline bench or for a field with no read point).
+- [x] `src/SoilMoistureSystem.lua`: `hourlyUpdate` multiplies only the transpiration share by Kcb; the debug line shows `kcb=`. `src/WeatherIntegration.lua`: `getMoistureForecast` uses the same split.
+- [x] Bar 109 of 109, battery 29 of 29, full suite 3602 of 3602 (on development with #266 and #267).
+- [x] In game: the water-loss A/B 8 of 8 (development 5 of 8); one season on owned field 43 (real planter, real growth): 12 of 12 set-up, live-read and Kcb checks pass.
+- [~] Owed: a multiplayer client check.
+- [ ] Known limits: one sample point per field (the live read); the forecast uses the crop and the stage of today for all days.
+
+## 2026-12-06: the mower drought-loss hook (#262)
+
+- [x] `src/CropStressModifier.lua`: `installMowerHook` (three layers looked up at call time: the `Mower` work-area events open a frame, `FSDensityMapUtil.updateMowerArea` notes a forage cut, `g_currentMission.getHarvestScaleMultiplier` applies the keep factor once), `mowerKeepFor`, `MOWER_FORAGE`, the `[MowerDiag]` line (normal-play reasons once per session).
+- [x] `main.lua`: the install at every `Mission00.onStartMission`, a frame-update backstop, a frame sweep, and the cleanup on `FSBaseMission.delete`. `CLAUDE.md`: the hook row. (The `forage_mower_loss` ReleaseGate row of the first version is removed, R-106.)
+- [x] Bar 71 of 71, battery 19 of 19. In game (first version): saved, spawned and bought mower 0.70, reload, Soil Fertilizer and Precision Farming 0.70.
+- [x] The `forage_mower_loss` gate row is removed: the mower loss ships live (R-106, 2026-12-10).
+- [x] #264 must ship with this: merged 2026-12-10 (`cec76fd`).
+- [x] #263: merged 2026-12-09; the land gate is now in `mowerKeepFor` (checked at the cut).
+- [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check on the water model (#277 decision 2).
+- [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).
+
+## 2026-12-09: irrigation schedules by unique id (#265)
+
+- [x] src/SaveLoadHandler.lua: `systemUniqueId` and `resolveIrrigationSystem`; the unique id is written and read on the XML path and carried in `buildStateTable`; the restore activates the live id.
+- [x] Tests: SCS-265-irrigation_unique_id_entry_test.lua, 113 of 113, through the real registration, save and load of two sessions (development fails 68). Battery 9 of 9 killed.
+- [~] In game (owed, TESTING row for this PR): set a schedule on a pivot, save, load a save in which its run-time id changed, and read the schedule back.
+- [ ] Not tested: the engine's own `getUniqueId` and XMLFile, a real StateLedger, multiplayer, and an own file and a ledger copy that disagree on one pivot.
+- [ ] Split SaveLoadHandler.lua (over 1,500 lines).

@@ -1,17 +1,27 @@
 -- ============================================================
 -- SaveLoadHandler.lua
--- Handles persistence of mod state into the FS25 career savegame.
+-- Handles persistence of mod state into the savegame.
+--
+-- WHERE THE DATA GOES (#255):
+--   FS25 1.25.1.0 calls FSCareerMissionInfo:saveToXMLFile() with no XML file,
+--   and missionInfo.xmlFile is nil at load, so careerSavegame.xml cannot carry
+--   this state. The mod writes its own file, cropStressData.xml, into the save
+--   folder at every save, with or without StateLedger (saveOwnFile), and reads
+--   it first at load (loadOwnFile). In the save hook, savegameDirectory is the
+--   folder the game saves into (in-game probe, FS25 1.25.1.0 macOS). The
+--   careerSavegame.cropStress path stays for an engine that passes an XML file.
+--   The StateLedger path is not changed.
 --
 -- FS25 API NOTE:
---   The xmlFile handle passed to FSCareerMissionInfo.saveToXMLFile is an
---   XMLFile OBJECT (FS25 OOP style). Use method calls:
+--   The xmlFile handle is an XMLFile OBJECT (FS25 OOP style). Use method calls:
 --     xmlFile:setInt(key, val)    xmlFile:getInt(key)
 --     xmlFile:setFloat(key, val)  xmlFile:getFloat(key)
 --     xmlFile:setBool(key, val)   xmlFile:getBool(key)
 --     xmlFile:setString(key, val) xmlFile:getString(key)
 --   NOT the legacy globals setXMLInt / getXMLInt etc.
 --
--- Save layout inside careerSavegame XML:
+-- Save layout (root <cropStress> in cropStressData.xml, or
+-- careerSavegame.cropStress in an engine-supplied career XML):
 --   <cropStress>
 --     <fields>
 --       <field id="1" moisture="0.62" stress="0.00"/>
@@ -33,6 +43,35 @@ SaveLoadHandler.__index = SaveLoadHandler
 local function csLog(msg)
     if g_logManager ~= nil then g_logManager:devInfo("[CropStress]", msg)
     else print("[CropStress] " .. tostring(msg)) end
+end
+
+--- #265: the placeable's unique id. The game saves it with the placeable and keeps it
+--- across loads (Placeable.lua:363-365; PlaceableSystem.lua:219-223 gives a new
+--- placeable one). The run-time placeable.id the systems are keyed by can change.
+--- nil when the system has no placeable or the placeable has no unique id.
+function SaveLoadHandler.systemUniqueId(system)
+    local p = type(system) == "table" and system.placeable or nil
+    if type(p) ~= "table" or type(p.getUniqueId) ~= "function" then return nil end
+    local uid = p:getUniqueId()
+    if type(uid) == "string" and uid ~= "" then return uid end
+    return nil
+end
+
+--- #265: the live system a saved schedule belongs to, and its run-time id.
+--- A saved unique id must match exactly, with no fallback, so a schedule never lands
+--- on another placeable that took over the old run-time id. A save written before
+--- #265 has no unique id and uses the run-time id it was saved under, as before.
+function SaveLoadHandler.resolveIrrigationSystem(irrMgr, savedId, uniqueId)
+    if irrMgr == nil or type(irrMgr.systems) ~= "table" then return nil, nil end
+    if type(uniqueId) == "string" and uniqueId ~= "" then
+        for liveId, system in pairs(irrMgr.systems) do
+            if SaveLoadHandler.systemUniqueId(system) == uniqueId then return liveId, system end
+        end
+        return nil, nil
+    end
+    local system = irrMgr.systems[savedId]
+    if system ~= nil then return savedId, system end
+    return nil, nil
 end
 
 function SaveLoadHandler.new(manager)
@@ -65,6 +104,11 @@ end
 
 local ENVELOPE_SCHEMA = 3
 local STAGE_ORDER = { "LEDGER", "XML" }
+local CAREER_ROOT = "careerSavegame.cropStress"
+-- #255: the own file in the savegame folder (the sidecar named in CLAUDE.md
+-- "Save/Load") and its root element.
+SaveLoadHandler.OWN_FILE = "cropStressData.xml"
+SaveLoadHandler.OWN_ROOT = "cropStress"
 
 -- ============================================================
 -- SCS-039 SDS 3.5/3.7: envelope encoders shared by own XML and the ledger table.
@@ -173,22 +217,24 @@ end
 
 -- ============================================================
 -- SAVE
--- xmlFile is the XMLFile OBJECT provided by FS25 (method API, not globals).
--- Fallback to global functions if object methods don't exist.
+-- xmlFile is an XMLFile OBJECT (method API, not globals): the own file from
+-- saveOwnFile, or a career XML if the engine passes one. Fallback to global
+-- functions if object methods don't exist.
+-- rootKey defaults to careerSavegame.cropStress; reason labels the save cut.
 -- ============================================================
-function SaveLoadHandler:saveToXMLFile(xmlFile)
+function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
     if not self.isInitialized then return end
     if xmlFile == nil then return end
 
-    -- SCS-039 SDS 3.7 / SCS-041 SDS 5.13: career XML asks the manager for the ONE
+    -- SCS-039 SDS 3.7 / SCS-041 SDS 5.13: the XML copy asks the manager for the ONE
     -- immutable save view BEFORE reading any water state. The cut settles fitted
     -- groups, refreshes aggregates, packs both pending stores and the absorption
     -- leaf, writes the generation-qualified native image and commits; the pump
     -- save and StateLedger reuse the same cached view in this save act. The
     -- per-field scalar rows written below stay as the DEGRADE layer.
-    local view = self:_missionWaterSaveView("CAREER_XML")
+    local view = self:_missionWaterSaveView(reason or "CAREER_XML")
 
-    local root = "careerSavegame.cropStress"
+    local root = rootKey or CAREER_ROOT
 
     -- Helper functions that work with both object and global APIs
     local function setInt(key, value)
@@ -295,6 +341,9 @@ function SaveLoadHandler:saveToXMLFile(xmlFile)
         for sysId, system in pairs(irrMgr.systems) do
             local key = string.format("%s.irrigation.system(%d)", root, i)
             setInt(   key .. "#id",        sysId)
+            -- #265: the run-time id can change between loads; the unique id does not.
+            local uid = SaveLoadHandler.systemUniqueId(system)
+            if uid ~= nil then setString(key .. "#uniqueId", uid) end
             setInt(   key .. "#startHour", system.schedule.startHour)
             setInt(   key .. "#endHour",   system.schedule.endHour)
             setBool(  key .. "#isActive",  system.isActive or false)
@@ -336,15 +385,70 @@ function SaveLoadHandler:saveToXMLFile(xmlFile)
 end
 
 -- ============================================================
--- LOAD
--- xmlFile is the XMLFile OBJECT on missionInfo (method API, not globals).
--- Fallback to global functions if object methods don't exist.
+-- #255: THE OWN FILE, {savegameDirectory}/cropStressData.xml, root <cropStress>.
+-- The same keys and the same save view as the career XML path, under another
+-- root. Written at every save, with or without StateLedger, so removing the
+-- ledger loses nothing.
 -- ============================================================
--- Optional xmlFile argument: if provided, use it directly instead of reading
--- from missionInfo. This is used by the bootstrap path in main.lua where the
--- save hook passes the xmlFile object it already holds (missionInfo.xmlFile
--- may still be a legacy integer handle at that point and cannot be indexed).
-function SaveLoadHandler:loadFromXMLFile(xmlFile)
+
+--- Write the whole state to {savegameDirectory}/cropStressData.xml. Call it
+--- from the save hook, where savegameDirectory is the folder the game saves
+--- into. Returns true when the file was written.
+function SaveLoadHandler:saveOwnFile(savegameDirectory)
+    if not self.isInitialized then return false end
+    if savegameDirectory == nil or XMLFile == nil or type(XMLFile.create) ~= "function" then
+        csLog("SaveLoadHandler: no savegame directory; own state file not written")
+        return false
+    end
+    local path = savegameDirectory .. "/" .. SaveLoadHandler.OWN_FILE
+    local xmlFile = XMLFile.create("CropStressData", path, SaveLoadHandler.OWN_ROOT)
+    if xmlFile == nil then
+        csLog("SaveLoadHandler: could not create " .. path)
+        return false
+    end
+    local ok, err = pcall(self.saveToXMLFile, self, xmlFile, SaveLoadHandler.OWN_ROOT, "OWN_FILE")
+    local saved = false
+    if ok then
+        saved = xmlFile:save() ~= false
+    else
+        csLog("SaveLoadHandler: own state file not written: " .. tostring(err))
+    end
+    xmlFile:delete()
+    if saved then csLog("SaveLoadHandler: state saved to " .. path) end
+    return saved
+end
+
+--- Stage the state from {savegameDirectory}/cropStressData.xml. Returns true
+--- when the file existed and was read; false sends the caller to the career
+--- XML path.
+function SaveLoadHandler:loadOwnFile(savegameDirectory)
+    if not self.isInitialized then return false end
+    if savegameDirectory == nil or XMLFile == nil or type(XMLFile.load) ~= "function" then return false end
+    local path = savegameDirectory .. "/" .. SaveLoadHandler.OWN_FILE
+    if fileExists == nil or fileExists(path) ~= true then return false end
+    local xmlFile = XMLFile.load("CropStressData", path)
+    if xmlFile == nil then
+        csLog("SaveLoadHandler: could not read " .. path)
+        return false
+    end
+    local ok, err = pcall(self.loadFromXMLFile, self, xmlFile, SaveLoadHandler.OWN_ROOT)
+    xmlFile:delete()
+    if not ok then
+        csLog("SaveLoadHandler: error while reading " .. path .. ": " .. tostring(err))
+        return false
+    end
+    csLog("SaveLoadHandler: state loaded from " .. path)
+    return true
+end
+
+-- ============================================================
+-- LOAD
+-- xmlFile is an XMLFile OBJECT (method API, not globals): the own file from
+-- loadOwnFile, or missionInfo.xmlFile when no argument is given. Fallback to
+-- global functions if object methods don't exist.
+-- rootKey defaults to careerSavegame.cropStress.
+-- ============================================================
+function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
     if not self.isInitialized then return end
 
     if xmlFile == nil then
@@ -359,7 +463,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile)
 
     self._saveDataLoaded = true
 
-    local root = "careerSavegame.cropStress"
+    local root = rootKey or CAREER_ROOT
 
     -- Helper functions that work with both object and global APIs
     local function getInt(key, default)
@@ -450,6 +554,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile)
             endHour    = getInt(key .. "#endHour",   nil),
             isActive   = getBool(key .. "#isActive", false),
             manualMode = getBool(key .. "#manualMode", false) == true,
+            uniqueId   = getString(key .. "#uniqueId", nil),
         }
         local daysStr = getString(key .. "#activeDays", nil)
         if daysStr ~= nil then
@@ -480,15 +585,15 @@ end
 -- TABLE SERIALIZE / APPLY (StateLedger bridge path)
 -- These mirror the XML save/load above field-for-field, but as a plain Lua
 -- table instead of XML keys. The StateLedger bridge uses them so the master
--- save file carries the same state careerSavegame.xml does. If you add a field
--- to the XML path above, add it here too (and vice versa) or the two save
--- surfaces drift.
+-- save file carries the same state the XML copy (cropStressData.xml, #255)
+-- does. If you add a field to the XML path above, add it here too (and vice
+-- versa) or the two save surfaces drift.
 -- ============================================================
 function SaveLoadHandler:buildStateTable()
     local out = { fields = {}, irrigation = {} }
 
     -- SCS-041 SDS 5.13: StateLedger calls the cut before buildStateTable, so the
-    -- ledger mirror carries the identical logical view the career XML writes.
+    -- ledger mirror carries the identical logical view the XML copy writes.
     local view = self:_missionWaterSaveView("STATELEDGER")
 
     -- Field moisture & stress
@@ -554,6 +659,7 @@ function SaveLoadHandler:buildStateTable()
                 isActive   = system.isActive or false,
                 manualMode = system.manualMode == true,
                 activeDays = days,
+                uniqueId   = SaveLoadHandler.systemUniqueId(system),
             }
             -- SCS-046: carry a fitted pivot's rain-key latch and dial.
             if system.rainKeyFitted == true then
@@ -614,7 +720,9 @@ function SaveLoadHandler:stageSnapshot(data, source)
         local restored, seen = 0, 0
         for sysId, s in pairs(data.irrigation) do
             seen = seen + 1
-            local system = irrMgr.systems[sysId]
+            -- #265: by the placeable's unique id when the save has one; a save written
+            -- before it uses the run-time id it was saved under.
+            local liveId, system = SaveLoadHandler.resolveIrrigationSystem(irrMgr, sysId, s.uniqueId)
             if system ~= nil then
                 system.schedule.startHour = s.startHour or system.schedule.startHour
                 system.schedule.endHour   = s.endHour   or system.schedule.endHour
@@ -626,7 +734,7 @@ function SaveLoadHandler:stageSnapshot(data, source)
                 -- [BUILD 00:33] Absent flag = AUTO (false).
                 system.manualMode = s.manualMode == true
                 if s.isActive and not system.isActive then
-                    irrMgr:activateSystem(sysId)
+                    irrMgr:activateSystem(liveId)
                 end
                 -- SCS-046: restore a fitted pivot's rain-key latch and dial
                 -- before any activity resumes.
