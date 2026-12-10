@@ -55,6 +55,8 @@ source(modDir .. "src/maps/CropStressValueMap.lua")
 source(modDir .. "src/SoilFineSnapshot.lua")
 
 -- Core simulation
+-- SCS-249: the FAO-56 crop coefficient. SoilMoistureSystem reads it each hour.
+source(modDir .. "src/CropCoefficient.lua")
 source(modDir .. "src/SoilMoistureSystem.lua")
 -- SCS-T7: spreadLitres, one write per moisture cell for a machine's footprint
 -- (adds methods to SoilMoistureSystem, so it loads right after it).
