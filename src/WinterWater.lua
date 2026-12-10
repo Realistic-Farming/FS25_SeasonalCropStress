@@ -286,9 +286,16 @@ function WinterWater:tick(wi, hours, f)
             local slot = slotAt(self.forecastCache, abs + 0.5) or slotAt(live, abs + 0.5)
             local lo, hi = tMin, tMax
             if slot ~= nil and slot.tMin ~= nil and slot.tMax ~= nil then lo, hi = slot.tMin, slot.tMax end
-            temp = WinterWater.dayCurveTemp(lo, hi, abs % 24)
+            temp = WinterWater.dayCurveTemp(lo, hi, (abs + 0.5) % 24)   -- the hour's middle, as the slot is read
             if slot ~= nil then scale = slot.scale else scale = (stats ~= nil and stats.scaleMean) or 0 end
-            snowHours = snowHours + math.max(0, math.min(1, scale))
+            -- The engine counts no rain in any hour with a snow scale above 0
+            -- (WaterBalance.rainMm), so a slot with snow takes the whole hour from
+            -- part A's rain; with no slot the hour counts as the season's snow share.
+            if slot ~= nil then
+                if scale > 0 then snowHours = snowHours + 1 end
+            else
+                snowHours = snowHours + math.max(0, math.min(1, scale))
+            end
         end
         waterMm = waterMm + WinterWater.SNOW_MM_PER_REAL_HOUR * scale * f
         tempSum = tempSum + temp

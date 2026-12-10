@@ -1116,6 +1116,7 @@ function CropStressManager:resetOldWaterModel()
     soil._mapWaterPending = {}
     -- Part C: the snow pack and frost index restart with the water.
     if self.winterWater ~= nil then self.winterWater:reset() end
+    soil.frozenRunoff = {}
     if type(soil._absorption) == "table" then soil._absorption.cells = {} end
     if self.stressModifier ~= nil and type(self.stressModifier.fieldStress) == "table" then
         for fieldId in pairs(self.stressModifier.fieldStress) do

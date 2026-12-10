@@ -1365,6 +1365,7 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
             self.frozenRunoff[fieldId] = nil
             data.lastE, data.lastDrainOut, data.lastRunoff = eTaken, drainOut, runoffMm
         else
+            self.frozenRunoff[fieldId] = nil   -- part C: no stale backlog for the next stepped hour
             -- No water moved this tick (no current value, or the map kept it
             -- pending): nothing for spec D's sums.
             data.lastTp, data.lastTa, data.lastE, data.lastDrainOut = 0.0, 0.0, 0.0, 0.0
@@ -2518,6 +2519,9 @@ function SoilMoistureSystem:_isGroundShut()
     local mgr = self.manager
     if mgr == nil or mgr.winterWater == nil then return false end
     if mgr.settings ~= nil and mgr.settings.enabled == false then return false end
+    -- The same answer as isGroundFrozen(): until the first live tick after a load
+    -- the state is "not known", and unknown ground takes water.
+    if g_server ~= nil and not mgr.winterWater.live then return false end
     return mgr.winterWater:isFrozen()
 end
 

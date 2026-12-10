@@ -539,3 +539,48 @@ group("frozen ground: the daily settle moves no water between places", function(
     soil.mapActive, soil._drainFieldOnMap, soil.valueMap, soil._getCompleteFieldPolygons,
         soil._markAggregateCurrent, d.aggregateDirty = saved[1], saved[2], saved[3], saved[4], saved[5], saved[6]
 end)
+
+group("review 2: a light snow slot takes its whole hours from part A's rain", function()
+    reset(); S273.setClock(11, 1, 16, 1); sky(-8, -8, -8, 0.3)
+    forecast({ { 8, 0.3 } })                       -- 16:00 to 24:00
+    S273.tick(1)                                   -- caches the forecast
+    env.weather.forecastItems = {}
+    S273.setClock(11, 1, 20, 1)                    -- a sleep of 4 hours ends: hours 16 to 19
+    local r = winter:tick(mgr.weatherIntegration, 4, W.timeFactor(1))
+    T.eq("review 2: no rain share in four snow hours of scale 0.3", r.rainShare, 0)
+end)
+
+group("review 2: the sleep reads each hour's temperature at the hour's middle", function()
+    -- window -2 / +2: hours 08:00 and 09:00 read at 08:30 and 09:30 are -0.26 and +0.26 C;
+    -- read at the hour's start they are -0.52 and 0.00 C, which melts nothing.
+    reset(500); S273.setClock(11, 1, 8, 1); sky(-2, 2, -2)
+    env.weather.forecastItems = nil
+    S273.tick(2)
+    local want = math.max(0, WinterWater.dayCurveTemp(-2, 2, 9.5)) * 3.0 / 24 * W.timeFactor(1)
+    T.near("review 2: the 09:00 hour melts at its 09:30 temperature", winter.lastTickMeltMm, want, 0.15)
+    T.ok("review 2: and does melt", winter.lastTickMeltMm > 0.5)
+end)
+
+group("review 2: ground not yet known after a load takes water, as isGroundFrozen() says", function()
+    mgr.fieldById[7].areaHa = 1.0
+    reset(0, 57); winterClock(); sky(-8, -6, -7); setTop(60)
+    winter.live = false
+    T.eq("review 2: getter says unknown", mgr:isGroundFrozen(), nil)
+    soil:applyWaterAtCell(7, 150, 150, 20)
+    T.ok("review 2: the write lands", topMm() > 60)
+    winter.live = true
+end)
+
+group("review 2: gate runoff does not outlive a reset", function()
+    mgr.fieldById[7].areaHa = 1.0
+    reset(0, 57); winterClock(); sky(-8, -6, -7); setTop(60)
+    soil:applyWaterAtCell(7, 150, 150, 20)
+    T.ok("review 2: counted", (soil.frozenRunoff[7] or 0) > 0)
+    mgr.saveLoad._staged = nil
+    g_currentMission.missionInfo = g_currentMission.missionInfo or {}
+    local was = g_currentMission.missionInfo.isValid
+    g_currentMission.missionInfo.isValid = true
+    S273.quiet(function() mgr:resetOldWaterModel() end)
+    g_currentMission.missionInfo.isValid = was
+    T.eq("review 2: cleared by the reset", soil.frozenRunoff[7], nil)
+end)
