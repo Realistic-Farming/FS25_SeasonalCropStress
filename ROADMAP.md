@@ -257,3 +257,45 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, real growth from a direct-seeding call in early autumn to mid summer, moisture held at 0.10 for the test): 10 of 10 checks pass on this build; development with #266 and #267 fails the 6 window checks.
 - [~] Not proved: multiplayer; a map with other state names (the fallback is tested offline only).
 - [~] Not changed: rice (its paddy water is the engine's own; its window still holds its ripe state), sugar beet, pea, the vegetables, grass, forage crops, poplar, long-grain rice.
+## 2026-12-09: stress resets when the next crop or regrowth starts
+
+- [x] The hourly accrual remembers the growth state it last read on each field. Stress clears when the field leaves a cut, rolled-cut or withered state for a lower state: the next crop sown on the stubble, or grass regrowing after a cut. A new crop type and bare ground already cleared it and still do.
+- [x] Every other drop keeps the stress. Sugar beet and potato go from their prepared state down to their cut state while they are harvested (sugar beet 11 to 10, potato 9 to 8), and the base game knocks uncut harvest-ready grass back from 4 to 3 in late autumn. Neither starts a new crop.
+- [x] The stress stays on the stubble until the next sowing, the regrowth or bare ground, so every pass of one harvest takes the same yield cut. The HUD and PDA show the old crop's stress on the stubble until then.
+- [~] Known limits: the mod reads one point of each field, so a grass field mowed in parts across a growth period resets when that point regrows (#278). The remembered state is not saved, so a crop sown on the stubble before the first hourly read after a load keeps the old stress.
+- The in-game check is the TESTING row for this change.
+
+## 2026-12-06: a combine header loaded from the savegame takes the drought loss (#271)
+
+- [x] A header that the savegame loads now takes the drought yield loss, the same as a header bought or spawned after the start. Before, the hook never reached the pointer that the work area of a saved header calls, so after one save and reload no header of the player took the loss.
+- [x] One cut pass takes the loss one time, also with more than one wrapper of this mod in the chain, and with another mod's wrapper on the same pointer.
+- [x] Tests: new bar `SCS-271-saved_header_harvest_entry_test.lua`, 23 of 23 (development passes 9 and fails 13; one group stops there); battery `tools/test/mutate_scs271_saved_header.py`, 8 of 8 killed; full suite 3516 assertions, 0 failed, 87 files.
+- [x] In game (FS25 1.25.1.0, single player, stress forced to 1.0 on the test segment): on `development` the saved header kept its full yield (stressed/control 1.012, no wrapper pass) while a spawned header gave 0.714 and a header bought in the shop 0.702; on this branch the saved header gave 0.739, spawned 0.728, bought 0.746 (expected 0.70); a second harvest after this build saved and loaded again gave 0.724; with Soil Fertilizer on 0.724, 0.691 and 0.758. The log has one reduction line per cut pass. A test-only build that cuts twice gave 0.496, and the check failed it. StockGuard refused to load in the test save, so it is not tested in game.
+- [~] Not proved: multiplayer, a contract harvest (merge #263 first or with this), a second savegame in one game process, StockGuard in game.
+
+## 2026-12-03: crop water use follows the crop and its growth stage (#249)
+
+- [x] The transpiration half of each hour's water loss now follows the crop and its growth stage (FAO-56 basal crop coefficient, Kcb). A fallow or harvested field loses only soil evaporation. A freshly sown crop uses little water, a crop at full cover slightly more than before, a ripe crop less again. Crops with no listed Kcb (grass, alfalfa, clover and the other forage and perennial crops) keep the old rate. The moisture forecast uses the same split.
+- [x] Kcb reads the crop and the stage on the ground now, through the same live read as drought stress (#256). On the player's own fields the game keeps an old copy of the crop; Kcb never reads that copy.
+- [x] Tests: new bar `SCS-249-crop_water_use_spec_test.lua`, 109 assertions (7 of them for the live read; the held-state read fails those 7); battery `tools/test/mutate_scs249_kcb.py`, 29 of 29 killed; full suite 3602 assertions, 0 failed, 87 files, on development with #266 and #267.
+- [x] In game (FS25 1.25.1.0, single player, on development with #266 and #267): a water-loss A/B over 6 dry hours gave 0.50 (no crop), 0.61 (sown maize) and 1.075 (full maize) of the old rate, where development gave 1.0 on all three (8 of 8 checks against 5 of 8). With StateLedger on, maize sown by a real planter on an owned field and grown by the game from period 2 to period 8. Kcb followed the ground stage at all 14 reads and in all 302 moisture hours on the two watched fields; the maize field took 5 Kcb values (0.15 to 1.15). The held field state stayed at the load (no crop), so it would have given another Kcb at all 14 reads.
+- [~] Not proved: multiplayer; the forecast in game.
+
+## 2026-12-06: mowed grass takes the drought loss that the screen shows (#262)
+
+- [x] A mower cut of grass is reduced by the field's drought loss, the "Est. yield loss" that the HUD and the PDA show (`1 - stress x maxYieldLoss`). This is true for a mower from the savegame and for a mower bought or spawned later. The loss is inside the engine's own mower cut (the harvest multiplier), so the windrow, a mower's own tank, bales and silage all follow it.
+- [x] Ships live, with no release-gate row (R-106, 2026-12-10, on #277). An earlier version of this PR locked it behind a `forage_mower_loss` row until the water model ships; that row is removed.
+- [x] A cut on mission or NPC land (a field with no owning farm) takes no loss, checked at the cut itself, as the cutter does (R-87, R-99).
+- [x] Grass only. Alfalfa and clover (map and mod crops) wait for their normal-year check on the water model.
+- [x] Tests: new bar `SCS-262-mower_drought_loss_entry_test.lua`, 71 of 71 (without the 2026-12-10 change it fails 5 rows); battery `tools/test/mutate_scs262_mower_loss.py`, 19 of 19 killed; full suite 4008 assertions, 0 failed, 94 files.
+- [x] In game (FS25 1.25.1.0, single player, stress set to 1.0 on a test segment against stress-0 segments): a mower from the savegame, a spawned mower and a mower bought in the shop each gave 0.70 of the litres per cut area (development: about 1.0); after a save and reload 0.70; with Soil Fertilizer 0.70; with Precision Farming 0.70; with the gate locked about 1.0 (that gate no longer exists, R-106). A direct-cut forage header takes one reduction (the cutter's), not two.
+- [~] Not proved: multiplayer; a contract mowing job; alfalfa and clover (no map on the test machine has them); the size of a real loss in normal play (it needs the water model).
+
+## 2026-12-09: irrigation schedules are saved under the pivot's unique id (#265)
+
+- [x] A schedule was saved under placeable.id, a run-time id that can change between loads, so a load could miss the pivot and leave its schedule at the default. The save now also writes the placeable's unique id, which the game keeps across loads: `irrigation.system#uniqueId` in the XML file, `uniqueId` in the state table that StateLedger and the own save file carry. The load finds the pivot by it and activates the live id.
+- [x] A saved unique id must match exactly. If no pivot has it (the pivot was sold) nothing is restored, so a schedule never lands on another pivot that took over the old run-time id.
+- [x] Saves written before this change have no unique id and restore by the run-time id they were saved under, as before. They keep the old fault until the first save with this change writes the unique id.
+- [x] Tests: a new bar goes through main.lua's entry and the real save and load paths, 113 of 113 (development fails 68 of its rows); a battery of 9 mutants, all killed.
+- [~] In game (owed): the TESTING row for this PR.
+- SaveLoadHandler.lua is already over the 1,500-line file rule and this adds about 40 lines. Splitting it is its own item.
