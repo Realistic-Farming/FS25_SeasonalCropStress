@@ -85,7 +85,7 @@ MUTATIONS = [
     ('K18', 'one save surface (the ledger drops the lower layer)', 'SLH',
      [('            if type(data.lowerMm) == "number" then entry.lowerMm = data.lowerMm end\n', '', 1)]),
     ('K19', 'the forecast ignores the lower layer', 'WI',
-     [('deep = crop.deep, soil = soil, realHours = 24 * f })', 'deep = false, soil = soil, realHours = 24 * f })', 1)]),
+     [('deep = crop.deep, soil = soil, realHours = 24 * f, frozen = frozen })', 'deep = false, soil = soil, realHours = 24 * f, frozen = frozen })', 1)]),
     ('K20', 'drip water wets the surface layer', 'SMS',
      [('    if self.dripWrite then return end\n', '', 1)]),
     ('K21', 'frozen ground still drains', 'WB',
