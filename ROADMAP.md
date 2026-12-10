@@ -249,6 +249,14 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [~] Not proved: multiplayer, a dedicated server (the gun is found by its i3d mapping, which the server loads; offline test only), an 8 km map (20 m cells; offline test only).
 - [ ] Known, not in this change: the field value is the mean of the cells that exist, not of the field's ground, so the cells under one Rainstar set the value of a flat field. While the player sleeps, one Rainstar tick empties the tank.
 
+## 2026-12-09: stress resets when the next crop or regrowth starts
+
+- [x] The hourly accrual remembers the growth state it last read on each field. Stress clears when the field leaves a cut, rolled-cut or withered state for a lower state: the next crop sown on the stubble, or grass regrowing after a cut. A new crop type and bare ground already cleared it and still do.
+- [x] Every other drop keeps the stress. Sugar beet and potato go from their prepared state down to their cut state while they are harvested (sugar beet 11 to 10, potato 9 to 8), and the base game knocks uncut harvest-ready grass back from 4 to 3 in late autumn. Neither starts a new crop.
+- [x] The stress stays on the stubble until the next sowing, the regrowth or bare ground, so every pass of one harvest takes the same yield cut. The HUD and PDA show the old crop's stress on the stubble until then.
+- [~] Known limits: the mod reads one point of each field, so a grass field mowed in parts across a growth period resets when that point regrows (#278). The remembered state is not saved, so a crop sown on the stubble before the first hourly read after a load keeps the old stress.
+- The in-game check is the TESTING row for this change.
+
 ## 2026-12-06: a combine header loaded from the savegame takes the drought loss (#271)
 
 - [x] A header that the savegame loads now takes the drought yield loss, the same as a header bought or spawned after the start. Before, the hook never reached the pointer that the work area of a saved header calls, so after one save and reload no header of the player took the loss.
