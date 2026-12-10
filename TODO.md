@@ -315,7 +315,7 @@
 - [x] `src/CropCoefficient.lua`: `h`, `deep`, `p` per crop (Tables 12 and 22), rows for grass, alfalfa and clover, `inputsForState` and `inputsForField`; a mown forage crop in its cut state gives Kcb ini. A crop with no row logs one line and uses Kcb 1.0, h 1.0, p 0.55, 1.0 m.
 - [x] `src/SoilMoistureSystem.lua`: `TRANSPIRATION_SHARE` removed; the scalar, cell and value-map paths step a column; the ground with no cell (#282) steps with its own Ks; `lowerMm`, `evapDepl`, `etcRing`, `lastTp`, `lastTa`, `lastKs`, `stressPoint` per field; `csSetLowerWater` console command.
 - [x] Soil Fertilizer's organic matter modifier (`getFieldEvapMod`) now scales soil evaporation only; before it scaled the whole demand. The growth feedback of SCS-020 scales transpiration only, as before.
-- [x] Saved in the own file and the ledger (`lowerMm`, `evapDepl`); an old part A save starts the lower layer at the same share of its capacity as the top layer, with one log line.
+- [x] Saved in the own file and the ledger (`lowerMm`, `evapDepl`); an old part A save starts the lower layer at the same share of its capacity as the top layer (at its first part B hour).
 - [x] `CropStressFieldWaterEvent` (new), `CropStressMoistureInitEvent` and the NetworkSync bridge carry the new values; HUD, PDA and consultant show them.
 - [x] Tests: bar 291 assertions in 5 files, battery 40 of 40, full suite 4854 assertions.
 - [~] Owed: multiplayer; a southern map; the 2 m map at scale.
