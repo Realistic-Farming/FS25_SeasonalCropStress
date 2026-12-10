@@ -118,6 +118,10 @@ MUTATIONS = [
      [('        local total, unread = 0, stressUnread\n', '        local total, unread = 0, false\n', 1)]),
     ('K36', 'mown forage transpires nothing', 'CO',
      [('    if row.regrows and isCutState(desc, growthState) then return row.ini end\n', '', 1)]),
+    ('K38', 'the ground with no cell is not stepped', 'SMS',
+     [('                bgNew = WaterBalance.mmToValue(bw, soil)\n', '                bgNew = bg\n', 1)]),
+    ('K39', 'the ground with no cell takes the cells\' Ks (stepped at the first cell value)', 'SMS',
+     [('local bw = WaterBalance.stepColumn(WaterBalance.valueToMm(bg, soil), col)', 'local bw = WaterBalance.stepColumn(WaterBalance.valueToMm(data.cells[next(data.cells)][next(data.cells[next(data.cells)])].moisture, soil), col)', 1)]),
     ('K37', 'drip water wets the surface layer in the forecast', 'WI',
      [('(inMm - dripMmPerGameHour * 24)', 'inMm', 1)]),
 ]
