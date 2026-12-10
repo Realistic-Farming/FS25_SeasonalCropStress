@@ -309,6 +309,19 @@
 - [ ] The sprayer and Rainstar paths still have their own defects (the sprayer hook, the Rainstar writes each cell more than once); this change converts only their unit.
 - [~] Owed: in game; multiplayer.
 
+## 2026-12-10: FAO-56 Ks and Kr, two layers (#274, part B of #261)
+
+- [x] `src/WaterBalance.lua`: `potentials`, `dualCoefficients` (eq. 72, 75, 76), `adjustedP`, the 24 game hour ETc ring, `transpireIntegrated`, `evaporateIntegrated`, `rootZoneLimit`, `stressValue`, `stepColumn`, `fillLower`; `cropDemandMm` removed. Surface layer REW and TEW per soil (Table 19 midpoints).
+- [x] `src/CropCoefficient.lua`: `h`, `deep`, `p` per crop (Tables 12 and 22), rows for grass, alfalfa and clover, `inputsForState` and `inputsForField`; a mown forage crop in its cut state gives Kcb ini. A crop with no row logs one line and uses Kcb 1.0, h 1.0, p 0.55, 1.0 m.
+- [x] `src/SoilMoistureSystem.lua`: `TRANSPIRATION_SHARE` removed; the scalar, cell and value-map paths step a column; the ground with no cell (#282) steps with its own Ks; `lowerMm`, `evapDepl`, `etcRing`, `lastTp`, `lastTa`, `lastKs`, `stressPoint` per field; `csSetLowerWater` console command.
+- [x] Soil Fertilizer's organic matter modifier (`getFieldEvapMod`) now scales soil evaporation only; before it scaled the whole demand. The growth feedback of SCS-020 scales transpiration only, as before.
+- [x] Saved in the own file and the ledger (`lowerMm`, `evapDepl`); an old part A save starts the lower layer at the same share of its capacity as the top layer (at its first part B hour).
+- [x] `CropStressFieldWaterEvent` (new), `CropStressMoistureInitEvent` and the NetworkSync bridge carry the new values; HUD, PDA and consultant show them.
+- [x] Tests: bar 294 assertions in 5 files, battery 43 of 43, full suite 4859 assertions.
+- [~] Owed: multiplayer; a southern map; the 2 m map at scale.
+- [ ] Known: part C (snow water) and part D (drought loss from the shortfall) are separate PRs; until D, yield loss still comes from the moisture thresholds.
+- [ ] Known: wind and humidity do not enter Kc max yet (eq. 72 is taken at its standard climate).
+
 ## 2026-12-10: winter water, snow and frozen ground (#275, part C of #261)
 
 - [x] `src/WinterWater.lua` (new, sourced before `SoilMoistureSystem.lua`): pack, melt, pack loss, the exact frost-index step, the forecast slots for a sleep, the season table shares, state for console, load and sync.

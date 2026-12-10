@@ -1499,7 +1499,7 @@ function CropStressManager:getFieldWater(fieldId, x, z)
     return { mm = mm, tawMm = soil.tawMm, aboveFcMm = soil.aboveFcMm,
              fieldCapacity = WaterBalance.FC_VALUE,
              lowerMm = lowerMm, lowerTawMm = lowerTawMm, rootDeep = deep,
-             rootZoneMm = mm + ((deep and lowerMm) or 0),
+             rootZoneMm = math.min(mm, soil.tawMm) + ((deep and lowerMm) or 0),
              rootZoneTawMm = soil.tawMm + (deep and lowerTawMm or 0),
              ks = self:getKs(fieldId), stressPoint = self:getStressPoint(fieldId) }
 end
@@ -1952,8 +1952,8 @@ function CropStressManager:consoleSetMoisture(fieldIdStr, valueStr)
     end
 end
 
---- SCS-274 (debug): set a field's lower-layer water, mm below field capacity
---- (0 to the layer's TAW). Server only; clients get it with the next push.
+--- SCS-274 (debug): set a field's lower-layer water, plant-available mm
+--- (0 to the layer's TAW). Debug command; the server value is the truth.
 function CropStressManager:consoleSetLowerWater(fieldIdStr, mmStr)
     local fieldId = tonumber(fieldIdStr)
     local mm = tonumber(mmStr)

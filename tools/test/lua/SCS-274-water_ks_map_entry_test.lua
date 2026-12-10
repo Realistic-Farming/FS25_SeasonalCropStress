@@ -250,4 +250,23 @@ group("review: a failed count below the stress point takes nothing", function()
     T.eq("r5 the wet pixels are not drained of the field's use", pixelAt(grid, 0.5, 0.5), before)
 end)
 
+group("review 2: a tick with no water taken leaves the surface layer as it was", function()
+    local function run(failCount)
+        local sys, vm, grid, wi, d = newWorld(20)
+        F245H.paint(grid, -8, -8, 8, 8, rawOf(0.60))
+        d.aggregateDirty = true
+        d.evapDepl = 0
+        local real = vm.countRawInPolygons
+        if failCount then vm.countRawInPolygons = function() return nil end end
+        env.daysPerPeriod = 1
+        hour(sys, wi, 1)
+        env.daysPerPeriod = 30
+        vm.countRawInPolygons = real
+        return d.evapDepl
+    end
+    local ok = run(false)
+    T.ok(string.format("r6 control: with the bands counted De rises (%.3f mm)", ok), ok > 0)
+    T.eq("r6 no band counted: De stays 0", run(true), 0)
+end)
+
 T.summary()

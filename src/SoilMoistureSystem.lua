@@ -77,8 +77,8 @@ function SoilMoistureSystem:_ensureLowerLayer(fieldId, data, soil)
     data.evapDepl = data.evapDepl or 0
 end
 
---- SCS-274: set a field's lower-layer water (mm below field capacity), clamped
---- to the layer's TAW. The console csSetLowerWater uses it. Returns the value set.
+--- SCS-274: set a field's lower-layer water (plant-available water in mm, 0 to the layer's
+--- TAW), clamped to that range. The console csSetLowerWater uses it. Returns the value set.
 function SoilMoistureSystem:setLowerWater(fieldId, mm)
     local d = self.fieldData[fieldId]
     if d == nil or type(mm) ~= "number" or mm ~= mm then return nil end
@@ -1265,6 +1265,7 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
         local de = data.evapDepl or 0
         if not winterFrozen then de = math.max(0, de - (rainMm + winterMeltMm + irrigWetMm)) end
         local eMm
+        local deBefore = de
         eMm, de = WaterBalance.evaporateIntegrated(ep, de, soil.rewMm, soil.tewMm, few)
         data.evapDepl = de
         local limit = WaterBalance.rootZoneLimit(soil, p, crop.deep)
@@ -1285,6 +1286,11 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
                 drainMm, taMm, drawMm, eTaken, stepped = r.drain, r.ta, r.lowerDraw, r.e, true
                 runoffMm = winterFrozen and inMm or 0.0
                 if r.lossesTaken == false then noLosses = true end
+            end
+            if r == nil or r.lossesTaken == false then
+                -- No evaporation left the map this tick, so the surface layer
+                -- does not dry either: keep De as the wetting left it.
+                data.evapDepl = deBefore
             end
         elseif data.aggregateState == "UNAVAILABLE" then
             -- RSF-F245: after a native fail-closed, the non-map branches do no
@@ -1311,9 +1317,10 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
                 end
             end
             data.cellSum = newSum
-            local bgNew = bg
+            local bgNew, bgParts = bg, nil
             if bg ~= nil then
-                local bw = WaterBalance.stepColumn(WaterBalance.valueToMm(bg, soil), col)
+                local bw
+                bw, bgParts = WaterBalance.stepColumn(WaterBalance.valueToMm(bg, soil), col)
                 bgNew = WaterBalance.mmToValue(bw, soil)
                 if bgNew ~= bg then readableChanged = true end
                 data.background = bgNew
@@ -1322,6 +1329,20 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
             if n > 0 then
                 drainMm, taMm, drawMm, eTaken = drainMm / n, taMm / n, drawMm / n, eTaken / n
                 runoffMm = runoffMm / n
+                -- The flows are field means: the cells and the ground with no
+                -- cell, each weighted by its area as _zoneAggregate does. With
+                -- no area or cells that fill the field, the cells alone.
+                local area = self:_fieldAreaM2(data)
+                local cs = self:getCellSize()
+                if bgParts ~= nil and area ~= nil and n * cs * cs < area then
+                    local wc = n * cs * cs / area
+                    local wb = 1 - wc
+                    drainMm = wc * drainMm + wb * bgParts.drain
+                    taMm = wc * taMm + wb * bgParts.ta
+                    drawMm = wc * drawMm + wb * bgParts.lowerDraw
+                    eTaken = wc * eTaken + wb * bgParts.e
+                    runoffMm = wc * runoffMm + wb * bgParts.runoff
+                end
             end
             stepped = true
         else

@@ -127,6 +127,46 @@ group("c9 spec D interface: two cells at Ks 1 and 0.5", function()
     d.cells, d.cellCount, d.cellSum = {}, 0, 0
 end)
 
+group("c26 the ground with no cell (#282) steps with its own Ks, the field value follows", function()
+    setCrop(POTATO, 4)     -- 1.0 m: no lower layer
+    sunny()
+    setTop(150); d7().lowerMm = 0; d7().evapDepl = LOAM.tewMm
+    for _ = 1, 24 do tickAt(function() noon(30) end, 1); setTop(150); d7().evapDepl = LOAM.tewMm end
+    local limit = (1 - d7().lastP) * LOAM.tawMm
+    local d = d7()
+    local cs = soil:getCellSize()
+    local cellMm, bgMm = 150, 0.5 * limit
+    d.cells = { [1] = { [1] = { moisture = W.mmToValue(cellMm, LOAM) } } }
+    d.cellCount, d.cellSum = 1, d.cells[1][1].moisture
+    d.background = W.mmToValue(bgMm, LOAM)
+    d.areaM2 = 10 * cs * cs
+    d.moisture = soil:_zoneAggregate(d, d.background)
+    tickAt(function() noon(30) end, 1)
+    local cellLoss = cellMm - W.valueToMm(d.cells[1][1].moisture, LOAM)
+    local bgLoss = bgMm - W.valueToMm(d.background, LOAM)
+    T.ok(string.format("c26 the background lost water (%.3f mm)", bgLoss), bgLoss > 0)
+    T.ok(string.format("c26 the background at Ks < 1 lost less than the cell at Ks 1 (%.3f < %.3f mm)", bgLoss, cellLoss),
+        bgLoss < cellLoss)
+    T.ok(string.format("c26 field Ks %.3f follows the ground (Ks < 1 on 90 percent of the area), not the one cell", d.lastKs),
+        d.lastKs < 0.75)
+    T.near("c26 the field value is the area-weighted mean of the cell and the background", d.moisture,
+        (d.cellSum * cs * cs + d.background * (d.areaM2 - cs * cs)) / d.areaM2, 1e-9)
+    d.cells, d.cellCount, d.cellSum, d.background, d.areaM2 = {}, 0, 0, nil, nil
+end)
+
+group("c27 root-zone water never exceeds the root-zone capacity (saturated ground)", function()
+    setCrop(POTATO, 4)
+    setTop(LOAM.tawMm + 100); d7().lowerMm = 0
+    local fw = mgr:getFieldWater(7)
+    T.ok(string.format("c27 saturated: top %.1f mm of the field, root zone %.1f of %.1f mm", topMm(), fw.rootZoneMm, fw.rootZoneTawMm),
+        topMm() > LOAM.tawMm and fw.rootZoneMm <= fw.rootZoneTawMm + 1e-9)
+    setCrop(MAIZE, 5)
+    d7().lowerMm = W.lowerTawMm(LOAM); d7().rootDeep = true
+    fw = mgr:getFieldWater(7)
+    T.ok(string.format("c27 deep crop, full lower layer: %.1f of %.1f mm", fw.rootZoneMm, fw.rootZoneTawMm),
+        fw.rootZoneMm <= fw.rootZoneTawMm + 1e-9)
+end)
+
 group("c10 part C flags", function()
     setCrop(MAIZE, 5)
     sunny()

@@ -339,7 +339,7 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
             -- like the positional store. Zero is written explicitly so a cleared
             -- carry is not mistaken for a pre-feature save.
             setFloat(key .. "#mapPending", data.mapPending or 0)
-            -- SCS-274 (part B): the lower layer (mm below field capacity), the
+            -- SCS-274 (part B): the lower layer (plant-available mm), the
             -- surface layer's depletion De (mm) and the Ks band carries.
             if type(data.lowerMm) == "number" then setFloat(key .. "#lowerMm", data.lowerMm) end
             if type(data.evapDepl) == "number" then setFloat(key .. "#evapDepl", data.evapDepl) end
