@@ -271,3 +271,30 @@
 - [ ] Maintainer rulings: the stage mapping from the #248 thread; the values with no source (caps 0.30, heat rate 0.01 per hour, wet factor 0.5, frost rates); Not in this change: other crops' stage tables.
 - [x] Mission and NPC land: heat and frost apply there (R-99). Drought alone is gated by ownership (#263): the harvest, the PDA and Soil Fertilizer's forecast read one keep factor, and the crop tracking and its resets run on all land. Answered 2026-12-05 and built 2026-12-10 after the cold review of `98f7cc5`.
 - [ ] Open for Tyson: heat and frost build up per game hour with no month-length scaling (drought is scaled by 15 / daysPerPeriod, R-89, in #260); and the -11 C wheat and barley tillering threshold applies to winter cereals that stay in state 3 from autumn to late winter.
+## 2026-12-03: crop water use, FAO-56 Kcb (#249)
+
+- [x] `src/CropCoefficient.lua` (new, sourced in `main.lua` before `SoilMoistureSystem.lua`): the Kcb table (FAO-56 Table 17), the stage curve from growth state 1 to the ripe state, and `forField`, which reads the crop through `CropStressModifier.readFieldCrop` (the held `field.fieldState` only on the offline bench or for a field with no read point).
+- [x] `src/SoilMoistureSystem.lua`: `hourlyUpdate` multiplies only the transpiration share by Kcb; the debug line shows `kcb=`. `src/WeatherIntegration.lua`: `getMoistureForecast` uses the same split.
+- [x] Bar 109 of 109, battery 29 of 29, full suite 3602 of 3602 (on development with #266 and #267).
+- [x] In game: the water-loss A/B 8 of 8 (development 5 of 8); one season on owned field 43 (real planter, real growth): 12 of 12 set-up, live-read and Kcb checks pass.
+- [~] Owed: a multiplayer client check.
+- [ ] Known limits: one sample point per field (the live read); the forecast uses the crop and the stage of today for all days.
+
+## 2026-12-06: the mower drought-loss hook (#262)
+
+- [x] `src/CropStressModifier.lua`: `installMowerHook` (three layers looked up at call time: the `Mower` work-area events open a frame, `FSDensityMapUtil.updateMowerArea` notes a forage cut, `g_currentMission.getHarvestScaleMultiplier` applies the keep factor once), `mowerKeepFor`, `MOWER_FORAGE`, the `[MowerDiag]` line (normal-play reasons once per session).
+- [x] `main.lua`: the install at every `Mission00.onStartMission`, a frame-update backstop, a frame sweep, and the cleanup on `FSBaseMission.delete`. `CLAUDE.md`: the hook row. (The `forage_mower_loss` ReleaseGate row of the first version is removed, R-106.)
+- [x] Bar 71 of 71, battery 19 of 19. In game (first version): saved, spawned and bought mower 0.70, reload, Soil Fertilizer and Precision Farming 0.70.
+- [x] The `forage_mower_loss` gate row is removed: the mower loss ships live (R-106, 2026-12-10).
+- [x] #264 must ship with this: merged 2026-12-10 (`cec76fd`).
+- [x] #263: merged 2026-12-09; the land gate is now in `mowerKeepFor` (checked at the cut).
+- [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check on the water model (#277 decision 2).
+- [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).
+
+## 2026-12-09: irrigation schedules by unique id (#265)
+
+- [x] src/SaveLoadHandler.lua: `systemUniqueId` and `resolveIrrigationSystem`; the unique id is written and read on the XML path and carried in `buildStateTable`; the restore activates the live id.
+- [x] Tests: SCS-265-irrigation_unique_id_entry_test.lua, 113 of 113, through the real registration, save and load of two sessions (development fails 68). Battery 9 of 9 killed.
+- [~] In game (owed, TESTING row for this PR): set a schedule on a pivot, save, load a save in which its run-time id changed, and read the schedule back.
+- [ ] Not tested: the engine's own `getUniqueId` and XMLFile, a real StateLedger, multiplayer, and an own file and a ledger copy that disagree on one pivot.
+- [ ] Split SaveLoadHandler.lua (over 1,500 lines).

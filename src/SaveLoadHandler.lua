@@ -45,6 +45,35 @@ local function csLog(msg)
     else print("[CropStress] " .. tostring(msg)) end
 end
 
+--- #265: the placeable's unique id. The game saves it with the placeable and keeps it
+--- across loads (Placeable.lua:363-365; PlaceableSystem.lua:219-223 gives a new
+--- placeable one). The run-time placeable.id the systems are keyed by can change.
+--- nil when the system has no placeable or the placeable has no unique id.
+function SaveLoadHandler.systemUniqueId(system)
+    local p = type(system) == "table" and system.placeable or nil
+    if type(p) ~= "table" or type(p.getUniqueId) ~= "function" then return nil end
+    local uid = p:getUniqueId()
+    if type(uid) == "string" and uid ~= "" then return uid end
+    return nil
+end
+
+--- #265: the live system a saved schedule belongs to, and its run-time id.
+--- A saved unique id must match exactly, with no fallback, so a schedule never lands
+--- on another placeable that took over the old run-time id. A save written before
+--- #265 has no unique id and uses the run-time id it was saved under, as before.
+function SaveLoadHandler.resolveIrrigationSystem(irrMgr, savedId, uniqueId)
+    if irrMgr == nil or type(irrMgr.systems) ~= "table" then return nil, nil end
+    if type(uniqueId) == "string" and uniqueId ~= "" then
+        for liveId, system in pairs(irrMgr.systems) do
+            if SaveLoadHandler.systemUniqueId(system) == uniqueId then return liveId, system end
+        end
+        return nil, nil
+    end
+    local system = irrMgr.systems[savedId]
+    if system ~= nil then return savedId, system end
+    return nil, nil
+end
+
 function SaveLoadHandler.new(manager)
     local self = setmetatable({}, SaveLoadHandler)
     self.manager = manager
@@ -319,6 +348,9 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
         for sysId, system in pairs(irrMgr.systems) do
             local key = string.format("%s.irrigation.system(%d)", root, i)
             setInt(   key .. "#id",        sysId)
+            -- #265: the run-time id can change between loads; the unique id does not.
+            local uid = SaveLoadHandler.systemUniqueId(system)
+            if uid ~= nil then setString(key .. "#uniqueId", uid) end
             setInt(   key .. "#startHour", system.schedule.startHour)
             setInt(   key .. "#endHour",   system.schedule.endHour)
             setBool(  key .. "#isActive",  system.isActive or false)
@@ -531,6 +563,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
             endHour    = getInt(key .. "#endHour",   nil),
             isActive   = getBool(key .. "#isActive", false),
             manualMode = getBool(key .. "#manualMode", false) == true,
+            uniqueId   = getString(key .. "#uniqueId", nil),
         }
         local daysStr = getString(key .. "#activeDays", nil)
         if daysStr ~= nil then
@@ -642,6 +675,7 @@ function SaveLoadHandler:buildStateTable()
                 isActive   = system.isActive or false,
                 manualMode = system.manualMode == true,
                 activeDays = days,
+                uniqueId   = SaveLoadHandler.systemUniqueId(system),
             }
             -- SCS-046: carry a fitted pivot's rain-key latch and dial.
             if system.rainKeyFitted == true then
@@ -702,7 +736,9 @@ function SaveLoadHandler:stageSnapshot(data, source)
         local restored, seen = 0, 0
         for sysId, s in pairs(data.irrigation) do
             seen = seen + 1
-            local system = irrMgr.systems[sysId]
+            -- #265: by the placeable's unique id when the save has one; a save written
+            -- before it uses the run-time id it was saved under.
+            local liveId, system = SaveLoadHandler.resolveIrrigationSystem(irrMgr, sysId, s.uniqueId)
             if system ~= nil then
                 system.schedule.startHour = s.startHour or system.schedule.startHour
                 system.schedule.endHour   = s.endHour   or system.schedule.endHour
@@ -714,7 +750,7 @@ function SaveLoadHandler:stageSnapshot(data, source)
                 -- [BUILD 00:33] Absent flag = AUTO (false).
                 system.manualMode = s.manualMode == true
                 if s.isActive and not system.isActive then
-                    irrMgr:activateSystem(sysId)
+                    irrMgr:activateSystem(liveId)
                 end
                 -- SCS-046: restore a fitted pivot's rain-key latch and dial
                 -- before any activity resumes.
