@@ -245,6 +245,9 @@ function CropStressModifier:initialize()
     -- installed once per game process, so without this a second savegame loaded in the
     -- same session would never print its proof line.
     CropStressModifier._loggedFirstReduction = false
+    -- The mower's own proof line (#262), re-armed the same way.
+    CropStressModifier._loggedFirstMowerReduction = false
+    CropStressModifier._mowerReasonLogged = {}
 end
 
 -- ============================================================
@@ -815,6 +818,249 @@ function CropStressModifier.installHarvestHook()
         csLog("WARNING: nothing was actually wired - the yield reduction will NOT apply. "
               .. "Check that g_vehicleTypeManager / vehicleSystem are populated at this point.")
     end
+end
+
+-- ============================================================
+-- MOWER HOOK (#262): the drought loss on a mowed forage crop
+--
+-- The engine's mower cut (Mower:processMowerArea, LUADOC Mower.md:1214-1292), per fruit
+-- converter of each work area:
+--   changedArea = FSDensityMapUtil.updateMowerArea(fruit, xs, zs, xw, zw, xh, zh, ...)
+--   if changedArea > 0:
+--       multiplier = g_currentMission:getHarvestScaleMultiplier(fruit, ...)
+--       litres     = areaLiters x multiplier x conversionFactor  (windrow or tank)
+-- processMowerArea itself is NOT wrapped: each work area keeps the function it saw when
+-- the vehicle loaded (WorkArea.md:665) and calls only that (WorkArea.md:873), so a mower
+-- from the savegame would never see a wrapper there. The three layers below are looked
+-- up when the cut runs, so they reach every mower, saved or new:
+--   L1 Mower.onStartWorkAreaProcessing / onEndWorkAreaProcessing (class table; the
+--      engine's raiseEvent calls spec[eventName] at call time, SpecializationUtil.md:310):
+--      open and close the mower frame.
+--   L2 FSDensityMapUtil.updateMowerArea (table field): after the original, inside a
+--      frame, on the server, with changedArea > 0 and a forage fruit, note the cut.
+--   L3 g_currentMission.getHarvestScaleMultiplier (an instance field on each mission):
+--      after the original, take the noted cut (once) and, if it is the same fruit,
+--      multiply the result by the field's keep factor, the number the HUD and PDA show.
+-- Each layer calls its original exactly once with the same arguments and returns all of
+-- its values. This mod's own code in L2 and L3 runs under pcall; L1 only sets two fields.
+-- ============================================================
+
+-- The mowed crops that take the loss: forage with a drought window. GRASS only for now.
+-- ALFALFA and CLOVER (map or mod fruits) join after their normal-year check on the water
+-- model; until then their screen estimate is not matched by the cut (#262).
+CropStressModifier.MOWER_FORAGE = { grass = true }
+
+-- The layers this mod installed: function -> true. Weak keys, so a dropped function goes.
+CropStressModifier._mowerWrappers = CropStressModifier._mowerWrappers or setmetatable({}, { __mode = "k" })
+-- The mission the mower hook last finished installing on (the frame-update retry stops then).
+CropStressModifier._mowerHookMission = nil
+-- The vehicle whose work areas are being processed now, or nil.
+CropStressModifier._mowerFrame = nil
+-- The last mower cut: { fruit, x, z, vehicle }, used once by the next multiplier call.
+CropStressModifier._mowerCut = nil
+-- The live crop of each field, read once per game hour: field -> { stamp, fruitTypeIndex }.
+CropStressModifier._mowerCropCache = setmetatable({}, { __mode = "k" })
+
+local function packValues(...)
+    return { n = select("#", ...), ... }
+end
+
+--- Whether a fruit type index is a forage crop that the mower loss applies to.
+function CropStressModifier.isMowerForage(fruitTypeIndex)
+    if g_fruitTypeManager == nil or type(fruitTypeIndex) ~= "number" then return false end
+    local fruitType = g_fruitTypeManager:getFruitTypeByIndex(fruitTypeIndex)
+    if fruitType == nil or type(fruitType.name) ~= "string" then return false end
+    local key = fruitType.name:lower()
+    local forage = CropStressModifier.MOWER_FORAGE
+    return forage[key] == true or forage[CropStressModifier.CROP_WINDOW_ALIASES[key] or ""] == true
+end
+
+--- The live crop of a field (#266's read), kept for the current game hour, so a mower
+--- does not read the ground at every cut.
+local function mowerFieldCrop(field)
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    local stamp = env ~= nil and ((env.currentDay or 0) * 24 + (env.currentHour or 0)) or 0
+    local cache = CropStressModifier._mowerCropCache
+    local entry = cache[field]
+    if entry ~= nil and entry.stamp == stamp then return entry.fruitTypeIndex end
+    local fruitTypeIndex = CropStressModifier.readFieldCrop(field)
+    if fruitTypeIndex ~= nil then cache[field] = { stamp = stamp, fruitTypeIndex = fruitTypeIndex } end
+    return fruitTypeIndex
+end
+
+--- The keep factor for one mower cut of `fruitTypeIndex` at world position (x, z).
+--- Returns keep (1 = unchanged), then the reason, field id and stress when it is 1.
+---@return number keep, string|nil reason, number|nil fieldId, number|nil stress
+function CropStressModifier.mowerKeepFor(fruitTypeIndex, x, z)
+    local mgr = g_cropStressManager
+    if mgr == nil or not mgr.isInitialized or mgr.stressModifier == nil then
+        return 1, "manager not initialized"
+    end
+    if mgr.isSwitchedOff ~= nil and mgr:isSwitchedOff() then return 1, "SCS switched off" end
+    local fieldId = CropStressModifier.getFieldIdAtPosition(x, z)
+    if fieldId == nil then return 1, "no farmland resolved at the cut" end
+    -- A mission or NPC field has no owning farm and cannot be irrigated, so a cut there
+    -- takes no loss (R-87, R-99); the same check as the cutter's. The hourly clear runs
+    -- only for a field the hour reads, so it is not enough on its own.
+    if mgr.isFarmlandPlayerOwned ~= nil
+       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
+       and not mgr.isFarmlandPlayerOwned(fieldId) then
+        return 1, "mission or NPC land, no loss", fieldId
+    end
+    local field = mgr.fieldById ~= nil and mgr.fieldById[fieldId] or nil
+    if field == nil then return 1, "no field on this farmland", fieldId end
+    local sm = mgr.stressModifier
+    if mowerFieldCrop(field) ~= fruitTypeIndex then
+        return 1, "the field's crop is not the mowed fruit", fieldId
+    end
+    local stress = sm:getStress(fieldId)
+    if stress <= 0.01 then return 1, "stress at or below 0.01", fieldId, stress end
+    local keep = mgr:getYieldKeepFactor(fieldId)
+    if type(keep) ~= "number" then return 1, "no keep factor", fieldId, stress end
+    if keep >= 1 then return 1, "keep factor 1", fieldId, stress end
+    if not CropStressModifier._loggedFirstMowerReduction or mgr.debugMode then
+        CropStressModifier._loggedFirstMowerReduction = true
+        csLog(string.format("Mower cut on field %d: stress=%.2f -> mowed litres reduced by %.0f%%",
+            fieldId, stress, (1.0 - keep) * 100))
+    end
+    return keep
+end
+
+-- L2: note a mower cut. Only inside a mower frame, on the server, when area was cut.
+local function noteMowerCut(fruitTypeIndex, changedArea, xw, zw, xh, zh)
+    local vehicle = CropStressModifier._mowerFrame
+    if vehicle == nil or g_server == nil then return end
+    if type(changedArea) ~= "number" or changedArea <= 0 then return end
+    if type(xw) ~= "number" or type(zw) ~= "number" or type(xh) ~= "number" or type(zh) ~= "number" then return end
+    if not CropStressModifier.isMowerForage(fruitTypeIndex) then return end
+    -- The work area is a parallelogram (start, width, height corners); its centre is the
+    -- midpoint of the width and height corners. The charge is read there.
+    CropStressModifier._mowerCut = { fruit = fruitTypeIndex, x = (xw + xh) / 2, z = (zw + zh) / 2, vehicle = vehicle }
+end
+
+-- Reasons that are normal play (most grass has no stress, and mission land takes no loss):
+-- logged once per session each, then only with debug on. Any other reason is logged at
+-- most once per 2 s per vehicle, as the cutter's [HarvestDiag].
+CropStressModifier.MOWER_QUIET_REASONS = {
+    ["mission or NPC land, no loss"] = true,
+    ["SCS switched off"] = true,
+    ["stress at or below 0.01"] = true,
+    ["the field's crop is not the mowed fruit"] = true,
+}
+CropStressModifier._mowerReasonLogged = {}
+
+-- L3: the keep factor of the noted cut, and a line when a forage cut is not reduced.
+local function mowerKeepForCut(cut)
+    local keep, reason, fieldId, stress = CropStressModifier.mowerKeepFor(cut.fruit, cut.x, cut.z)
+    if reason ~= nil then
+        local quiet = CropStressModifier.MOWER_QUIET_REASONS[reason] == true
+        local debugOn = g_cropStressManager ~= nil and g_cropStressManager.debugMode == true
+        local firstTime = not CropStressModifier._mowerReasonLogged[reason]
+        local vehicle = cut.vehicle
+        local now = (g_currentMission and g_currentMission.time) or 0
+        local throttled = type(vehicle) == "table" and (now - (vehicle._csMowerDiagAt or -math.huge)) < 2000
+        if firstTime or ((not quiet or debugOn) and not throttled) then
+            CropStressModifier._mowerReasonLogged[reason] = true
+            if type(vehicle) == "table" then vehicle._csMowerDiagAt = now end
+            csLog(string.format("[MowerDiag] no reduction: %s (fieldId=%s stress=%s)",
+                reason, tostring(fieldId), tostring(stress)))
+        end
+    end
+    return keep
+end
+
+--- Install the three mower layers. Safe to call at every mission start: a layer that is
+--- already this mod's is left alone, and a layer that another mod's uninstall put back
+--- to the engine function is wrapped again. Returns true when all three are in place.
+function CropStressModifier.installMowerHook(mission)
+    local wrappers = CropStressModifier._mowerWrappers
+    mission = mission or g_currentMission
+    if type(Mower) ~= "table" or type(FSDensityMapUtil) ~= "table" or type(mission) ~= "table" then return false end
+    local startFn, endFn = Mower.onStartWorkAreaProcessing, Mower.onEndWorkAreaProcessing
+    local cutFn, multFn = FSDensityMapUtil.updateMowerArea, mission.getHarvestScaleMultiplier
+    if type(startFn) ~= "function" or type(endFn) ~= "function"
+       or type(cutFn) ~= "function" or type(multFn) ~= "function" then
+        return false
+    end
+    local added = {}
+
+    -- L1: the mower frame. Prepended: this mod's part runs first and the engine function
+    -- runs after it with the same arguments (Utils.prependedFunction, as Farm Tablet's
+    -- main.lua uses on Mission00.load).
+    if not wrappers[startFn] then
+        local w = Utils.prependedFunction(startFn, function(vehicle)
+            CropStressModifier._mowerFrame = vehicle
+            CropStressModifier._mowerCut = nil
+        end)
+        wrappers[w] = true
+        Mower.onStartWorkAreaProcessing = w
+        added[#added + 1] = "Mower.onStartWorkAreaProcessing"
+    end
+    if not wrappers[endFn] then
+        local w = Utils.prependedFunction(endFn, function()
+            CropStressModifier._mowerFrame = nil
+            CropStressModifier._mowerCut = nil
+        end)
+        wrappers[w] = true
+        Mower.onEndWorkAreaProcessing = w
+        added[#added + 1] = "Mower.onEndWorkAreaProcessing"
+    end
+
+    -- L2: the cut.
+    if not wrappers[cutFn] then
+        local w = function(...)
+            CropStressModifier._mowerCut = nil
+            local r = packValues(cutFn(...))
+            local fruitTypeIndex, _, _, xw, zw, xh, zh = ...
+            pcall(noteMowerCut, fruitTypeIndex, r[1], xw, zw, xh, zh)
+            return unpack(r, 1, r.n)
+        end
+        wrappers[w] = true
+        FSDensityMapUtil.updateMowerArea = w
+        added[#added + 1] = "FSDensityMapUtil.updateMowerArea"
+    end
+
+    -- L3: the harvest multiplier of this mission. The engine's function is a class method
+    -- (no instance field on the mission). This layer is an instance field, so it would hide
+    -- a class wrap that another mod adds later. So, when there was no instance field, each
+    -- call looks the class method up again (the instance field is taken off for that one
+    -- lookup); a function that was already an instance field is called as it was found.
+    if not wrappers[multFn] then
+        local instanceFn = rawget(mission, "getHarvestScaleMultiplier")
+        local w
+        w = function(self, fruitTypeIndex, ...)
+            local original = instanceFn
+            if original == nil then
+                -- Put back whatever the field holds now: this layer, or another mod's
+                -- wrapper that was installed on top of it later.
+                local current = rawget(self, "getHarvestScaleMultiplier")
+                rawset(self, "getHarvestScaleMultiplier", nil)
+                original = self.getHarvestScaleMultiplier
+                rawset(self, "getHarvestScaleMultiplier", current)
+            end
+            local r = packValues(original(self, fruitTypeIndex, ...))
+            local cut = CropStressModifier._mowerCut
+            if cut ~= nil then
+                CropStressModifier._mowerCut = nil
+                if cut.fruit == fruitTypeIndex and type(r[1]) == "number" then
+                    local ok, keep = pcall(mowerKeepForCut, cut)
+                    if ok and type(keep) == "number" and keep < 1 then
+                        r[1] = r[1] * keep
+                    end
+                end
+            end
+            return unpack(r, 1, r.n)
+        end
+        wrappers[w] = true
+        mission.getHarvestScaleMultiplier = w
+        added[#added + 1] = "getHarvestScaleMultiplier"
+    end
+
+    CropStressModifier._mowerHookMission = mission
+    if #added > 0 then
+        csLog("Mower drought-loss hook installed on " .. table.concat(added, ", "))
+    end
+    return true
 end
 
 function CropStressModifier:delete()

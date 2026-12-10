@@ -268,3 +268,14 @@
 - [x] In game: the water-loss A/B 8 of 8 (development 5 of 8); one season on owned field 43 (real planter, real growth): 12 of 12 set-up, live-read and Kcb checks pass.
 - [~] Owed: a multiplayer client check.
 - [ ] Known limits: one sample point per field (the live read); the forecast uses the crop and the stage of today for all days.
+
+## 2026-12-06: the mower drought-loss hook (#262)
+
+- [x] `src/CropStressModifier.lua`: `installMowerHook` (three layers looked up at call time: the `Mower` work-area events open a frame, `FSDensityMapUtil.updateMowerArea` notes a forage cut, `g_currentMission.getHarvestScaleMultiplier` applies the keep factor once), `mowerKeepFor`, `MOWER_FORAGE`, the `[MowerDiag]` line (normal-play reasons once per session).
+- [x] `main.lua`: the install at every `Mission00.onStartMission`, a frame-update backstop, a frame sweep, and the cleanup on `FSBaseMission.delete`. `CLAUDE.md`: the hook row. (The `forage_mower_loss` ReleaseGate row of the first version is removed, R-106.)
+- [x] Bar 71 of 71, battery 19 of 19. In game (first version): saved, spawned and bought mower 0.70, reload, Soil Fertilizer and Precision Farming 0.70.
+- [x] The `forage_mower_loss` gate row is removed: the mower loss ships live (R-106, 2026-12-10).
+- [x] #264 must ship with this: merged 2026-12-10 (`cec76fd`).
+- [x] #263: merged 2026-12-09; the land gate is now in `mowerKeepFor` (checked at the cut).
+- [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check on the water model (#277 decision 2).
+- [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).

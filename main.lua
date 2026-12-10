@@ -370,6 +370,18 @@ FSBaseMission.update = Utils.appendedFunction(FSBaseMission.update, function(sel
        and Cutter ~= nil and type(Cutter.processCutterArea) == "function" then
         CropStressModifier.installHarvestHook()
     end
+    -- Mower-hook backstop (#262, block 8b below): one comparison per frame once the
+    -- hook is in place on this mission.
+    if CropStressModifier ~= nil and CropStressModifier._mowerHookMission ~= self
+       and CropStressModifier.installMowerHook ~= nil then
+        CropStressModifier.installMowerHook(self)
+    end
+    -- A mower frame lives inside one work tick. Close any frame that an error left open,
+    -- so a later cut outside a mower is never charged (#262).
+    if CropStressModifier ~= nil then
+        CropStressModifier._mowerFrame = nil
+        CropStressModifier._mowerCut = nil
+    end
 end)
 
 -- 4. Draw hook (HUD rendering)
@@ -398,6 +410,13 @@ end)
 FSBaseMission.delete = Utils.appendedFunction(FSBaseMission.delete, function(self)
     -- Reset dialog instances so the next mission load creates fresh ones.
     CsDialogLoader.cleanup()
+
+    -- The mower hook (#262) keeps no reference to this mission or its vehicles.
+    if CropStressModifier ~= nil then
+        CropStressModifier._mowerHookMission = nil
+        CropStressModifier._mowerFrame = nil
+        CropStressModifier._mowerCut = nil
+    end
 
     -- Retained deep page must not survive a mission unload.
     if CsPDAScreen ~= nil then
@@ -516,6 +535,17 @@ end)
 -- installs Layers 1 to 3 one time only.
 Mission00.onStartMission = Utils.appendedFunction(Mission00.onStartMission, function(self, ...)
     CropStressModifier.installHarvestHook()
+end)
+
+-- 8b. Install the mower drought-loss hook (#262). At EVERY mission start, with no
+-- once-per-process flag: the harvest multiplier layer lives on the mission object, so
+-- each mission needs its own, and a layer that another mod's unload put back to the
+-- engine function is wrapped again. Layers that are already this mod's are left alone.
+-- (CropStressModifier.installMowerHook explains the three layers.)
+Mission00.onStartMission = Utils.appendedFunction(Mission00.onStartMission, function(self, ...)
+    if CropStressModifier ~= nil and CropStressModifier.installMowerHook ~= nil then
+        CropStressModifier.installMowerHook(self)
+    end
 end)
 
 -- 8. Multiplayer: send initial state to new client
