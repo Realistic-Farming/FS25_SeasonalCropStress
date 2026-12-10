@@ -521,7 +521,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
         end
     end
     if xmlFile == nil or type(xmlFile) == "number" then
-        csLog("SaveLoadHandler: no xmlFile available — skipping load (fresh game)")
+        csLog("SaveLoadHandler: no xmlFile available : skipping load (fresh game)")
         return
     end
 

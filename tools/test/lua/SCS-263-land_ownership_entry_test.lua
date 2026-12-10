@@ -1,8 +1,8 @@
 --!load: src/WaterBalance.lua, src/CropCoefficient.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
--- SCS #263: the land rule (R-87, R-99). Mission and NPC land has no owning farm, so the
+-- SCS #263: the land rule. Mission and NPC land has no owning farm, so the
 -- player cannot irrigate it. It must not show a drought loss, and a harvest there must
 -- not take the drought yield cut. Land that any farm owns is unchanged. With water model
--- part D (decision 1, 2026-12-07) the drought sums run on all land; only the published
+-- part D the drought sums run on all land; only the published
 -- loss and the cut are gated, so a sale does not clear a drought loss.
 --
 -- THE ENGINE: g_farmlandManager.farmlandMapping stores unowned land as
@@ -163,7 +163,7 @@ group("A the hourly stress: owned land shows a loss, mission land shows none", f
     hour(0.15)
     T.near("A a second hour adds the same again on owned land", loss(OWNED), 0.010, 1e-9)
     T.eq("A mission land still zero after a second hour", stress(MISSION), 0)
-    T.near("A ...but its sums run (decision 1): the same loss as owned land behind the gate",
+    T.near("A ...but its sums run : the same loss as owned land behind the gate",
         mgr.stressModifier:getDroughtLoss(MISSION), 0.010, 1e-9)
 end)
 
@@ -197,7 +197,7 @@ group("C a harvest takes the cut on owned land and not on mission land", functio
     T.eq("C a harvest on mission land keeps the full area", harvestAt(500), 100)
 end)
 
-group("S land that stops being owned shows no loss; its sums run on (decision 1)", function()
+group("S land that stops being owned shows no loss; its sums run on ", function()
     local sm = mgr.stressModifier
     local before = sm:getDroughtLoss(OWNED)
     T.ok("S [reached] the owned field carries a loss before the sale", before > 0, tostring(before))

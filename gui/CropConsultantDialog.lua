@@ -5,7 +5,7 @@
 -- Pattern: CsDialogLoader / NPCFavor 3-layer button pattern (FS25 v1.16)
 --   • CsDialogLoader creates instance + calls g_gui:loadGui()
 --   • onCreate() ONLY calls superClass().onCreate(self) in pcall
---     → FS25 auto-wires all id= elements into self.*
+--     to FS25 auto-wires all id= elements into self.*
 --   • onOpen() calls super then calls refreshContent() (reads live data)
 --   • onClose() calls super for cleanup
 --
@@ -47,7 +47,7 @@ end
 -- ============================================================
 
 -- Called by FS25 GUI system after XML is parsed (via g_gui:loadGui).
--- ONLY calls superClass().onCreate(self) — triggers FS25 auto-wiring.
+-- ONLY calls superClass().onCreate(self) : triggers FS25 auto-wiring.
 function CropConsultantDialog:onCreate()
     local ok, err = pcall(function()
         CropConsultantDialog:superClass().onCreate(self)
@@ -184,7 +184,7 @@ function CropConsultantDialog:buildFieldList()
             return { fieldId = fieldId, moisture = nil, stress = stress, risk = nil, unavailable = true }
         end
         local moisture = data.moisture
-        -- Decision 2: the stress term is the loss over 0.30 (the stress at the default
+        -- the stress term is the loss over 0.30 (the stress at the default
         -- cap), so the Max Yield Loss setting does not reorder the list.
         local cap = stressModifier ~= nil and stressModifier:getMaxYieldLoss() or CropStressModifier.MAX_YIELD_LOSS
         local loss = stress * cap
@@ -343,7 +343,7 @@ function CropConsultantDialog:buildRecommendation()
     end
 
     if soilSystem == nil or soilSystem.fieldData == nil or (anyField and worst == nil) then
-        self.recommendText:setText("—")
+        self.recommendText:setText(":")
         return
     end
 

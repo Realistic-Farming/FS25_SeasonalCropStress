@@ -13,7 +13,7 @@ local function __rfHudAct(actionId)
 end
 
 -- ============================================================
--- FS25_SeasonalCropStress — main.lua
+-- FS25_SeasonalCropStress : main.lua
 -- Entry point. Loads all modules via source() in strict dependency
 -- order, then wires up FS25 lifecycle hooks.
 --
@@ -156,11 +156,11 @@ source(modDir .. "gui/FieldMoisturePanel.lua")
 source(modDir .. "gui/IrrigationScheduleDialog.lua")
 source(modDir .. "gui/CropConsultantDialog.lua")
 
--- Central coordinator (must load last — depends on all modules above)
+-- Central coordinator (must load last : depends on all modules above)
 source(modDir .. "src/CropStressManager.lua")
 
 -- ============================================================
--- INPUT BINDING (NPCFavor pattern — confirmed working)
+-- INPUT BINDING (NPCFavor pattern : confirmed working)
 -- Hook PlayerInputComponent.registerActionEvents. This is the ONLY
 -- correct point to register action events in FS25; calling
 -- g_inputBinding:registerActionEvent directly in loadMission00Finished
@@ -250,7 +250,7 @@ do
         end
         print("[CropStress] PlayerInputComponent hook installed")
     else
-        print("[CropStress] WARNING: PlayerInputComponent.registerActionEvents not available — keybinds will not work")
+        print("[CropStress] WARNING: PlayerInputComponent.registerActionEvents not available : keybinds will not work")
     end
 end
 
@@ -284,7 +284,7 @@ do
         )
         print("[CropStress] Vehicle action hook installed for in-vehicle HUD keys")
     else
-        print("[CropStress] WARNING: Vehicle.registerActionEvents not available — in-vehicle keybinds disabled")
+        print("[CropStress] WARNING: Vehicle.registerActionEvents not available : in-vehicle keybinds disabled")
     end
 end
 
@@ -336,7 +336,7 @@ Mission00.loadMission00Finished = Utils.appendedFunction(Mission00.loadMission00
     -- Register dialogs with CsDialogLoader (NPCFavor confirmed pattern).
     -- Dialogs are lazily loaded on first CsDialogLoader.show() call:
     --   ensureLoaded() creates the instance + calls g_gui:loadGui()
-    --   → g_gui:loadGui() calls onCreate() → superClass().onCreate() auto-wires elements
+    --   to g_gui:loadGui() calls onCreate() to superClass().onCreate() auto-wires elements
     --   show() calls the data setter BEFORE g_gui:showDialog() fires onOpen()
     -- No stored instance references needed on g_csManager.
     CsDialogLoader.init(modDir)
@@ -483,13 +483,13 @@ end)
 Mission00.onStartMission = Utils.appendedFunction(Mission00.onStartMission, function(self, ...)
     if g_csManager == nil then return end
 
-    -- FocusManager nil-node guard — installed here where FocusManager is guaranteed available
+    -- FocusManager nil-node guard : installed here where FocusManager is guaranteed available
     if type(FocusManager) == "table" and type(FocusManager.loadSharedI3DFileFinished) == "function" then
         if not FocusManager._csNilNodeGuardInstalled then
             local origFn = FocusManager.loadSharedI3DFileFinished
             FocusManager.loadSharedI3DFileFinished = function(fm, i3dNode, failedReason, args)
                 if i3dNode == nil then
-                    print("[CropStress] FocusManager nil-node guard triggered — suppressed")
+                    print("[CropStress] FocusManager nil-node guard triggered : suppressed")
                     return
                 end
                 return origFn(fm, i3dNode, failedReason, args)
@@ -571,12 +571,12 @@ FSBaseMission.sendInitialClientState = Utils.appendedFunction(
     end
 )
 
--- 9. Mouse events — RMB repositions the HUD panel.
+-- 9. Mouse events : RMB repositions the HUD panel.
 -- addModEventListener is the correct FS25 pattern for raw mouse input in mods.
 -- FS25 button numbers: 1=left, 3=right, 2=middle (confirmed via FS25_NPCFavor).
 --
 -- Defensive stubs for the listener table. Per confirmed FS25_NPCFavor research, FS25 DOES
--- nil-check before calling keyEvent/update/draw/delete — ESC works correctly without stubs
+-- nil-check before calling keyEvent/update/draw/delete : ESC works correctly without stubs
 -- (NPCFavor omits them and ESC functions fine). These stubs are kept as defensive practice
 -- only; they do NOT prevent any crash.
 addModEventListener({

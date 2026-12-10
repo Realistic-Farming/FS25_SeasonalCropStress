@@ -38,7 +38,7 @@ end
 local function managerFor(soil)
     local mgr = {
         soilSystem = soil,
-        -- getMaxYieldLoss as the real modifier has it (decision 2: readers take loss = stress x cap)
+        -- getMaxYieldLoss as the real modifier has it (readers take loss = stress x cap)
         stressModifier = { fieldStress = { [1] = 0.2, [2] = 0.2, [3] = 0.2 },
                            getMaxYieldLoss = function() return CropStressModifier.MAX_YIELD_LOSS end },
         fieldById = {},
@@ -176,7 +176,7 @@ group("D consultant dialog", function()
     function text:setText(v) self.value = v end
     local dlg = setmetatable({ recommendText = text }, { __index = CropConsultantDialog })
     dlg:buildRecommendation()
-    T.eq("D1 fields exist but none has a reading: the dash, never an urgent line", text.value, "—")
+    T.eq("D1 fields exist but none has a reading: the dash, never an urgent line", text.value, ":")
 
     local z = zoneFields(0.45, 0.1)
     local worstFid = nil
@@ -184,6 +184,6 @@ group("D consultant dialog", function()
     g_cropStressManager.weatherIntegration = { getMoistureForecast = function(_, fid) worstFid = fid; return nil end }
     text.value = nil
     dlg:buildRecommendation()
-    T.ok("D2a [reached: a current field gets a recommendation]", type(text.value) == "string" and text.value ~= "—")
+    T.ok("D2a [reached: a current field gets a recommendation]", type(text.value) == "string" and text.value ~= ":")
     T.eq("D2b the worst field is chosen among fields with a reading (field 3 at 0.1, not unavailable field 2)", worstFid, 3)
 end)

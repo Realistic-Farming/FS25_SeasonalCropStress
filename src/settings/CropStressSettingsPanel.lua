@@ -1,8 +1,8 @@
 -- ============================================================
 -- CropStressSettingsPanel.lua
--- Fully custom-drawn settings panel. No XML — pure overlay.
+-- Fully custom-drawn settings panel. No XML : pure overlay.
 -- Open/close: SHIFT+S
--- Landing → 2 category tiles → settings rows + Admin page.
+-- Landing to 2 category tiles to settings rows + Admin page.
 -- Modeled on FS25_SoilFertilizer SoilSettingsPanel.lua pattern.
 -- ============================================================
 
@@ -87,7 +87,7 @@ local CATEGORIES = {
         sections = {
             { header = "Core Systems",       items = { "enabled", "difficulty" } },
             { header = "Yield",              items = { "maxYieldLoss" } },
-            -- Part D (decision D-6): the threshold no longer touches yield; it sets
+            -- Part D: the threshold no longer touches yield; it sets
             -- the soil-water alerts outside a crop's drought window.
             { header = "Soil Water Alerts",  items = { "criticalThreshold" } },
             { header = "Finance",            items = { "irrigationCosts", "finiteWater" } },
@@ -109,7 +109,7 @@ local CATEGORIES = {
 
 -- ── Per-setting metadata ──────────────────────────────────────
 -- stype: "bool" | "multi"
--- localOnly: true → apply client-side, no admin required, no network
+-- localOnly: true to apply client-side, no admin required, no network
 local SETTINGS_META = {
     enabled = {
         label = "Mod Enabled",
@@ -440,7 +440,7 @@ function CropStressSettingsPanel:drawTitleBar()
                   or C.blue
     self:drawRect(PX, ty, 0.004, TB_H, accColor)
 
-    local title = "SEASONAL CROP STRESS — SETTINGS"
+    local title = "SEASONAL CROP STRESS : SETTINGS"
     if self.page == PAGE_ADMIN then
         title = title .. "  /  ADMIN"
     elseif self.activeCatIdx then

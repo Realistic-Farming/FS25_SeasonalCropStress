@@ -1,9 +1,9 @@
 --!load: src/WaterBalance.lua, src/CropCoefficient.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, tools/test/lua/SCS-273-world.lua, tools/test/lua/SCS-274-trace_fixture.lua, main.lua
--- SCS water part D with #263 (decision 1, user 2026-12-07): land with no owning farm
+-- SCS water part D with #263: land with no owning farm
 -- (mission and NPC land, stored as farm 0) shows no drought loss and takes no harvest
 -- cut, but its drought sums run as on any field. So a field sold in a drought and bought
 -- back, or an NPC field bought in the middle of its window, shows the whole window's loss.
--- Criteria 10 and 23 of spec D, plus the land cases: own land, another farm's land,
+-- The land cases: own land, another farm's land,
 -- unowned or contract land, a sale and a buy-back inside and after the window, the
 -- console, both save surfaces, and a client.
 --
@@ -120,7 +120,7 @@ group("R the reference run, owned the whole time", function()
     T.near("R own land: the harvest takes it", cut(), 10 * (1 - REF.loss48), 1e-9)
 end)
 
--- ---- criterion 10: land with no owning farm ------------------------------------------------
+-- ---- land with no owning farm ------------------------------------------------
 group("c10 NPC or contract land (owner 0): the sums run, no loss shown, no cut", function()
     start()
     setOwner(0)
@@ -135,7 +135,7 @@ group("c10 NPC or contract land (owner 0): the sums run, no loss shown, no cut",
     T.eq("c10 the manager's helper says the land has no owning farm", mgr.isFarmlandPlayerOwned(7), false)
 end)
 
--- ---- criterion 23: bought in the middle of the window ---------------------------------------
+-- ---- bought in the middle of the window ---------------------------------------
 group("c23 NPC field with a shortfall, bought mid-window: the whole window's loss", function()
     start()
     setOwner(0)

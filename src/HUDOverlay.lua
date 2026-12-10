@@ -14,13 +14,13 @@
 -- │  Field 3 · Corn  S5 !  ███░░░░░░░ 32%       │
 -- │  Field 5 · Corn  S3    ██████████ 80%       │
 -- ├─────────────────────────────────────────────┤
--- │  5-DAY FORECAST — Field 7                   │
+-- │  5-DAY FORECAST : Field 7                   │
 -- │  Today  D+1   D+2   D+3   D+4               │
 -- │   78%    72%   65%   58%   52%               │
 -- └─────────────────────────────────────────────┘
 --
 -- HUD coordinates: bottom-left origin. Y=0 at BOTTOM, increases UP.
--- All values are normalized screen fractions (0.0–1.0).
+-- All values are normalized screen fractions (0.0-1.0).
 -- ============================================================
 
 -- BUILD 17:57 + ATTN 18:02 (Wizard hot-reload law, FS25-HotReload-Guide.md Part 1):
@@ -127,7 +127,7 @@ HUDOverlay.COLOR_WARNING     = {0.85, 0.70, 0.10, 1.00}  -- yellow 30-60%
 HUDOverlay.COLOR_CRITICAL    = {0.85, 0.20, 0.10, 1.00}  -- red    <30%
 HUDOverlay.COLOR_FORECAST_BG = {0.08, 0.08, 0.12, 0.82}
 HUDOverlay.COLOR_DIM_TEXT    = {0.60, 0.60, 0.60, 1.00}
-HUDOverlay.COLOR_EDIT_BORDER = {1.00, 0.60, 0.10, 0.90}  -- orange — edit mode indicator
+HUDOverlay.COLOR_EDIT_BORDER = {1.00, 0.60, 0.10, 0.90}  -- orange : edit mode indicator
 HUDOverlay.EDIT_BORDER_W     = 0.002
 
 -- ============================================================
@@ -155,7 +155,7 @@ function HUDOverlay.new(manager)
 
     -- Phase 3: selected field for forecast strip
     self.selectedFieldId   = nil
-    self.forecastCache     = nil   -- cached {fieldId, projections[5]} — rebuilt when selection changes
+    self.forecastCache     = nil   -- cached {fieldId, projections[5]} : rebuilt when selection changes
     self.forecastDirty     = true
 
     -- Scrolling support
@@ -172,7 +172,7 @@ function HUDOverlay.new(manager)
     -- If LMB-up fires and we never started dragging/resizing, it counts as a row click.
     self.lmbDownOnHUD   = false
 
-    -- Panel position — initialized from class constants, overridable via drag in edit mode
+    -- Panel position : initialized from class constants, overridable via drag in edit mode
     self.panelX         = HUDOverlay.PANEL_X
     self.panelY         = HUDOverlay.PANEL_Y
     self.lastResolution = {g_screenWidth or 1920, g_screenHeight or 1080}
@@ -227,18 +227,18 @@ function HUDOverlay:initialize()
     end
 
     -- Single shared overlay handle used for every filled-rect draw call.
-    -- "dataS/menu/base/graph_pixel.dds" is a 1×1 white pixel in FS25 game data —
+    -- "dataS/menu/base/graph_pixel.dds" is a 1×1 white pixel in FS25 game data :
     -- tinted at draw time via setOverlayColor(handle, r, g, b, a).
     -- Guard: createImageOverlay is always available in FS25 PC/Console builds, but
     -- we check defensively so a missing function doesn't crash at draw time (see draw()).
     if createImageOverlay ~= nil then
         self.fillOverlay = createImageOverlay("dataS/menu/base/graph_pixel.dds")
     else
-        csLog("WARNING: createImageOverlay not available — HUD rect rendering disabled")
+        csLog("WARNING: createImageOverlay not available : HUD rect rendering disabled")
     end
 
     self.isInitialized = true
-    csLog("HUDOverlay initialized (Phase 3 — with forecast strip)")
+    csLog("HUDOverlay initialized (Phase 3 : with forecast strip)")
 end
 
 -- ============================================================
@@ -268,7 +268,7 @@ function HUDOverlay:update(dt)
 
     -- Edit mode: assert cursor every frame + freeze free-roam camera (NPCFavor pattern).
     -- When in a vehicle we still keep the cursor unlocked, but we must NOT touch the
-    -- camera transforms — the vehicle controller owns them and fighting it causes the
+    -- camera transforms : the vehicle controller owns them and fighting it causes the
     -- twitchy/locked camera bug reported by in-vehicle users.
     if self.editMode then
         if g_inputBinding and g_inputBinding.setShowMouseCursor then
@@ -303,7 +303,7 @@ function HUDOverlay:update(dt)
         self:recalculateCoordinates()
     end
 
-    -- LMB row click detection (rising-edge poll — must run every frame)
+    -- LMB row click detection (rising-edge poll : must run every frame)
     self:detectRowClick()
 
     -- Throttle row rebuilds to once per second to avoid per-frame cost
@@ -348,12 +348,12 @@ function HUDOverlay:recalculateCoordinates()
 end
 
 -- ============================================================
--- EDIT MODE (NPCFavor pattern — cursor unlock + camera freeze)
+-- EDIT MODE (NPCFavor pattern : cursor unlock + camera freeze)
 -- ============================================================
 
 --- Returns true when the local player is seated in a vehicle.
 -- In that context we still unlock the cursor, but we must NOT freeze the
--- vehicle camera — the vehicle's own camera controller owns those transforms.
+-- vehicle camera : the vehicle's own camera controller owns those transforms.
 --
 -- FS25 1.24: a seated player stays g_localPlayer and reports the vehicle through
 -- getCurrentVehicle(), a state function of the player's state machine (Player.lua:979;
@@ -372,7 +372,7 @@ function HUDOverlay:isPlayerInVehicle()
         if ok and vehicle ~= nil then return true end
     end
 
-    -- Check 1: controlledVehicle on mission — the authoritative FS25 in-vehicle flag.
+    -- Check 1: controlledVehicle on mission : the authoritative FS25 in-vehicle flag.
     -- Set by BaseMission:setControlledVehicle() whenever the local player enters any vehicle.
     if mission.controlledVehicle ~= nil then return true end
 
@@ -380,7 +380,7 @@ function HUDOverlay:isPlayerInVehicle()
     -- FS25 switches the active input context to a vehicle-specific name when driving.
     -- On foot the context is "PLAYER" or "ALL". Driving uses "VEHICLE", "COMBINE", etc.
     --
-    -- IMPORTANT: Context name alone is NOT reliable — sibling mods (e.g. FS25_SoilFertilizer)
+    -- IMPORTANT: Context name alone is NOT reliable : sibling mods (e.g. FS25_SoilFertilizer)
     -- may push custom input contexts (e.g. "SOIL_TOOL") while the player is still on foot.
     -- Guard with g_localPlayer: if a player pawn exists, we are on foot regardless of context.
     if g_localPlayer == nil and g_inputBinding ~= nil then
@@ -441,7 +441,7 @@ function HUDOverlay:enterEditMode()
             end
         end
     end
-    csLog("HUD edit mode ON — drag to move, corners to resize (inVehicle=" .. tostring(self:isPlayerInVehicle()) .. ")")
+    csLog("HUD edit mode ON : drag to move, corners to resize (inVehicle=" .. tostring(self:isPlayerInVehicle()) .. ")")
 end
 
 -- One writer for every layout persist site (drag end, edit exit, hide mid-edit).
@@ -470,7 +470,7 @@ function HUDOverlay:exitEditMode()
         g_inputBinding:setShowMouseCursor(false)
     end
     self:persistLayout()
-    csLog("HUD edit mode OFF — position saved")
+    csLog("HUD edit mode OFF : position saved")
 end
 
 -- ── Geometry helpers ──────────────────────────────────────
@@ -620,7 +620,7 @@ function HUDOverlay:selectRowAtPosition(mx, my)
 end
 
 -- ============================================================
--- CLICK DETECTION (stub — row selection moved to onMouseEvent LMB path)
+-- CLICK DETECTION (stub : row selection moved to onMouseEvent LMB path)
 -- Row clicks are now handled inside onMouseEvent: LMB-up in edit mode
 -- without a drag/resize counts as a row selection click.
 -- ============================================================
@@ -634,7 +634,7 @@ end
 function HUDOverlay:scroll(delta)
     if #self.displayRows == 0 and self.totalValidFields == 0 then return end
 
-    -- Use the count cached by rebuildDisplayRows() — avoids a redundant full
+    -- Use the count cached by rebuildDisplayRows() : avoids a redundant full
     -- re-enumeration and guarantees both paths use identical field-counting logic.
     local totalFields = self.totalValidFields
 
@@ -653,14 +653,14 @@ function HUDOverlay:scroll(delta)
 end
 
 -- ============================================================
--- MOUSE EVENT — edit toggle, drag, resize, scroll, row selection
+-- MOUSE EVENT : edit toggle, drag, resize, scroll, row selection
 -- Called from main.lua addModEventListener mouseEvent handler.
 -- FS25 button numbers: 1=left, 2=middle, 3=right, 4=wheel up, 5=wheel down.
 --
 -- Interaction model (NPCFavor pattern):
---   RMB on HUD          → toggle edit mode on/off
---   In edit mode, LMB   → drag body, corner-resize, OR row select (click without drag)
---   Scroll wheel        → always works over HUD (no edit mode required)
+--   RMB on HUD          to toggle edit mode on/off
+--   In edit mode, LMB   to drag body, corner-resize, OR row select (click without drag)
+--   Scroll wheel        to always works over HUD (no edit mode required)
 --
 -- With setShowMouseCursor(true) active during edit mode, FS25 fires
 -- mouseEvent on every mouse MOVEMENT as well as clicks, enabling true
@@ -671,7 +671,7 @@ function HUDOverlay:onMouseEvent(posX, posY, isDown, isUp, button)
 
     -- ── Mouse wheel: scroll field list (always, no edit mode or cursor needed) ──
     -- NOTE: posX/posY from wheel events are unreliable when the cursor is hidden
-    -- (no-edit-mode). We intentionally skip isPointerOverHUD here — if the HUD is
+    -- (no-edit-mode). We intentionally skip isPointerOverHUD here : if the HUD is
     -- visible and the player scrolls, we scroll. Simple and reliable.
     if button == 4 then
         self:scroll(-1)
@@ -721,7 +721,7 @@ function HUDOverlay:onMouseEvent(posX, posY, isDown, isUp, button)
 
     -- ── LMB down: start corner-resize, body-drag, or mark intent for row-select ──
     -- No early return after drag-start so the movement block runs immediately
-    -- on the same event (NPCFavor pattern — zero 1-frame lag).
+    -- on the same event (NPCFavor pattern : zero 1-frame lag).
     if isDown and button == 1 then
         local corner = self:hitTestCorner(posX, posY)
         if corner then
@@ -731,7 +731,7 @@ function HUDOverlay:onMouseEvent(posX, posY, isDown, isUp, button)
             self.resizeStartX     = posX
             self.resizeStartY     = posY
             self.resizeStartScale = self.scale
-            csLog("HUD resize started — corner=" .. corner)
+            csLog("HUD resize started : corner=" .. corner)
             -- Fall through so resize block below runs immediately
         elseif select(1, self:hitTestEdge(posX, posY)) ~= nil then
             -- Left/right edge: width-only drag (NPCFavor/Workplace pattern).
@@ -749,7 +749,7 @@ function HUDOverlay:onMouseEvent(posX, posY, isDown, isUp, button)
                 local fx, fy = self:getForecastRect()
                 self.forecastX, self.forecastY = fx, fy
             end
-            csLog("HUD width drag started — " .. pane .. "/" .. edge)
+            csLog("HUD width drag started : " .. pane .. "/" .. edge)
         elseif self:isPointerOverPanel(posX, posY) then
             self.dragging    = true
             self.dragTarget  = "panel"
@@ -761,7 +761,7 @@ function HUDOverlay:onMouseEvent(posX, posY, isDown, isUp, button)
             self.pressX, self.pressY           = posX, posY
             self.pressPanelX, self.pressPanelY = self.panelX, self.panelY
             self.pressMoved                    = false
-            csLog(string.format("HUD drag started — pos=%.3f,%.3f", self.panelX, self.panelY))
+            csLog(string.format("HUD drag started : pos=%.3f,%.3f", self.panelX, self.panelY))
             -- Fall through so drag block below runs immediately
         elseif self:isPointerOverForecast(posX, posY) then
             -- The forecast strip is its own drag target. On first grab, a docked
@@ -776,7 +776,7 @@ function HUDOverlay:onMouseEvent(posX, posY, isDown, isUp, button)
             self.lmbDownOnHUD = false  -- forecast is not a row-click candidate
             self.dragOffsetX = posX - self.forecastX
             self.dragOffsetY = posY - self.forecastY
-            csLog(string.format("Forecast drag started — pos=%.3f,%.3f", fx, fy))
+            csLog(string.format("Forecast drag started : pos=%.3f,%.3f", fx, fy))
             -- Fall through so drag block below runs immediately
         end
     end
@@ -817,7 +817,7 @@ function HUDOverlay:onMouseEvent(posX, posY, isDown, isUp, button)
                 self.forecastX and string.format("%.3f", self.forecastX) or "docked",
                 self.forecastY and string.format("%.3f", self.forecastY) or "docked"))
         elseif clickIntent then
-            -- LMB pressed-and-released on HUD body without moving → row select
+            -- LMB pressed-and-released on HUD body without moving to row select
             self:selectRowAtPosition(posX, posY)
         end
         return
@@ -896,7 +896,7 @@ function HUDOverlay:rebuildForecast()
     local projections = self.manager.weatherIntegration:getMoistureForecast(
         self.selectedFieldId, HUDOverlay.FORECAST_COLS - 1)
 
-    -- All forecasts are approximate (no FS25 forecast API exists — Issue #69).
+    -- All forecasts are approximate (no FS25 forecast API exists : Issue #69).
     -- Query WeatherIntegration for the flag so HUD can show visual indicator.
     local isApprox = true
     if self.manager.weatherIntegration ~= nil
@@ -1184,7 +1184,7 @@ function HUDOverlay:drawFieldRow(row, px, rowY, s)
     if string.len(label) > maxChars then
         label = string.sub(label, 1, maxChars)
     end
-    -- Decision 2: the "!" reads the loss (stress x cap), so the Max Yield Loss
+    -- the "!" reads the loss (stress x cap), so the Max Yield Loss
     -- setting does not move it: above 4.5 % of the yield (stress 0.15 at cap 0.30).
     local sm = self.manager ~= nil and self.manager.stressModifier or nil
     local cap = (sm ~= nil and sm.getMaxYieldLoss ~= nil) and sm:getMaxYieldLoss() or CropStressModifier.MAX_YIELD_LOSS
@@ -1255,7 +1255,7 @@ end
 -- DRAW FORECAST STRIP
 -- Renders a 5-column bar-chart below the main panel.
 --
--- Explicit section layout (bottom → top), all relative to strip py:
+-- Explicit section layout (bottom to top), all relative to strip py:
 --   py + 0                                      bottom edge
 --   py + PADDING                                pct % text baseline
 --   py + PADDING + FORECAST_ROW_H               bar area bottom
@@ -1313,8 +1313,8 @@ function HUDOverlay:drawForecastStrip(px, py)
     local forecastLabel = (g_i18n ~= nil and g_i18n:getText("cs_hud_forecast")) or "5-Day Forecast"
     if isApprox then forecastLabel = forecastLabel .. " ~" end
     renderText(px + pad, py + fH - HUDOverlay.FORECAST_HEADER_H * s + pad, textSz,
-        fieldId ~= nil and string.format("%s — F%d", forecastLabel, fieldId)
-                       or  string.format("%s — click a row", forecastLabel))
+        fieldId ~= nil and string.format("%s : F%d", forecastLabel, fieldId)
+                       or  string.format("%s : click a row", forecastLabel))
     setTextBold(false)
 
     -- Placeholder mode (edit, no selected field): frame + header only.
@@ -1324,7 +1324,7 @@ function HUDOverlay:drawForecastStrip(px, py)
         return
     end
 
-    -- Explicit section anchors (bottom → top): pct | bars | labels | header
+    -- Explicit section anchors (bottom to top): pct | bars | labels | header
     local pctBaseY = py + pad
     local barBaseY = pctBaseY + HUDOverlay.FORECAST_ROW_H * s
     local barAreaH = HUDOverlay.FORECAST_BAR_AREA * s
@@ -1459,9 +1459,9 @@ function HUDOverlay:rebuildDisplayRows()
         sortedFields = blank
     end
 
-    -- Use the manager's pre-built fieldId→field map (O(1) per lookup, correct on all maps).
+    -- Use the manager's pre-built fieldIdtofield map (O(1) per lookup, correct on all maps).
     -- getFieldByIndex(n) returns fields[n] by array position, NOT the field with fieldId==n
-    -- — silently wrong on custom maps, renumbered fields, or non-sequential farmlands.
+    -- : silently wrong on custom maps, renumbered fields, or non-sequential farmlands.
     local fieldById = (self.manager ~= nil) and self.manager.fieldById or {}
 
     -- Get ownership helpers from the manager
@@ -1530,7 +1530,7 @@ function HUDOverlay:rebuildDisplayRows()
         end
     end
 
-    -- BUG FIX: allValidFields was never declared — table.insert into nil silently
+    -- BUG FIX: allValidFields was never declared : table.insert into nil silently
     -- errored and fields were lost, causing the HUD to show fewer rows than expected.
     local allValidFields = {}
 
@@ -1555,7 +1555,7 @@ function HUDOverlay:rebuildDisplayRows()
         -- to show only the small handful currently in a tracked growth stage.
         --
         -- Fix: show ALL owned fields that have moisture data. The CROP_WINDOWS lookup now
-        -- only drives the "!" stress-window indicator — it no longer gates row visibility.
+        -- only drives the "!" stress-window indicator : it no longer gates row visibility.
         local inStressWindow = false
         if cropName ~= nil then
             -- SCS-T1: the shared resolver, so Maize / Soybean match their windows
@@ -1593,7 +1593,7 @@ function HUDOverlay:rebuildDisplayRows()
         end
 
         -- Collect SoilFertilizer per-field data if the integration is active.
-        -- Reads from the SF mod's soilSystem directly (pcall-wrapped — zero cost when absent).
+        -- Reads from the SF mod's soilSystem directly (pcall-wrapped : zero cost when absent).
         local sfInfo, sfSettings = nil, nil
         if self.manager ~= nil
         and self.manager.soilFertilizerIntegration ~= nil
@@ -1690,7 +1690,7 @@ function HUDOverlay:toggle()
         end
 
         -- Rebuild display rows immediately so auto-select below has data.
-        -- (update() normally rebuilds rows, but it runs next frame — after toggle() returns.)
+        -- (update() normally rebuilds rows, but it runs next frame : after toggle() returns.)
         self:rebuildDisplayRows()
 
         -- FIX: soilSystem may not have its moisture table yet on first open.
@@ -1701,7 +1701,7 @@ function HUDOverlay:toggle()
             for fid, field in pairs(fieldById) do
                 if count >= HUDOverlay.MAX_FIELDS then break end
                 local cn, gs = self:resolveCrop(field)
-                -- BUG FIX: removed CROP_WINDOWS gate — show all fields in the stub fallback,
+                -- BUG FIX: removed CROP_WINDOWS gate : show all fields in the stub fallback,
                 -- same as the main rebuildDisplayRows path (fallow fields are now visible).
                 local stress = 0
                 if self.manager ~= nil and self.manager.stressModifier ~= nil then
@@ -1730,7 +1730,7 @@ function HUDOverlay:toggle()
             self.forecastDirty   = true
         end
     else
-        -- Exit edit mode when hiding — orange border should not persist invisibly
+        -- Exit edit mode when hiding : orange border should not persist invisibly
         if self.editMode then
             self.editMode   = false
             self.dragging   = false
@@ -1779,7 +1779,7 @@ end
 -- EVENT: CS_MOISTURE_UPDATED
 -- Forces a row rebuild so moisture bars update immediately, and marks the
 -- forecast dirty when the selected field is affected.
--- BUG FIX: Previously only marked forecastDirty for the selected field —
+-- BUG FIX: Previously only marked forecastDirty for the selected field :
 -- this meant bar values in all other rows only refreshed via the 1s rebuildTimer,
 -- and crop/stage changes after harvest/replanting were not reflected promptly.
 -- ============================================================
@@ -1798,7 +1798,7 @@ end
 -- Shows when there are more fields than can be displayed
 -- ============================================================
 function HUDOverlay:drawScrollIndicator(px, py, s)
-    -- Use the count cached by rebuildDisplayRows() — same source of truth as scroll().
+    -- Use the count cached by rebuildDisplayRows() : same source of truth as scroll().
     local totalFields = self.totalValidFields
 
     -- Only show scroll indicator if there are more fields than visible

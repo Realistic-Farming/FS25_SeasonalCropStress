@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Water model part D (drought loss from the transpiration shortfall, #261). Does the bar catch the wrong builds?
 
-Criterion 16 of spec D and the wrong builds listed under section 9. Each must send the
+The wrong builds of part D. Each must send the
 suite RED. Same harness as mutate_scs_water_c.py.
 
 Run from tools/test:  python3 mutate_scs_water_d.py   (--list prints the ids; --only D1,D3 runs some)
@@ -32,7 +32,7 @@ FILES = {
 
 ADD = '    self.sumD[fieldId] = (self.sumD[fieldId] or 0) + ky * m * short\n'
 MUTATIONS = [
-    # criterion 16, as the spec lists it
+    # the wrong builds
     ('D1', 'month-length anchor kept (x 15 / daysPerPeriod)', 'CSM', [(ADD, '    self.sumD[fieldId] = (self.sumD[fieldId] or 0) + ky * m * short * 15 / ((g_currentMission.environment or {}).daysPerPeriod or 15)\n', 1)]),
     ('D2', 'the 0.30 drought divide kept', 'CSM', [('        / self:_nutrientAvailability(fieldId)\n', '        / self:_nutrientAvailability(fieldId) / (((tonumber(moisture) or 1) < 0.30) and (0.5 + 0.5 * (tonumber(moisture) or 1) / 0.30) or 1)\n', 1)]),
     ('D3', 'Ky not applied', 'CSM', [(ADD, ADD.replace('ky * m * short', 'm * short'), 1)]),
@@ -41,12 +41,12 @@ MUTATIONS = [
     ('D5', 'ratio over the whole season, not the window', 'CSM', [('    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end\n    local ky', '    local ky', 1)]),
     ('D6', 'sums not reset at regrowth', 'CSM', [('        local prevStress = self.fieldStress[fieldId] or 0\n        self:clearDrought(fieldId)\n        if debug then\n            csLog(string.format(\n                "Field %d: growth restarted', '        local prevStress = self.fieldStress[fieldId] or 0\n        self.fieldStress[fieldId] = 0\n        if debug then\n            csLog(string.format(\n                "Field %d: growth restarted', 1)]),
     ('D7', 'floor 0', 'CSM', [('CropStressModifier.TP_FLOOR_MM = 100', 'CropStressModifier.TP_FLOOR_MM = 0', 1)]),
-    ('D7b', 'floor 50 (before decision B-4)', 'CSM', [('CropStressModifier.TP_FLOOR_MM = 100', 'CropStressModifier.TP_FLOOR_MM = 50', 1)]),
+    ('D7b', 'floor 50 (before the 100 mm floor)', 'CSM', [('CropStressModifier.TP_FLOOR_MM = 100', 'CropStressModifier.TP_FLOOR_MM = 50', 1)]),
     ('D8', 'cap applied as a scale', 'CSM', [('    self.fieldStress[fieldId] = math.min(1.0, self:getDroughtLoss(fieldId) / cap)', '    self.fieldStress[fieldId] = math.min(1.0, self:getDroughtLoss(fieldId) / CropStressModifier.MAX_YIELD_LOSS)', 1)]),
     ('D9', 'f applied again in part D', 'CSM', [('    local tp = tonumber(data.lastTp) or 0\n    local ta = tonumber(data.lastTa) or 0\n', '    local tp = (tonumber(data.lastTp) or 0) * (WaterBalance ~= nil and WaterBalance.currentTimeFactor() or 1)\n    local ta = (tonumber(data.lastTa) or 0) * (WaterBalance ~= nil and WaterBalance.currentTimeFactor() or 1)\n', 1)]),
     ('D10', 'm applied at read time, not per hour', 'CSM', [(ADD, ADD.replace('ky * m * short', 'ky * short'), 1), ('    return math.min(cap, d / math.max(tp, CropStressModifier.TP_FLOOR_MM))', '    return math.min(cap, d * (self.rateMultiplier or 1) * (self.rweMultiplier or 1) / math.max(tp, CropStressModifier.TP_FLOOR_MM))', 1)]),
     ('D11', 'nutrient factor dropped', 'CSM', [('        / self:_nutrientAvailability(fieldId)\n', '\n', 1)]),
-    # the wrong builds of section 9
+    # the wrong builds of the wrong builds
     ('W1', 'csForceStress writes fieldStress only', 'MGR', [('    if not self.stressModifier:forceStress(fieldId) then', '    self.stressModifier.fieldStress[fieldId] = 1.0\n    if false then', 1)]),
     ('W2', 'sums cleared at the window end', 'CSM', [('    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end\n    local ky', '    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then self:clearDrought(fieldId); return end\n    local ky', 1)]),
     ('W3', 'span totals multiplied by the hours again', 'CSM', [('    local short = math.max(0, tp - math.max(0, ta))\n', '    local hrs = math.max(1, math.floor(tonumber(elapsedHours) or 1))\n    tp, ta = tp * hrs, ta * hrs\n    local short = math.max(0, tp - math.max(0, ta))\n', 1)]),
@@ -66,7 +66,7 @@ MUTATIONS = [
     ('P5', 'restore ignores the saved sums', 'SLH', [('        stressModifier.sumTp[fieldId] = (tp > 0) and tp or nil\n        stressModifier.sumD[fieldId] = (d > 0) and d or nil\n        return false', '        return false', 1)]),
     ('P6', 'no seed for a millimetre save from before part D', 'SLH', [('    if not mmSave or stress <= 0 then return false end', '    if true then return false end', 1)]),
     ('P7', 'seed with no stress dilutes the next window', 'SLH', [('    if not mmSave or stress <= 0 then return false end', '    if not mmSave then return false end', 1)]),
-    ('P8', "the spec's 50 mm seed window", 'SLH', [('    local floor = CropStressModifier ~= nil and CropStressModifier.TP_FLOOR_MM or 100\n    local loss', '    local floor = 50\n    local loss', 1)]),
+    ('P8', "the old 50 mm seed window", 'SLH', [('    local floor = CropStressModifier ~= nil and CropStressModifier.TP_FLOOR_MM or 100\n    local loss', '    local floor = 50\n    local loss', 1)]),
     ('P9', 'old-water-model reset keeps the sums', 'MGR', [('            if type(sm.clearDrought) == "function" then', '            if false then', 1)]),
     ('P10', 'growth mode never read', 'CSM', [('    return ok and mode == GrowthMode.DISABLED', '    return false', 1)]),
     ('P11', 'in-window alert not shown', 'CON', [('            if rank > lastRank and not CropStressModifier.isGrowthDisabled() then', '            if false then', 1)]),

@@ -12,7 +12,7 @@
 
 CsRfPdaGuest = CsRfPdaGuest or {}
 
--- Capture at source() time — (SeasonalCropStressModDirectory or g_currentModDirectory) is often nil at deferred/map-load callbacks.
+-- Capture at source() time : (SeasonalCropStressModDirectory or g_currentModDirectory) is often nil at deferred/map-load callbacks.
 local MOD_DIR = (SeasonalCropStressModDirectory or g_currentModDirectory)
 local CS_RF_MOD_NAME = (SeasonalCropStressModName or g_currentModName)
 local PANEL_ID = "seasonalCropStress"
@@ -53,7 +53,7 @@ local function getMgr()
     return g_cropStressManager
 end
 
---- RSF-F357 section 9a: the consultant line for a PDA surface, from the copied
+--- RSF-F357 the wrong buildsa: the consultant line for a PDA surface, from the copied
 --- identity view. READY: the proved trust through `fmtKey` (plus a short note when
 --- an old scalar is kept aside). WAITING, OLD_HOST, CONFLICT: the availability's
 --- own explanation. ABSENT (no host) or no view: nil, so the surface prints nothing.
@@ -192,7 +192,7 @@ function CsRfPdaGuest.computeGlanceStats()
             irrigatedCount = irrigatedCount + 1
         end
 
-        -- Owned count: field id → farmland.id → getFarmlandOwner (match buildFieldRows).
+        -- Owned count: field id to farmland.id to getFarmlandOwner (match buildFieldRows).
         local field = fieldById[fid]
         local fl = field and field.farmland
         local farmlandId = fl and fl.id
@@ -406,7 +406,7 @@ function CsRfPdaGuest.buildNextStepLine(fieldId, memberIds)
         tip = tr("cs_rf_pda_next_window",
             "Sensitive growth window - keep this field watered so stress does not climb.")
 
-    -- Priority 3: High accumulated stress / meaningful yield impact. Decision 2: the
+    -- Priority 3: High accumulated stress / meaningful yield impact. the
     -- loss (1 - keep), 1.5 % of the yield (stress 0.05 at the default cap 0.30), so the
     -- Max Yield Loss setting does not move the tip.
     elseif meaningfulLoss and (1.0 - keep) >= CropStressModifier.LOSS_PDA_TIP then
@@ -478,7 +478,7 @@ end
 --- Keys are farmland ids (CropStressManager.fieldById / coveredFields contract).
 --- BUILD 19:23: rows are GPS-outline blocks from the Soil merge bridge (one row per helper
 --- outline, Montana 86-87 is one row); Soil absent = one row per farmland id.
---- Spectator (farmId nil/0) returns empty rows — never default to farm 1.
+--- Spectator (farmId nil/0) returns empty rows : never default to farm 1.
 ---@return table
 function CsRfPdaGuest.buildFieldRows()
     local rows = {}
@@ -955,7 +955,7 @@ function CsRfPdaGuest.onPivotSwitcherChanged(container)
         return
     end
     page.csSelectedSystemId = sysId
-    -- Light detail/pivot refresh only — never SmoothList reloadData (George hang fence).
+    -- Light detail/pivot refresh only : never SmoothList reloadData (George hang fence).
     if updatePivotCard ~= nil then
         updatePivotCard(container, page.csSelectedFieldId)
     end
@@ -1004,7 +1004,7 @@ local function topRiskFields(mgr, limit)
             local ok, v = pcall(function() return mgr:getStress(r.fieldId) end)
             if ok and type(v) == "number" then stress = v end
         end
-        -- dialog formula (CropConsultantDialog buildFieldList), not a new one. Decision 2:
+        -- dialog formula (CropConsultantDialog buildFieldList), not a new one. 
         -- its stress term is the loss over 0.30 (the stress at the default cap), so
         -- the Max Yield Loss setting does not move the risk or the 0.20 floor below.
         if moisture ~= nil then
@@ -1055,7 +1055,7 @@ local function crownConsultField(container, fieldId)
     end
 end
 
---- Destination label on the toggle: consultant home → "Field list"; table → "Crop consultant".
+--- Destination label on the toggle: consultant home to "Field list"; table to "Crop consultant".
 local function applyConsultToggleLabel(page)
     if page == nil then
         return
@@ -1157,7 +1157,7 @@ function CsRfPdaGuest.onPaintConsultant(container)
     consSetText(container, "csConsColYield",    tr("cs_rf_pda_cons_col_yield", "Yield keep"))
     consSetText(container, "csConsRecTitle",    tr("cs_rf_pda_cons_rec_title", "Recommendations"))
 
-    -- Relationship (RSF-F357 section 9a): read through the copied identity view.
+    -- Relationship (RSF-F357 the wrong buildsa): read through the copied identity view.
     -- The proved trust only while the host proves the unique live consultant;
     -- otherwise the availability's own explanation, never a fake 0 / 100, and
     -- nothing at all when there is no host.
@@ -1320,7 +1320,7 @@ function CsRfPdaGuest.onOpenSchedule(container)
     end
 end
 
---- Esc Help → CsHelpDialog (SCS env only). Never call CsDialogLoader from a Soil-hosted door.
+--- Esc Help to CsHelpDialog (SCS env only). Never call CsDialogLoader from a Soil-hosted door.
 function CsRfPdaGuest.onOpenHelp(container)
     if CsDialogLoader == nil or type(CsDialogLoader.show) ~= "function" then
         return
@@ -1425,7 +1425,7 @@ local function scheduleDaysTag(activeDays)
     if allTrue then
         return tr("cs_rf_pda_sched_daily", " daily")
     end
-    -- Mon–Fri shape: first five true, Sat/Sun false.
+    -- Mon-Fri shape: first five true, Sat/Sun false.
     local weekdays = true
     for i = 1, 5 do
         if activeDays[i] ~= true then
@@ -1525,7 +1525,7 @@ local function buildStatusLine(fieldId, covered, statusWord, alertHint, alertOnS
 end
 
 -- ============================================================
--- PIVOT CARD (Soil ROTATION seat) — dial + status + remote
+-- PIVOT CARD (Soil ROTATION seat) : dial + status + remote
 -- George ENGINE ACK 2026-08-09: live Reinke reads; Event write path.
 -- ============================================================
 
@@ -2304,7 +2304,7 @@ local function updateAgronomistCard(container, fieldId)
     local mgr = getMgr()
     setPivotText(container, "csAgroTitle", tr("cs_rf_pda_agro_title", "AGRONOMIST"))
 
-    -- Relationship (RSF-F357 section 9a): through the copied identity view; the
+    -- Relationship (RSF-F357 the wrong buildsa): through the copied identity view; the
     -- proved trust while READY, else the availability's explanation, never a fake score.
     local relShown = false
     local relText = CsRfPdaGuest.consultantRelationText(mgr, "cs_rf_pda_agro_relation", "Alex Chen - %d / 100")
@@ -2857,7 +2857,7 @@ function CsRfPdaGuest.tryRegister()
     -- Always ensureDoor when bootstrap class is sourced; never trust bare (SeasonalCropStressModDirectory or g_currentModDirectory) at callback time.
     if RfEscBootstrap ~= nil then
         if MOD_DIR == nil then
-            print("[CropStress] CsRfPdaGuest: WARNING MOD_DIR nil — cannot ensureDoor (source capture failed)")
+            print("[CropStress] CsRfPdaGuest: WARNING MOD_DIR nil : cannot ensureDoor (source capture failed)")
         else
             local doorOk = RfEscBootstrap.ensureDoor(MOD_DIR, {
                 profilesXml = MOD_DIR .. "xml/gui/rfEscProfiles.xml",

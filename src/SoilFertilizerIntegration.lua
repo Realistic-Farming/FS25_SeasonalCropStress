@@ -6,11 +6,11 @@
 -- sibling mod and translates it into modifiers that affect our
 -- moisture simulation:
 --
---   organicMatter → evaporation modifier
---     High OM (>5%) improves water retention → lower evap rate
---     Low  OM (<2%) reduces water retention  → higher evap rate
+--   organicMatter to evaporation modifier
+--     High OM (>5%) improves water retention to lower evap rate
+--     Low  OM (<2%) reduces water retention  to higher evap rate
 --
---   soil pH → critical-alert threshold modifier
+--   soil pH to critical-alert threshold modifier
 --     Optimal pH (6.0-7.5): no effect
 --     Acidic  (<6.0):  +0.03 to the critical soil-water alert threshold (it fires earlier)
 --     Alkaline (>7.5): +0.02 to it
@@ -35,7 +35,7 @@ end
 SoilFertilizerIntegration = SoilFertilizerIntegration or {}
 SoilFertilizerIntegration.__index = SoilFertilizerIntegration
 
--- Organic matter bands → evaporation multiplier
+-- Organic matter bands to evaporation multiplier
 -- Values sourced from soil science: humus content > 4% substantially
 -- improves water-holding capacity; depleted soils drain fast.
 SoilFertilizerIntegration.OM_EVAP_HIGH  = 0.85  -- OM > 5%:  good retention
@@ -43,11 +43,11 @@ SoilFertilizerIntegration.OM_EVAP_MID   = 0.92  -- OM 3-5%:  above average
 SoilFertilizerIntegration.OM_EVAP_LOW   = 1.10  -- OM 1-3%:  below average
 SoilFertilizerIntegration.OM_EVAP_POOR  = 1.18  -- OM < 1%:  poor retention
 
--- pH bands → additive critical-moisture modifier (fraction, not %)
+-- pH bands to additive critical-moisture modifier (fraction, not %)
 SoilFertilizerIntegration.PH_STRESS_ACID  = 0.04  -- pH < 6.0: +4% threshold
 SoilFertilizerIntegration.PH_STRESS_ALK   = 0.02  -- pH > 7.5: +2% threshold
 
--- Compaction bands → additive critical-moisture modifier (Arrow-2's compaction
+-- Compaction bands to additive critical-moisture modifier (Arrow-2's compaction
 -- half). High compaction reduces the soil's moisture buffer, so a compacted
 -- field's crop stresses and alerts hit earlier on a drying swing. SF's field
 -- compaction is a 0..100 score (MAX_COMPACTION = 100); the bands and magnitudes
@@ -70,7 +70,7 @@ function SoilFertilizerIntegration.new(manager)
     self.sfActive      = false      -- set by CropStressManager:detectOptionalMods()
     self.isInitialized = false
 
-    -- Per-field cache: fieldId → { evapMod, stressMod, lastHourKey }
+    -- Per-field cache: fieldId to { evapMod, stressMod, lastHourKey }
     self.fieldCache = {}
 
     return self
@@ -82,10 +82,10 @@ end
 function SoilFertilizerIntegration:initialize()
     self.isInitialized = true
     if not self.sfActive then
-        csLog("SoilFertilizerIntegration: FS25_SoilFertilizer not detected — running without soil chemistry")
+        csLog("SoilFertilizerIntegration: FS25_SoilFertilizer not detected : running without soil chemistry")
         return
     end
-    csLog("SoilFertilizerIntegration: active — pH and organic matter will affect moisture simulation")
+    csLog("SoilFertilizerIntegration: active : pH and organic matter will affect moisture simulation")
 end
 
 -- ============================================================
@@ -115,7 +115,7 @@ function SoilFertilizerIntegration:hourlyRefresh()
     -- On the first hourly tick it will always be ready, so we retry here if still inactive.
     if not self.sfActive and g_currentMission ~= nil and g_currentMission.soilFertilityManager ~= nil then
         self:enableSoilFertilizerMode()
-        csLog("SoilFertilizerIntegration: late-detected FS25_SoilFertilizer — soil chemistry now active")
+        csLog("SoilFertilizerIntegration: late-detected FS25_SoilFertilizer : soil chemistry now active")
     end
     if not self:isActive() then return end
     if g_currentMission == nil or g_currentMission.soilFertilityManager == nil then return end
@@ -144,7 +144,7 @@ end
 -- ============================================================
 function SoilFertilizerIntegration:refreshField(fieldId, hourKey)
     -- getFieldInfo is the confirmed public method on SoilFertilitySystem
-    -- Use mission bridge — g_SoilFertilityManager is per-mod scoped, not cross-mod accessible
+    -- Use mission bridge : g_SoilFertilityManager is per-mod scoped, not cross-mod accessible
     local sfSystem = g_currentMission
         and g_currentMission.soilFertilityManager
         and g_currentMission.soilFertilityManager.soilSystem
@@ -176,7 +176,7 @@ end
 
 -- ============================================================
 -- COMPUTE EVAP MODIFIER FROM ORGANIC MATTER
--- organicMatter is a float in SoilFertilizer's range (0.0–10.0+).
+-- organicMatter is a float in SoilFertilizer's range (0.0-10.0+).
 -- ============================================================
 function SoilFertilizerIntegration:computeEvapMod(om)
     if om == nil then return 1.0 end

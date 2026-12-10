@@ -11,11 +11,11 @@
 --                      presents them as NPC dialog from Alex Chen.
 --
 -- Alert severity levels, outside a crop's drought window (soil-water advice):
---   INFO     (40-50% moisture) — "monitor conditions"          4s
---   WARNING  (25-40% moisture) — "irrigation recommended"      6s
+--   INFO     (40-50% moisture) : "monitor conditions"          4s
+--   WARNING  (25-40% moisture) : "irrigation recommended"      6s
 --   CRITICAL (at or below the Critical Threshold setting, plus Soil Fertilizer's
---            pH and compaction offsets) — "irrigate NOW!" 10s + auto-show HUD
--- Inside a crop's drought window (water model part D, spec section 6) the alert
+--            pH and compaction offsets) : "irrigate NOW!" 10s + auto-show HUD
+-- Inside a crop's drought window (water model part D) the alert
 -- follows the crop's water stress coefficient Ks from part B, because the yield
 -- is lost from Ks < 1: WARNING while Ks < 1 (below 0.8 x (1 - p) on a 1.0 m root
 -- zone), CRITICAL while Ks < 0.5. hourlyEvaluate gives them; the moisture-band
@@ -73,10 +73,10 @@ function CropConsultant.new(manager)
     local self = setmetatable({}, CropConsultant)
     self.manager = manager
 
-    -- fieldId_type → last alert hourKey (monotonic day * 24 + hour)
+    -- fieldId_type to last alert hourKey (monotonic day * 24 + hour)
     self.alertCooldowns = {}
 
-    -- Part D: fieldId → the in-window severity of the last evaluation (0 none,
+    -- Part D: fieldId to the in-window severity of the last evaluation (0 none,
     -- 1 WARNING, 2 CRITICAL). An in-window alert fires when it rises, not every
     -- cooldown: a dry summer crop can sit at Ks < 1 for weeks.
     self.windowAlertRank = {}
@@ -115,7 +115,7 @@ end
 -- ============================================================
 function CropConsultant:enableNPCFavorMode()
     self.npcFavorMode = true
-    csLog("CropConsultant: NPCFavor mode enabled — alerts will route through Alex Chen")
+    csLog("CropConsultant: NPCFavor mode enabled : alerts will route through Alex Chen")
 end
 
 -- ============================================================
@@ -188,7 +188,7 @@ function CropConsultant:hourlyEvaluate()
             -- window, so this fires there for a field that already carries a loss.
             if inWindow == nil and moisture >= CropConsultant.SEVERITY_WARNING_MAX
             and moisture <= CropConsultant.SEVERITY_INFO_MAX then
-                -- Only for a field that carries a drought loss. Decision 2: the loss
+                -- Only for a field that carries a drought loss. the loss
                 -- (stress x cap) above 0.3 % of the yield (stress 0.01 at the default
                 -- cap 0.30), whatever the Max Yield Loss setting.
                 local loss = 0
@@ -344,7 +344,7 @@ function CropConsultant:showAlert(fieldId, moisture, severity, cropName)
 end
 
 -- ============================================================
--- PART D (spec section 6): ALERTS INSIDE A CROP'S DROUGHT WINDOW
+-- PART D : ALERTS INSIDE A CROP'S DROUGHT WINDOW
 -- ============================================================
 --- nil when the field's crop is not in its drought window (no crop, an unread
 --- point, a crop with no window or no part D loss, outside the window); else
@@ -421,7 +421,7 @@ end
 -- (e.g. called before lateInitialize completes on a slow-loading map).
 --
 -- WHY NOT getFieldByIndex(fieldId):
---   getFieldByIndex(n) returns fieldManager.fields[n] — the nth element
+--   getFieldByIndex(n) returns fieldManager.fields[n] : the nth element
 --   of the internal array. On any map where fields aren't in strict
 --   fieldId order (custom maps, deleted fields, modded farmlands) it
 --   silently returns the WRONG field. Confirmed on GDN forums + source.
@@ -463,7 +463,7 @@ function CropConsultant:getCropName(fieldId)
 end
 
 -- Format an internal fruit type name for display.
--- Capitalises first letter, lowercases rest; maps grass/weed/etc → "Fallow".
+-- Capitalises first letter, lowercases rest; maps grass/weed/etc to "Fallow".
 function CropConsultant:formatCropName(rawName)
     if rawName == nil then return "Fallow" end
     local name = rawName:lower()

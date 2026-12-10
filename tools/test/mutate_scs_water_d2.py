@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Water model part D, decisions 1 and 2 (user, 2026-12-07). Does the bar catch the wrong builds?
+"""Water model part D, the land gate and the loss readers. Does the bar catch the wrong builds?
 
-Decision 1: #263's land gate sits on the published loss and the harvest cut, not on the
-drought sums. Decision 2: warnings and cut-offs read the loss, not the stress scale, and
+#263's land gate sits on the published loss and the harvest cut, not on the
+drought sums. warnings and cut-offs read the loss, not the stress scale, and
 keep their value at the factory cap. Each mutant must send the suite RED. Same harness as
 mutate_scs_water_d.py (copied, not imported). Nothing runs on import.
 
@@ -40,7 +40,7 @@ FILES = {
 GATE = '    if not self:showsLoss(fieldId) then\n        self.fieldStress[fieldId] = 0\n        return\n    end\n'
 D1_NOTE = '    -- cut: refreshStress publishes 0 there, and the harvest hook checks the owner.\n'
 MUTATIONS = [
-    # decision 1: the gate on the published loss and the cut, not on the sums
+    # the gate on the published loss and the cut, not on the sums
     ('G1', 'refreshStress publishes the loss on land with no owner', 'CSM', [(GATE, '', 1)]),
     ('G2', 'showsLoss: every farmland counts as owned', 'CSM', [('    return fieldId ~= nil and mgr.isFarmlandPlayerOwned(fieldId) == true', '    return true', 1)]),
     ('G3', 'showsLoss: no gate means no loss', 'CSM', [('        return true\n    end\n    return fieldId ~= nil and mgr.isFarmlandPlayerOwned', '        return false\n    end\n    return fieldId ~= nil and mgr.isFarmlandPlayerOwned', 1)]),
@@ -54,7 +54,7 @@ MUTATIONS = [
     ('G11', "the harvest hook's owner check removed", 'CSM', [('           and not g_cropStressManager.isFarmlandPlayerOwned(fieldId) then', '           and false then', 1)]),
     ('G12', 'console: no word that the field has no owner', 'MGR', [('    if not self.stressModifier:showsLoss(fieldId) then', '    if false then', 1)]),
     ('G13', 'owner message refreshes on a client', 'SMS', [('function SoilMoistureSystem:onFarmlandOwnerChanged(farmlandId, farmId, loadFromSavegame)\n    if g_server == nil then return end\n', 'function SoilMoistureSystem:onFarmlandOwnerChanged(farmlandId, farmId, loadFromSavegame)\n', 1)]),
-    # decision 2: each reader reads the loss and keeps its value at the factory cap
+    # each reader reads the loss and keeps its value at the factory cap
     ('T1', 'HUD "!" reads the stress scale', 'HUD', [('stress * cap > CropStressModifier.LOSS_HUD_MARK', 'stress > 0.15', 1)]),
     ('T2', 'HUD "!" at 5 %', 'CSM', [('CropStressModifier.LOSS_HUD_MARK      = 0.045', 'CropStressModifier.LOSS_HUD_MARK      = 0.05', 1)]),
     ('T3', 'dialog "!" reads the stress scale', 'IRR', [('if stress * cap > CropStressModifier.LOSS_DIALOG_MARK then', 'if stress > 0.2 then', 1)]),

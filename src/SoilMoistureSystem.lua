@@ -1,6 +1,6 @@
 -- ============================================================
 -- SoilMoistureSystem.lua
--- Maintains a soil moisture value (0.0–1.0) for every field on
+-- Maintains a soil moisture value (0.0-1.0) for every field on
 -- the map. Updated every in-game hour via CropStressManager's
 -- hourly tick.
 --
@@ -105,7 +105,7 @@ end
 -- 0=spring, 1=summer, 2=autumn, 3=winter
 SoilMoistureSystem.SEASON_START_MOISTURE = { [0]=0.60, [1]=0.50, [2]=0.55, [3]=0.70 }
 
--- Critical threshold — below this, fire CS_CRITICAL_THRESHOLD
+-- Critical threshold : below this, fire CS_CRITICAL_THRESHOLD
 SoilMoistureSystem.CRITICAL_MOISTURE = 0.25
 
 -- ============================================================
@@ -349,7 +349,7 @@ function SoilMoistureSystem.new(manager)
     self.irrigationGainsDrip = {}  -- SCS-274: fieldId -> the drip share of irrigationGains
 
     -- Per-field cooldown to avoid spamming CS_CRITICAL_THRESHOLD
-    self.criticalAlertCooldown = {}  -- fieldId → lastAlertHourKey
+    self.criticalAlertCooldown = {}  -- fieldId to lastAlertHourKey
 
     -- SCS-018 per-cell store: derived-grid cell size (lazy), and a per-field
     -- relief-scan guard so the one-time materialisation pass runs once per field.
@@ -1001,9 +1001,9 @@ function SoilMoistureSystem:initialize()
 end
 
 -- Populate fieldData for every field on the map.
--- Uses g_fieldManager.fields directly (NPCFavor pattern) — more reliable than
+-- Uses g_fieldManager.fields directly (NPCFavor pattern) : more reliable than
 -- g_currentMission.fieldManager:getFields() which can be nil until well after
--- isMissionStarted fires. Safe to call multiple times — skips fields already
+-- isMissionStarted fires. Safe to call multiple times : skips fields already
 -- in fieldData to preserve any save data loaded earlier.
 -- Returns the number of NEW fields added. [SCS-036] The count now ALSO
 -- includes backfilled records (a record that existed without a soilType,
@@ -1011,12 +1011,12 @@ end
 -- creates none reports the right work done rather than 0.
 function SoilMoistureSystem:enumerateFields()
     if g_fieldManager == nil or g_fieldManager.fields == nil then
-        csLog("SoilMoistureSystem: g_fieldManager unavailable — field enumeration deferred")
+        csLog("SoilMoistureSystem: g_fieldManager unavailable : field enumeration deferred")
         return 0
     end
 
     -- currentSeason is a direct property on the environment object, not a method call.
-    -- Normalise to 0-based (spring=0) — some FS25 builds return 1-based (1–4).
+    -- Normalise to 0-based (spring=0) : some FS25 builds return 1-based (1-4).
     local season = 0
     if g_currentMission ~= nil and g_currentMission.environment ~= nil then
         local rawSeason = g_currentMission.environment.currentSeason or 0
@@ -1178,7 +1178,7 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
     -- current, the critical compare and the debug line start from a refreshed value.
     self:refreshForPublication()
 
-    -- Hoist SoilFertilizer integration reference outside the field loop — it is
+    -- Hoist SoilFertilizer integration reference outside the field loop : it is
     -- constant for the entire tick and resolving it per-field is wasteful.
     local sfInteg = self.manager and self.manager.soilFertilizerIntegration
     local sfHasEvap   = sfInteg ~= nil and type(sfInteg.getFieldEvapMod)   == "function"
@@ -1355,7 +1355,7 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
             stepped = true
         end
         -- The lower layer loses the field-mean draw and fills from the
-        -- field-mean drainage; Tp, Ta and Ks are left for spec D's stress hour
+        -- field-mean drainage; Tp, Ta and Ks are left for part D's stress hour
         -- (it runs after this in the same onHourlyTick).
         local drainOut = drainMm
         if stepped then
@@ -1388,7 +1388,7 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
         else
             self.frozenRunoff[fieldId] = nil   -- part C: no stale backlog for the next stepped hour
             -- No water moved this tick (no current value, or the map kept it
-            -- pending): nothing for spec D's sums.
+            -- pending): nothing for part D's sums.
             data.lastTp, data.lastTa, data.lastE, data.lastDrainOut = 0.0, 0.0, 0.0, 0.0
         end
         data.lastP = p
@@ -1517,7 +1517,7 @@ function SoilMoistureSystem:_mapWaterHour(fieldId, data, soil, col)
 
     -- 2. Losses in Ks bands.
     -- lossesTaken false: the bands could not be counted (an engine refusal or
-    -- no written pixel), so no E or T was taken and spec D gets no Tp this tick.
+    -- no written pixel), so no E or T was taken and part D gets no Tp this tick.
     local result = { e = 0.0, ta = 0.0, lowerDraw = 0.0, drain = 0.0, lossesTaken = true }
     local carries = data.bandPending or {}
     local nBands = SoilMoistureSystem.KS_BANDS
@@ -1622,7 +1622,7 @@ function SoilMoistureSystem:_mapWaterHour(fieldId, data, soil, col)
     return true, result
 end
 
--- Returns moisture (0.0–1.0) for a field, or nil if unknown.
+-- Returns moisture (0.0-1.0) for a field, or nil if unknown.
 -- With a world position, returns the cell moisture where a cell exists,
 -- else the field aggregate (SCS-018 positional getter, never nil).
 -- Without a position, returns the derived aggregate.
@@ -4241,7 +4241,7 @@ function SoilMoistureSystem:onFarmlandOwnerChanged(farmlandId, farmId, loadFromS
     if g_server == nil then return end
     self._fieldVerts = {}
     if loadFromSavegame then return end
-    -- #263 with part D (decision 1): the published loss follows the new owner at
+    -- #263 with part D : the published loss follows the new owner at
     -- once (0 on land with no owning farm, the window's loss on land a farm owns),
     -- so a field bought back and harvested in the same hour takes its loss. Only
     -- once the saved sums are restored, and only for a field with drought state.
@@ -4318,13 +4318,13 @@ function SoilMoistureSystem:detectSoilType(field)
     end
 
     -- 2. Try terrain detail layer at field center
-    -- (Requires map support — many vanilla maps don't expose this)
+    -- (Requires map support : many vanilla maps don't expose this)
     -- NOTE: If FS25 LUADOC documents getTerrainAttributeAtWorldPos, implement here.
 
     -- 3. Heuristic: use field position's biome/map region if available
     -- (Placeholder for future PF soil map support)
 
-    -- 4. Weighted random seeded by field ID — consistent per field, no save needed.
+    -- 4. Weighted random seeded by field ID : consistent per field, no save needed.
     --    Distribution: sandy 20%, loamy 70%, clay 10% (realistic temperate farmland).
     local fid = (field.farmland and field.farmland.id) or 0
     local r = ((fid * 2654435761) % 1000) / 1000.0

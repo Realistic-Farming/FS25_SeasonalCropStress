@@ -6,9 +6,8 @@
 -- Cutter.processCutterArea, the settings owner and the settings sync event,
 -- the console command, both save surfaces and the restore barrier, and the
 -- consultant's hourly evaluation.
--- Criteria (spec part D, section 9): 1-9, 13, 15, 17-22, 25. Not here: 10 and
--- 23 need #263 (not on this branch), 11 and 12 are part B's (its own bar), 14 is
--- in game, 16 is the mutation battery, 24 is in Market Dynamics.
+-- Not here: land ownership (SCS-water-D2-land_entry_test.lua), the Ks and the daily
+-- ETc (part B's own bar), the in-game run, the mutation battery, and Market Dynamics.
 
 local W = WaterBalance
 local LOAM = W.SOILS.loamy
@@ -53,7 +52,7 @@ end
 S273.FIELD7.farmland.farmId = 1          -- the player's own field (consultant alerts)
 g_currentMission.showBlinkingWarning = function() end
 
--- Growth modes: the engine enum (values as the spec's probe P1 read them).
+-- Growth modes: the engine enum (values as read in game).
 GrowthMode = GrowthMode or { SEASONAL = 1, DAILY = 2, DISABLED = 3 }
 local GROWTH = GrowthMode.SEASONAL
 g_currentMission.growthSystem = { getGrowthMode = function() return GROWTH end }
@@ -93,7 +92,7 @@ end
 start()
 S273.setClock(5, 5, 6, 30)
 
--- ---- criteria 1 and 8: the loss from the sums; the cap is a ceiling only -------------
+-- ---- the loss from the sums; the cap is a ceiling only -------------
 group("d1 d8 sums Tp 200 mm, D 50 mm, maize, loaded through the restore barrier", function()
     local m = start({ barrier = false })
     q(function() m.saveLoad:stageSnapshot({
@@ -127,7 +126,7 @@ group("d1 d8 sums Tp 200 mm, D 50 mm, maize, loaded through the restore barrier"
     q(function() m:applyAuthoritativeSettingChange("maxYieldLoss", 0.30, "test") end)
 end)
 
--- ---- criterion 3: no month-length term, no per-hour rate, no extra divide ------------
+-- ---- no month-length term, no per-hour rate, no extra divide ------------
 group("d3 the drought path reads no daysPerPeriod, anchor, rate or drought band", function()
     local function body(fn)
         local info = debug.getinfo(fn, "S")
@@ -168,7 +167,7 @@ group("d3 the drought path reads no daysPerPeriod, anchor, rate or drought band"
     T.eq("d3 no window carries a rate or a threshold", #stale, 0)
 end)
 
--- ---- criterion 4: each hour adds Ky x (Tp - Ta) only -----------------------------------
+-- ---- each hour adds Ky x (Tp - Ta) only -----------------------------------
 group("d4 100 hours at moisture 0.10: each hour adds (Tp - Ta) x m, no extra divide", function()
     start()
     freshDryMaize(0)
@@ -226,7 +225,7 @@ group("d4 f is not applied again: at 10 days per month the sums are part B's tot
     T.near("d4 sumD is part B's shortfall (Ky 1.0), not x f", d, 1.0, 1e-12)
 end)
 
--- ---- criterion 5: the 100 mm floor -------------------------------------------------------
+-- ---- the 100 mm floor -------------------------------------------------------
 group("d5 floor: the first ~10 mm of Tp all short on maize read 10 %, not 30 %", function()
     start()
     freshDryMaize(0)
@@ -242,7 +241,7 @@ group("d5 floor: the first ~10 mm of Tp all short on maize read 10 %, not 30 %",
     T.ok("d5 not the cap", sm():getDroughtLoss(7) < 0.15)
 end)
 
--- ---- criterion 6: difficulty acts per hour -----------------------------------------------
+-- ---- difficulty acts per hour -----------------------------------------------
 group("d6 hard for the first half, normal for the second: D = 1.5 D1 + D2", function()
     start()
     freshDryMaize(40)
@@ -262,7 +261,7 @@ group("d6 hard for the first half, normal for the second: D = 1.5 D1 + D2", func
     q(function() mgr:applyAuthoritativeSettingChange("difficulty", "normal", "test") end)
 end)
 
--- ---- criterion 7: sowing, regrowth and no crop clear both sums and the stress ----------
+-- ---- sowing, regrowth and no crop clear both sums and the stress ----------
 group("d7 resets", function()
     start()
     local function build()
@@ -295,8 +294,8 @@ group("d7 resets", function()
         sm().sumTp[7] == nil and sm().sumD[7] == nil and stress7() == 0)
 end)
 
--- ---- criterion 2: the same real weather at 1, 3, 10 and 28 days per month -------------
--- (a) The spec's form, a part B stub: one fixed trace of real hours (Tp and Ta in
+-- ---- the same real weather at 1, 3, 10 and 28 days per month -------------
+-- (a) The form of a part B stub: one fixed trace of real hours (Tp and Ta in
 -- mm per real hour, a dry month with a diurnal cycle) is replayed through the
 -- real onHourlyTick at each month length. The stub hands the stress hour the
 -- trace's totals over the game hour's f real hours, as part B does.
@@ -351,8 +350,8 @@ end)
 
 -- (b) The same through the real part B: one game month of dry weather from a full
 -- store. 3, 10 and 28 days per month agree within 0.5 point. At 1 day per month
--- part B's 30-real-hour tick gives about 1 point more shortfall (build finding
--- D-F7 in the spec; part B's discretisation, not part D's arithmetic): pinned at
+-- part B's 30-real-hour tick gives about 1 point more shortfall (part B's
+-- discretisation, not part D's arithmetic): pinned at
 -- 1.5 points so a larger drift shows.
 group("d2 one game month of dry weather through the real part B", function()
     local losses = {}
@@ -370,11 +369,11 @@ group("d2 one game month of dry weather through the real part B", function()
         T.ok(string.format("d2 real B, %d days per month: %.2f %% vs %.2f %% at 10 (within 0.5 point)",
             dpp, losses[dpp] * 100, losses[10] * 100), math.abs(losses[dpp] - losses[10]) * 100 <= 0.5)
     end
-    T.ok(string.format("d2 real B, 1 day per month: %.2f %% vs %.2f %% (within 1.5 points, finding D-F7)",
+    T.ok(string.format("d2 real B, 1 day per month: %.2f %% vs %.2f %% (within 1.5 points)",
         losses[1] * 100, losses[10] * 100), math.abs(losses[1] - losses[10]) * 100 <= 1.5)
 end)
 
--- ---- criterion 18: one 72-hour tick adds what 72 one-hour ticks add --------------------
+-- ---- one 72-hour tick adds what 72 one-hour ticks add --------------------
 group("d18 one 72-hour tick = 72 one-hour ticks", function()
     start()
     local function run(long)
@@ -395,7 +394,7 @@ group("d18 one 72-hour tick = 72 one-hour ticks", function()
         ds > 0 and math.abs(dl - ds) / ds < 0.005)
 end)
 
--- ---- criterion 15: csForceStress -----------------------------------------------------
+-- ---- csForceStress -----------------------------------------------------
 group("d15 csForceStress holds the cap until the next reset", function()
     start()
     freshDryMaize(30)
@@ -417,7 +416,7 @@ group("d15 csForceStress holds the cap until the next reset", function()
     g_server = { broadcastEvent = function() end }
 end)
 
--- ---- criterion 17: the window closes, the loss stays to the harvest ---------------------
+-- ---- the window closes, the loss stays to the harvest ---------------------
 group("d17 500 h after the window closes the loss is unchanged; the harvest takes it", function()
     start()
     freshDryMaize(30)
@@ -437,7 +436,7 @@ group("d17 500 h after the window closes the loss is unchanged; the harvest take
     T.near("d17 the harvest takes the window's loss", cut(), 10 * (1 - s * 0.30), 1e-9)
 end)
 
--- ---- criterion 19: aliases ---------------------------------------------------------------
+-- ---- aliases ---------------------------------------------------------------
 group("d19 SILAGEMAIZE, CORN and Maize take the maize row (Ky and p)", function()
     local maize = CropStressModifier.CROP_WINDOWS.maize
     for _, fti in ipairs({ SILAGE, CORN, MIXED }) do
@@ -470,7 +469,7 @@ group("d-rice rice takes no part D loss (a paddy crop)", function()
     T.ok("d-rice no sums and no stress", sm().sumTp[7] == nil and stress7() == 0)
 end)
 
--- ---- criterion 20: growth disabled -------------------------------------------------------
+-- ---- growth disabled -------------------------------------------------------
 group("d20 growth disabled: 200 dry hours add nothing; seasonal and daily add them", function()
     for _, mode in ipairs({ GrowthMode.DISABLED, GrowthMode.SEASONAL, GrowthMode.DAILY }) do
         start()
@@ -489,7 +488,7 @@ group("d20 growth disabled: 200 dry hours add nothing; seasonal and daily add th
     end
 end)
 
--- ---- criterion 21: a client never recomputes; the load refreshes after the restore -----
+-- ---- a client never recomputes; the load refreshes after the restore -----
 group("d21 a client's settings sync does not change fieldStress", function()
     start()
     sm().sumTp[7], sm().sumD[7] = 200, 50
@@ -516,7 +515,7 @@ group("d21 a cap change before the restore does nothing; the restore then refres
     T.near("d21 after the restore: fieldStress from the restored sums", stress7(), 0.25 / 0.30, 1e-12)
 end)
 
--- ---- criteria 9 and 22: both save surfaces --------------------------------------------------
+-- ---- both save surfaces --------------------------------------------------
 local function xmlStub()
     local xml = {}
     function xml:setInt(k, v) self[k] = v end
@@ -617,7 +616,7 @@ group("d9 a row without sums and no stress seeds nothing", function()
     T.ok("d9 no sums (a later window is not diluted by a seed)", sm().sumTp[7] == nil and sm().sumD[7] == nil)
 end)
 
--- ---- criterion 13: the stress arithmetic on part B's fixed trace equals the simulator ---
+-- ---- the stress arithmetic on part B's fixed trace equals the simulator ---
 group("d13 the stress hour on the reference trace equals watersim.py within 0.5 point", function()
     local tr = SCS274_TRACE
     T.ok("d13 fixture loaded", tr ~= nil and #tr.rain == 2880)
@@ -666,7 +665,7 @@ group("d13 the stress hour on the reference trace equals watersim.py within 0.5 
     end
 end)
 
--- ---- criterion 25: alerts inside the window follow Ks -------------------------------------
+-- ---- alerts inside the window follow Ks -------------------------------------
 group("d25 alerts", function()
     start()
     local shown = {}

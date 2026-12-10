@@ -82,7 +82,7 @@ local MM = BASE    -- store per mm of rain or irrigation
 
 do
   -- One hour, no rain: exactly one BASE_EVAP_RATE step. This is the pin against
-  -- pre-SCS-037 behaviour — the number is computed from the constants, not read
+  -- pre-SCS-037 behaviour : the number is computed from the constants, not read
   -- back out of the system under test.
   local s = newSoil()
   local d = seedPlainField(s, 1, 0.5)
@@ -213,7 +213,7 @@ do
   T.eq("round2.oneHourIsNil", mgr:getSkipRainHours(1), nil)
 
   -- With the delegate present the span is scaled by the WET FRACTION OF KNOWN
-  -- DAYS. 72 hours, 2 of 3 recorded days wet → 48 rain-bearing hours.
+  -- DAYS. 72 hours, 2 of 3 recorded days wet to 48 rain-bearing hours.
   g_currentMission.environment.currentMonotonicDay = 40
   local askedDays, askedThrough
   g_currentMission.soilFertilityManager = {

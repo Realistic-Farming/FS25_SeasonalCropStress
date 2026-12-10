@@ -11,9 +11,9 @@
 --   sumD  += Ky_w x m x (Tp - Ta)    m = difficulty x events x nutrients
 -- loss       = min(cap, sumD / max(sumTp, TP_FLOOR_MM))
 -- fieldStress = loss / cap           (the published value; 0 on land with no
---                                     owning farm, #263 and decision 1)
+--                                     owning farm, #263)
 -- so keep = 1 - fieldStress x cap = 1 - loss at the harvest cut. Warnings and
--- cut-offs read the loss (getLoss), not fieldStress (decision 2).
+-- cut-offs read the loss (getLoss), not fieldStress .
 -- The sums reset at sowing, at regrowth (#264: the growth state goes down)
 -- and with no crop; not at the window's end. They do not move while growth
 -- is disabled. Server only; clients read the synced fieldStress.
@@ -54,14 +54,14 @@ end
 CropStressModifier.MAX_YIELD_LOSS = 0.30
 
 -- Part D: the floor under the window's potential transpiration, mm (part B's
--- decision B-4). The first wilted hours of a window do not show as a full loss:
+-- the 100 mm floor). The first wilted hours of a window do not show as a full loss:
 -- 10 mm of Tp all short on maize reads 10 %, not the cap.
 CropStressModifier.TP_FLOOR_MM = 100
 
 -- Part D: a crop with Ks below this in its window gets the CRITICAL alert.
 CropStressModifier.KS_CRITICAL = 0.5
 
--- Decision 2 (2026-12-07): the warnings and cut-offs read the loss (a share of the
+-- the warnings and cut-offs read the loss (a share of the
 -- yield, getLoss), not fieldStress (the loss as a share of the Max Yield Loss
 -- setting), so the setting does not move them. Each value is the old cut-off on the
 -- stress scale times the default cap 0.30, so nothing changes at the default.
@@ -122,7 +122,7 @@ CropStressModifier.LOSS_RISK_SCALE    = 0.30
 --     0.55 (as winter wheat), millet 0.9 (as sorghum), canola, buckwheat, hemp,
 --     miscanthus, poplar, lentil, clover, mint, carrot, parsnip, beetroot and
 --     spinach 1.0. These 17 are listed in the changelog as estimates.
---   "forage": grass 0.45, the forage decision to keep today's grass loss size (about
+--   "forage": grass 0.45, keeping today's grass loss size (the forage rule) (about
 --     half of a Ky of 1.0). Not an FAO value.
 --   "none": rice and long-grain rice, ky 0, no part D loss. They grow in paddies with
 --     the engine's own water height, which a store at field capacity cannot judge.
@@ -368,10 +368,10 @@ function CropStressModifier.new(manager)
     local self = setmetatable({}, CropStressModifier)
     self.manager = manager
 
-    -- Per-field accumulated stress: fieldId → float (0.0–1.0)
+    -- Per-field accumulated stress: fieldId to float (0.0-1.0)
     self.fieldStress = {}
 
-    -- Per-field last seen fruitTypeIndex: fieldId → int
+    -- Per-field last seen fruitTypeIndex: fieldId to int
     -- Used to detect when a new crop is planted after harvest so that
     -- accumulated stress from the previous crop does not bleed into the new one.
     self.lastFruitTypeIndex = {}
@@ -438,7 +438,7 @@ function CropStressModifier:hourlyUpdate(elapsedHours)
     local soilSystem = self.manager.soilSystem
     if soilSystem == nil then return end
 
-    -- Use the manager's pre-built fieldId→field map (built in lateInitialize).
+    -- Use the manager's pre-built fieldIdtofield map (built in lateInitialize).
     -- Avoids rebuilding it every hour and eliminates the getFieldByIndex trap:
     -- getFieldByIndex(n) returns fields[n] (array index), NOT the field with fieldId==n.
     local fieldById = (self.manager ~= nil) and self.manager.fieldById or {}
@@ -455,10 +455,10 @@ function CropStressModifier:hourlyUpdate(elapsedHours)
         if field ~= nil and data.aggregateState ~= "UNAVAILABLE" and type(data.moisture) == "number" then
             self:processFieldStress(field, fieldId, data.moisture, hours)
         end
-        -- If field not in map this tick, skip silently — map will be rebuilt on next lateInitialize
+        -- If field not in map this tick, skip silently : map will be rebuilt on next lateInitialize
     end
     self._growthDisabledThisHour = nil
-    -- Decision 1: publish every field once an hour, also outside its window and with
+    -- publish every field once an hour, also outside its window and with
     -- no reading this hour, so a field that is sold shows no loss and a field that is
     -- bought shows its window's loss again within the hour (the owner-change message
     -- does it at once where the engine sends it).
@@ -486,7 +486,7 @@ function CropStressModifier:getDroughtLoss(fieldId)
     return math.min(cap, d / math.max(tp, CropStressModifier.TP_FLOOR_MM))
 end
 
---- Decision 1 (2026-12-07, #263 with part D): false when the field's farmland has
+--- #263 with part D: false when the field's farmland has
 --- no owning farm (mission or NPC land, stored as farm 0). Such land shows no loss
 --- and takes no cut, but its sums still run, so a field sold in a drought and
 --- bought back (or an NPC field bought mid-window) carries the whole window's loss.
@@ -502,7 +502,7 @@ function CropStressModifier:showsLoss(fieldId)
 end
 
 --- Part D: set the published stress (loss / cap) of one field from its sums;
---- 0 on land with no owning farm (decision 1). Server only: a client has no sums
+--- 0 on land with no owning farm . Server only: a client has no sums
 --- and reads the synced value.
 function CropStressModifier:refreshStress(fieldId)
     if not self:showsLoss(fieldId) then
@@ -546,7 +546,7 @@ end
 ---@param elapsedHours number|nil  SCS-037: hours this tick covers; part D reads
 ---  part B's span totals, so it is not used for the sums
 function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsedHours)
-    -- #263 with part D (decision 1): the sums run on every field with a crop, owned or
+    -- #263 with part D : the sums run on every field with a crop, owned or
     -- not; the crop's water is real. Mission and NPC land shows no loss and takes no
     -- cut: refreshStress publishes 0 there, and the harvest hook checks the owner.
 
@@ -561,7 +561,7 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
         if (self.fieldStress[fieldId] or 0) > 0 or self.sumTp[fieldId] ~= nil or self.forced[fieldId] then
             self:clearDrought(fieldId)
             if debug then
-                csLog(string.format("Field %d: no crop — drought sums and stress reset to 0", fieldId))
+                csLog(string.format("Field %d: no crop : drought sums and stress reset to 0", fieldId))
             end
         end
         -- Clear the last-seen crop and growth state so the next planting is fresh
@@ -571,7 +571,7 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     end
 
     -- Detect crop change: player planted a new crop after harvest.
-    -- The old fruitTypeIndex → new fruitTypeIndex transition means the sums and
+    -- The old fruitTypeIndex to new fruitTypeIndex transition means the sums and
     -- the stress of the previous crop must not carry over to the new one.
     local lastIndex = self.lastFruitTypeIndex[fieldId]
     if lastIndex ~= nil and lastIndex ~= fruitTypeIndex then
@@ -579,7 +579,7 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
         self:clearDrought(fieldId)
         if debug then
             csLog(string.format(
-                "Field %d: crop changed (fti %d → %d) — drought sums and stress reset from %.3f to 0",
+                "Field %d: crop changed (fti %d to %d) : drought sums and stress reset from %.3f to 0",
                 fieldId, lastIndex, fruitTypeIndex, prevStress
             ))
         end
@@ -750,7 +750,7 @@ function CropStressModifier:getStress(fieldId)
     return self.fieldStress[fieldId] or 0.0
 end
 
---- Decision 2: the published loss, a share of the yield (0..cap): fieldStress x the
+--- the published loss, a share of the yield (0..cap): fieldStress x the
 --- cap, the loss the harvest takes. Clients have it too (synced stress and cap).
 --- Warnings and cut-offs compare this with the LOSS_* values, so the Max Yield Loss
 --- setting does not move them.
@@ -758,7 +758,7 @@ function CropStressModifier:getLoss(fieldId)
     return self:getStress(fieldId) * self:getMaxYieldLoss()
 end
 
---- Decision 2: a loss as the consultant's risk score reads it, 0..1: the loss over
+--- a loss as the consultant's risk score reads it, 0..1: the loss over
 --- LOSS_RISK_SCALE (0.30), capped at 1. At the default cap it equals the stress.
 function CropStressModifier.lossRiskTerm(loss)
     local v = (tonumber(loss) or 0) / CropStressModifier.LOSS_RISK_SCALE
@@ -783,7 +783,7 @@ function CropStressModifier:getYieldImpactString(fieldId)
 end
 
 -- ============================================================
--- POSITION → FIELD ID HELPER
+-- POSITION to FIELD ID HELPER
 -- FS25 confirmed pattern: g_farmlandManager:getFarmlandAtWorldPosition(x, z)
 -- returns the farmland object; farmland.id is the field identifier.
 -- (field:containsPoint() does not exist in FS25.)
@@ -801,13 +801,13 @@ end
 --
 -- FS25 harvest flow (confirmed from SDK):
 --   Cutter:processCutterArea(workArea, dt)
---     → calls FSDensityMapUtil.cutFruitArea  (removes crop from density map)
---     → calls g_currentMission:getHarvestScaleMultiplier(...)
---     → stores: spec.workAreaParameters.lastMultiplierArea += area * multiplier
+--     to calls FSDensityMapUtil.cutFruitArea  (removes crop from density map)
+--     to calls g_currentMission:getHarvestScaleMultiplier(...)
+--     to stores: spec.workAreaParameters.lastMultiplierArea += area * multiplier
 --   Combine reads lastMultiplierArea each update and calls addFillUnitFillLevel
 --
 -- We hook processCutterArea and scale lastMultiplierArea by our stress keep-factor.
--- This is equivalent to reducing yield — the combine receives less grain per pass.
+-- This is equivalent to reducing yield : the combine receives less grain per pass.
 --
 -- HarvestingMachine does NOT exist in FS25. setFillUnitFillLevel does NOT exist.
 -- ============================================================
@@ -925,7 +925,7 @@ local function makeWrapper(chainFn)
         end
 
         -- A mission or NPC field has no owning farm and cannot be irrigated,
-        -- so a harvest there must never take the drought yield cut (R-87). Read
+        -- so a harvest there must never take the drought yield cut. Read
         -- at the cut, so land sold since the last stress hour takes no cut either.
         if g_cropStressManager.isFarmlandPlayerOwned ~= nil
            and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
@@ -964,7 +964,7 @@ local function makeWrapper(chainFn)
             if not CropStressModifier._loggedFirstReduction or g_cropStressManager.debugMode then
                 CropStressModifier._loggedFirstReduction = true
                 csLog(string.format(
-                    "Harvest field %d: stress=%.2f → yield reduced by %.0f%% (area %.1f → %.1f)",
+                    "Harvest field %d: stress=%.2f to yield reduced by %.0f%% (area %.1f to %.1f)",
                     fieldId, stress, (1.0 - keepFactor) * 100,
                     added, added * keepFactor
                 ))
@@ -1170,7 +1170,7 @@ function CropStressModifier.mowerKeepFor(fruitTypeIndex, x, z)
     local fieldId = CropStressModifier.getFieldIdAtPosition(x, z)
     if fieldId == nil then return 1, "no farmland resolved at the cut" end
     -- A mission or NPC field has no owning farm and cannot be irrigated, so a cut there
-    -- takes no loss (R-87, R-99); the same check as the cutter's. It is read at the cut, so
+    -- takes no loss; the same check as the cutter's. It is read at the cut, so
     -- land sold since the last hour takes no loss either (the published value follows
     -- the owner each hour, but a cut can come first).
     if mgr.isFarmlandPlayerOwned ~= nil
@@ -1358,7 +1358,7 @@ function CropStressModifier:setRWEMultiplier(multiplier)
     self.rweMultiplier = multiplier or 1.0
 end
 
--- Set maximum yield loss from settings. Part D (decision D-3): the cap is a
+-- Set maximum yield loss from settings. Part D: the cap is a
 -- ceiling on the loss, not a slope. On the server, once the saved sums are
 -- restored, a changed cap recomputes every field's published stress (loss / cap),
 -- so keep = 1 - loss is the same at every cap below the loss. A client only

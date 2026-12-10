@@ -2,8 +2,8 @@
 -- CsPDAScreen
 -- InGameMenu (PDA) page for Seasonal Crop Stress.
 -- Two tabs:
---   Overview  — farm-wide moisture / stress stats
---   Irrigation — field triage list sorted by moisture asc
+--   Overview  : farm-wide moisture / stress stats
+--   Irrigation : field triage list sorted by moisture asc
 --
 -- Pattern: mirrors FS25_SoilFertilizer SoilPDAScreen.lua /
 --          FS25_MarketDynamics MDMMarketScreen.
@@ -92,13 +92,13 @@ local function getMgr()
 end
 
 local function getCropName(fruitTypeIndex)
-    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return "—" end
+    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return ":" end
     local ft = g_fruitTypeManager and g_fruitTypeManager:getFruitTypeByIndex(fruitTypeIndex)
     if ft and ft.name then
         local name = ft.name
         return name:sub(1,1):upper() .. name:sub(2):lower()
     end
-    return "—"
+    return ":"
 end
 
 local function getMoistureColor(moisture)
@@ -165,7 +165,7 @@ function CsPDAScreen:onClickHelp()
     CsDialogLoader.show("CsHelpDialog")
 end
 
--- Wire SmoothList datasource/delegate (MDM pattern — must be done after loadGui)
+-- Wire SmoothList datasource/delegate (MDM pattern : must be done after loadGui)
 function CsPDAScreen:onGuiSetupFinished()
     CsPDAScreen:superClass().onGuiSetupFinished(self)
 
@@ -183,19 +183,19 @@ end
 
 function CsPDAScreen.register(modDir)
     -- Greenfield RF Esc door owns the Esc tab when it actually exists.
-    -- RfEscBootstrap ~= nil only means the class was sourced — NOT that the door is live.
+    -- RfEscBootstrap ~= nil only means the class was sourced : NOT that the door is live.
     if RfEscBootstrap ~= nil and CsRfPdaGuest ~= nil and type(CsRfPdaGuest.tryRegister) == "function" then
         CsRfPdaGuest.tryRegister()
     end
     if g_inGameMenu ~= nil and g_inGameMenu.menuRealisticFarming ~= nil then
-        print("[CropStress] CsPDAScreen: RF Esc door present — skipping legacy menuCropStress inject")
+        print("[CropStress] CsPDAScreen: RF Esc door present : skipping legacy menuCropStress inject")
         _pendingRegistration = false
         return
     end
     if CsPDAScreen._performRegistration(modDir) then return end
     _pendingRegistration = true
     _pendingModDir       = modDir
-    print("[CropStress] CsPDAScreen: deferred registration — InGameMenu not ready yet")
+    print("[CropStress] CsPDAScreen: deferred registration : InGameMenu not ready yet")
 end
 
 function CsPDAScreen._attemptDeferredRegister(dt)
@@ -220,7 +220,7 @@ function CsPDAScreen._performRegistration(modDir)
         CsRfPdaGuest.tryRegister()
     end
     if g_inGameMenu.menuRealisticFarming ~= nil then
-        print("[CropStress] CsPDAScreen: RF Esc door present — skipping legacy inject")
+        print("[CropStress] CsPDAScreen: RF Esc door present : skipping legacy inject")
         return true
     end
 
@@ -350,7 +350,7 @@ function CsPDAScreen.toggle()
         CsPDAScreen._ensureDeepPageInjectable(inGameMenu, screen)
     end
 
-    -- Navigate to our page — works from map view and gameplay (MDM: goToPage pattern)
+    -- Navigate to our page : works from map view and gameplay (MDM: goToPage pattern)
     g_gui:showGui("InGameMenu")
     if type(inGameMenu.goToPage) == "function" then
         inGameMenu:goToPage(screen)
@@ -411,7 +411,7 @@ function CsPDAScreen:_rebuildData()
     if irrMgr and irrMgr.systems then
         for sysId, sys in pairs(irrMgr.systems) do
             if sys.coveredFields then
-                -- coveredFields is an array of farmland ids — iterate values, not keys.
+                -- coveredFields is an array of farmland ids : iterate values, not keys.
                 for _, fid in ipairs(sys.coveredFields) do
                     if coveredFields[fid] == nil then
                         coveredFields[fid] = sysId
@@ -583,7 +583,7 @@ function CsPDAScreen:_rebuildStats()
     if irrMgr and irrMgr.systems then
         for _, sys in pairs(irrMgr.systems) do
             if sys.coveredFields then
-                -- coveredFields is an array of farmland ids — iterate values, not keys.
+                -- coveredFields is an array of farmland ids : iterate values, not keys.
                 for _, fid in ipairs(sys.coveredFields) do
                     coveredFields[fid] = true
                 end
@@ -679,7 +679,7 @@ function CsPDAScreen:_rebuildStats()
 
     if self.statsAvgStress then
         self.statsAvgStress:setText(string.format("%.0f%%", avgStress * 100))
-        -- Decision 2: the colour reads the mean loss (yieldLoss = avgStress x cap), so the
+        -- the colour reads the mean loss (yieldLoss = avgStress x cap), so the
         -- Max Yield Loss setting does not move it: red above 15 %, yellow above 6 %
         -- (stress 0.5 and 0.2 at the default cap 0.30).
         setColor(self.statsAvgStress, yieldLoss > CropStressModifier.LOSS_PDA_CRITICAL and COLOR_CRITICAL
@@ -765,7 +765,7 @@ function CsPDAScreen:_populateIrrigationCell(index, cell)
     if strEl then
         local stressPct = math.floor(row.stress * 100)
         strEl:setText(stressPct .. "%")
-        -- Decision 2: the colour reads the loss (stress x cap), whatever the Max Yield
+        -- the colour reads the loss (stress x cap), whatever the Max Yield
         -- Loss setting: red from 15.3 %, yellow from 6.3 % of the yield (the old test,
         -- floor(stress x 100) > 50 or > 20, was stress 0.51 and 0.21 at cap 0.30).
         local sm = getMgr() ~= nil and getMgr().stressModifier or nil
@@ -803,7 +803,7 @@ function CsPDAScreen:onClickIrrigationRow(item)
     end
 end
 
--- ── Mouse event — tab hit testing (MDM pattern) ──────────
+-- ── Mouse event : tab hit testing (MDM pattern) ──────────
 
 function CsPDAScreen:mouseEvent(posX, posY, isDown, isUp, button, eventUsed)
     if isDown and button == Input.MOUSE_BUTTON_LEFT then
@@ -887,7 +887,7 @@ end
 
 function CsPDAScreen:onOpen()
     CsPDAScreen:superClass().onOpen(self)
-    -- Re-register footer buttons each open — FS25 clears them on page switch.
+    -- Re-register footer buttons each open : FS25 clears them on page switch.
     self:setMenuButtonInfo(self.menuButtonInfo)
     self.refreshTimer = 0
     self._deferredReload        = true  -- retry until field data arrives (issue #83)
@@ -921,7 +921,7 @@ function CsPDAScreen:onFrameUpdate(dt)
 
     -- Retry loop for dedi clients: keep rebuilding every 500 ms until field data
     -- appears (enumerateFields fires in installFieldReadyUpdater, which waits for
-    -- isMissionStarted — on dedi this can take several seconds after onOpen).
+    -- isMissionStarted : on dedi this can take several seconds after onOpen).
     -- Also re-pushes menu buttons so our labels win over any other mod that injects on open.
     -- Stops after 30 attempts (~15 s) to avoid spinning forever if something is broken.
     if self._deferredReload then

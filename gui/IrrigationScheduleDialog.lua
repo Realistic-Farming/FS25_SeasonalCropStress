@@ -5,7 +5,7 @@
 -- Pattern: CsDialogLoader / NPCFavor 3-layer button pattern (FS25 v1.16)
 --   • CsDialogLoader creates instance + calls g_gui:loadGui()
 --   • onCreate() ONLY calls superClass().onCreate(self) in pcall
---     → FS25 auto-wires all id= elements into self.*
+--     to FS25 auto-wires all id= elements into self.*
 --   • setSystemId(id) called BEFORE g_gui:showDialog() via CsDialogLoader
 --   • onOpen() calls super then populates from pre-set self.systemId
 --   • onClose() calls super for cleanup
@@ -14,7 +14,7 @@
 --   Bitmap bg + invisible Button hit (onFocus/onLeave) + Text label
 --   applyHover() / applyDayHover() / applyTimeHover() / applyCloseHover()
 --   drive color changes on focus/leave.
---   Day buttons use color-based selected state (green=active) — no setSelected().
+--   Day buttons use color-based selected state (green=active) : no setSelected().
 --
 -- Auto-wired element names (must match id= in IrrigationScheduleDialog.xml):
 --   irrTitle, waterSourceValue, startHourText, endHourText
@@ -52,7 +52,7 @@ end
 -- ============================================================
 
 -- Called by FS25 GUI system after XML is parsed (via g_gui:loadGui).
--- ONLY calls superClass().onCreate(self) — triggers FS25 auto-wiring:
+-- ONLY calls superClass().onCreate(self) : triggers FS25 auto-wiring:
 -- every XML element with an id= is set as self[id] on this instance.
 function IrrigationScheduleDialog:onCreate()
     local ok, err = pcall(function()
@@ -153,7 +153,7 @@ function IrrigationScheduleDialog:applyCloseHover(isHovered)
     end
 end
 
--- Apply hover highlight to a day toggle button (dayIdx 1–7).
+-- Apply hover highlight to a day toggle button (dayIdx 1-7).
 -- Selected days use a distinct green color scheme.
 function IrrigationScheduleDialog:applyDayHover(dayIdx, isHovered)
     local bgElem  = self["btnDay" .. dayIdx .. "Bg"]
@@ -251,7 +251,7 @@ end
 function IrrigationScheduleDialog:syncDayButtons(system)
     for i = 1, 7 do
         self.daySelected[i] = system.schedule.activeDays[i] == true
-        -- Color-based selected state (no setSelected — 3-layer emptyPanel hit target)
+        -- Color-based selected state (no setSelected : 3-layer emptyPanel hit target)
         local bgElem  = self["btnDay" .. i .. "Bg"]
         local txtElem = self["btnDay" .. i .. "Text"]
         if bgElem then
@@ -423,7 +423,7 @@ function IrrigationScheduleDialog:updateCoveredFields(system)
         local labelStr = type(moisture) == "number"
             and string.format("Field %d · %s  %d%%", fieldId, cropName, math.floor(moisture * 100))
             or string.format("Field %d · %s", fieldId, cropName)
-        -- Decision 2: the "!" reads the loss, above 6 % of the yield (stress 0.2 at
+        -- the "!" reads the loss, above 6 % of the yield (stress 0.2 at
         -- the default cap 0.30), whatever the Max Yield Loss setting.
         local cap = (g_cropStressManager ~= nil and g_cropStressManager.stressModifier ~= nil)
             and g_cropStressManager.stressModifier:getMaxYieldLoss() or CropStressModifier.MAX_YIELD_LOSS
