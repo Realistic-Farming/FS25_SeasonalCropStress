@@ -356,6 +356,12 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
         setInt(root .. "#moistureRevision", soilSystem.moistureRevision or 1)
         -- SCS-273: the values above are millimetre-model values.
         setString(root .. "#waterModel", SaveLoadHandler.WATER_MODEL)
+        -- Part C: the map's snow pack and frost index.
+        local winter = self.manager.winterWater
+        if winter ~= nil then
+            setFloat(root .. "#snowWaterMm", winter.snowWaterMm)
+            setFloat(root .. "#frostIndex", winter.frostIndex)
+        end
         if soilSystem._lastSettledDay ~= nil then
             setInt(root .. "#lastSettledDay", soilSystem._lastSettledDay)
         end
@@ -588,6 +594,8 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
 
     snap.moistureRevision = getInt(root .. "#moistureRevision", nil)
     snap.waterModel       = getString(root .. "#waterModel", nil)
+    snap.snowWaterMm      = getFloat(root .. "#snowWaterMm", nil)
+    snap.frostIndex       = getFloat(root .. "#frostIndex", nil)
     snap.lastSettledDay   = getInt(root .. "#lastSettledDay", nil)
     snap.saveGeneration   = getInt(root .. "#saveGeneration", nil)
     local pendingPacked = getString(root .. "#mapWaterPending", nil)
@@ -690,6 +698,10 @@ function SaveLoadHandler:buildStateTable()
         -- carried only once seeded (nil otherwise, mirroring the XML path).
         out.moistureRevision = soilSystem.moistureRevision or 1
         out.waterModel = SaveLoadHandler.WATER_MODEL   -- SCS-273
+        local winter = self.manager.winterWater         -- part C
+        if winter ~= nil then
+            out.snowWaterMm, out.frostIndex = winter.snowWaterMm, winter.frostIndex
+        end
         if soilSystem._lastSettledDay ~= nil then
             out.lastSettledDay = soilSystem._lastSettledDay
         end
@@ -1668,6 +1680,10 @@ function SaveLoadHandler:restoreMissionWater(ctx)
         end
     end
     local snap = (source ~= nil and self._staged ~= nil) and self._staged[source] or {}
+    -- Part C: the snow pack and frost index of the same surface as the field rows.
+    if self.manager.winterWater ~= nil then
+        self.manager.winterWater:restore(source ~= nil and self._staged ~= nil and self._staged[source] or nil)
+    end
     result.source = source
 
     -- RSF-F245/F247: clear the per-load record, restored values and carrier record.

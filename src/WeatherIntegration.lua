@@ -831,6 +831,8 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
         seasonRainMm = rainPerRainHour * baseRainProb
     elseif seasonWetShare ~= nil and seasonWetShare > 0 then
         rainPerRainHour = seasonRainMm / seasonWetShare
+    else
+        rainPerRainHour = 0   -- a season with no rain slots rains no water
     end
 
     -- Irrigation contribution (assumes currently active systems keep running):
@@ -875,6 +877,13 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
     local projections = {}
     local water = WaterBalance.valueToMm(current, soil)
 
+    -- Part C: the season's snow water from the map's table, the pack's melt, and
+    -- the frozen state held as it is now.
+    local winter = self.manager ~= nil and self.manager.winterWater or nil
+    local stats = winter ~= nil and winter:getSeasonStats(season) or nil
+    local pack = winter ~= nil and winter.snowWaterMm or 0
+    local frozen = winter ~= nil and winter:isFrozen()
+
     for day = 1, days do
         local rainPerHour
 
@@ -904,15 +913,26 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
         -- One game day is 24 x f real hours of rain, irrigation, water use and
         -- drainage, in the hourly path's order (WaterBalance.stepColumn).
         local inMm = rainPerHour * 24 * f + irrigMmPerGameHour * 24
-        local tp, ep, few = WaterBalance.potentials(et0PerRealDay * f, crop.kcb, crop.h, 1.0, 1.0, false, false)
+        local covered = false
+        if winter ~= nil then
+            local realHours = 24 * f
+            pack = pack + (stats ~= nil and stats.packMm or 0) * realHours
+            pack = math.max(0, pack - WinterWater.PACK_LOSS_MM_PER_DAY * realHours / 24)
+            local melt = math.min(pack,
+                WinterWater.MELT_MM_PER_C_DAY / 24 * (stats ~= nil and stats.meltDeg or 0) * realHours)
+            pack = pack - melt
+            covered = pack > WinterWater.COVER_ABOVE_MM
+            inMm = inMm + melt + (stats ~= nil and stats.rainMm or 0) * realHours
+        end
+        local tp, ep, few = WaterBalance.potentials(et0PerRealDay * f, crop.kcb, crop.h, 1.0, 1.0, covered, frozen)
         local p = WaterBalance.adjustedP(crop.p, (tp + ep) / f)
-        de = math.max(0, de - (inMm - dripMmPerGameHour * 24))
+        if not frozen then de = math.max(0, de - (inMm - dripMmPerGameHour * 24)) end
         local e
         e, de = WaterBalance.evaporateIntegrated(ep, de, soil.rewMm, soil.tewMm, few)
         local limit = WaterBalance.rootZoneLimit(soil, p, crop.deep)
         local parts
         water, parts = WaterBalance.stepColumn(water, { inMm = inMm, e = e, tp = tp, limit = limit, lower = lowerMm,
-            deep = crop.deep, soil = soil, realHours = 24 * f })
+            deep = crop.deep, soil = soil, realHours = 24 * f, frozen = frozen })
         lowerMm = WaterBalance.fillLower(lowerMm, parts.lowerDraw, parts.drain, soil)
         projections[day] = WaterBalance.mmToValue(water, soil)
     end
