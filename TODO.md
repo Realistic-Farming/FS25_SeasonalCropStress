@@ -277,5 +277,5 @@
 - [x] The `forage_mower_loss` gate row is removed: the mower loss ships live (R-106, 2026-12-10).
 - [x] #264 must ship with this: merged 2026-12-10 (`cec76fd`).
 - [x] #263: merged 2026-12-09; the land gate is now in `mowerKeepFor` (checked at the cut).
-- [ ] Alfalfa and clover: add them to `MOWER_FORAGE` once Tyson answers #277 decision 2 (grass only until the water model, or now).
+- [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check on the water model (#277 decision 2).
 - [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).
