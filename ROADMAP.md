@@ -249,6 +249,22 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [~] Not proved: multiplayer, a dedicated server (the gun is found by its i3d mapping, which the server loads; offline test only), an 8 km map (20 m cells; offline test only).
 - [ ] Known, not in this change: the field value is the mean of the cells that exist, not of the field's ground, so the cells under one Rainstar set the value of a flat field. While the player sleeps, one Rainstar tick empties the tank.
 
+## 2026-12-09: stress resets when the next crop or regrowth starts
+
+- [x] The hourly accrual remembers the growth state it last read on each field. Stress clears when the field leaves a cut, rolled-cut or withered state for a lower state: the next crop sown on the stubble, or grass regrowing after a cut. A new crop type and bare ground already cleared it and still do.
+- [x] Every other drop keeps the stress. Sugar beet and potato go from their prepared state down to their cut state while they are harvested (sugar beet 11 to 10, potato 9 to 8), and the base game knocks uncut harvest-ready grass back from 4 to 3 in late autumn. Neither starts a new crop.
+- [x] The stress stays on the stubble until the next sowing, the regrowth or bare ground, so every pass of one harvest takes the same yield cut. The HUD and PDA show the old crop's stress on the stubble until then.
+- [~] Known limits: the mod reads one point of each field, so a grass field mowed in parts across a growth period resets when that point regrows (#278). The remembered state is not saved, so a crop sown on the stubble before the first hourly read after a load keeps the old stress.
+- The in-game check is the TESTING row for this change.
+
+## 2026-12-06: a combine header loaded from the savegame takes the drought loss (#271)
+
+- [x] A header that the savegame loads now takes the drought yield loss, the same as a header bought or spawned after the start. Before, the hook never reached the pointer that the work area of a saved header calls, so after one save and reload no header of the player took the loss.
+- [x] One cut pass takes the loss one time, also with more than one wrapper of this mod in the chain, and with another mod's wrapper on the same pointer.
+- [x] Tests: new bar `SCS-271-saved_header_harvest_entry_test.lua`, 23 of 23 (development passes 9 and fails 13; one group stops there); battery `tools/test/mutate_scs271_saved_header.py`, 8 of 8 killed; full suite 3516 assertions, 0 failed, 87 files.
+- [x] In game (FS25 1.25.1.0, single player, stress forced to 1.0 on the test segment): on `development` the saved header kept its full yield (stressed/control 1.012, no wrapper pass) while a spawned header gave 0.714 and a header bought in the shop 0.702; on this branch the saved header gave 0.739, spawned 0.728, bought 0.746 (expected 0.70); a second harvest after this build saved and loaded again gave 0.724; with Soil Fertilizer on 0.724, 0.691 and 0.758. The log has one reduction line per cut pass. A test-only build that cuts twice gave 0.496, and the check failed it. StockGuard refused to load in the test save, so it is not tested in game.
+- [~] Not proved: multiplayer, a contract harvest (merge #263 first or with this), a second savegame in one game process, StockGuard in game.
+
 ## 2026-12-03: heat and frost stress at sensitive growth stages (#248)
 
 - [x] Heat and frost now cost yield next to drought. Heat builds up at flowering from the measured temperature, at half rate on wet ground. Frost builds up after 2 hours in a row at or below the threshold of the current stage. The harvest keeps `max(1 - Max Yield Loss, drought keep x heat keep x frost keep)`, so Max Yield Loss stays the maximum combined loss. No temperature reading gives no heat or frost stress.
