@@ -66,7 +66,7 @@ Wheat, barley and maize also take heat and frost stress, next to drought:
 
 - **Heat** builds up at flowering in hot hours. For wheat and barley it starts above 30 °C and gets to the full rate at 34 °C. For maize it starts at 35 °C, at the full rate. When the soil moisture is above the moisture threshold of the crop in the table above, heat builds up at half rate.
 - **Frost** builds up when the temperature stays at or below the frost threshold of the current growth stage for 2 hours in a row. The first cold hour costs nothing. The thresholds go from -11 °C (wheat and barley at tillering) to -2 °C (the later stages of wheat and barley, and all of the maize stages that take frost). The other stages take no frost stress.
-- When the game gives no temperature reading, no heat or frost stress builds up. An hour that you skip (sleep, a time skip) adds no heat or frost stress.
+- When the game gives no temperature reading, no heat or frost stress builds up. A tick that covers more than one game hour (a time skip) counts as one observed hour, and sleeping still ticks hour by hour, so heat and frost build up during sleep.
 - Each of heat and frost costs at most 30% of the yield. At harvest, the three stresses multiply, and **Max Yield Loss** caps the combined loss.
 
 Other crops take no heat or frost stress. On a map that gives a crop other growth-stage names, that crop can take less heat or frost stress, or none.

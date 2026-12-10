@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """#248 heat and frost stress: does the bar catch the wrong fixes?
 
-51 mutants, each a plausible wrong version, and each must send SCS-248-heat_frost_stress_spec_test.lua RED:
+57 mutants, each a plausible wrong version, and each must send SCS-248-heat_frost_stress_spec_test.lua RED:
 
   M1  heat wet factor inverted                                    heat on wet ground is not halved
   M2  heat ignores the flowering span                             heat builds at any stage
@@ -55,6 +55,12 @@
   M49  heat and frost read the held field.fieldState (#256)       a player's field keeps the stage of the load
   M50  an unreadable point reads as the held state               a failed live read falls back to the stale crop
   M51  the temperature path reads the stage from the held state  crop live, stage stale
+  M52  the restart reset leaves heat and frost                    a new crop sown on the stubble keeps the last crop's heat and frost
+  M53  the ownership gate returns before the crop tracking        NPC land never clears heat and frost (R-99)
+  M54  the harvest keep takes drought on land that is not owned   the screen and the harvest disagree on NPC land
+  M55  drought accrues on land that is not owned                  the gate is dropped
+  M56  a held drought value on unowned land is not cleared        a sold field keeps its drought
+  M57  a field that is not owned loses heat and frost with drought  land sold clears the wrong values
 
 Each mutant is a plausible wrong version of the feature: a gate dropped, a threshold off
 by one comparison, a catch-up tick that guesses, a save or sync path that drops a value,
@@ -114,7 +120,7 @@ MUTATIONS = [
     ('M6', 'catch-up tick keeps the cold run', 'CM',
      [('local run = skipped and 1 or ((self.frostHours[fieldId] or 0) + 1)', 'local run = (self.frostHours[fieldId] or 0) + 1', 1)]),
     ('M7', 'keep factor adds the losses', 'CM',
-     [('    local keep = (1.0 - self:getStress(fieldId) * maxLoss)\n        * (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS)\n        * (1.0 - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS)\n', '    local keep = 1.0 - self:getStress(fieldId) * maxLoss\n        - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS\n        - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS\n', 1)]),
+     [('    local keep = (1.0 - self:getTakenDroughtStress(fieldId) * maxLoss)\n        * (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS)\n        * (1.0 - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS)\n', '    local keep = 1.0 - self:getStress(fieldId) * maxLoss\n        - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS\n        - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS\n', 1)]),
     ('M8', 'harvest hook still skips a field with no drought stress', 'CM',
      [('if stress <= 0.01 and heat <= 0.01 and frost <= 0.01 then', 'if stress <= 0.01 then', 1)]),
     ('M9', 'harvest hook applies drought only', 'CM',
@@ -203,6 +209,18 @@ MUTATIONS = [
      [('    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', '    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)\n    if fruitTypeIndex == nil and field.fieldState then fruitTypeIndex, growthState = field.fieldState.fruitTypeIndex, field.fieldState.growthState end\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', 1)]),
     ('M51', 'the temperature path reads the stage from the held state', 'CM',
      [('    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', '    local fruitTypeIndex = CropStressModifier.readFieldCrop(field)\n    local growthState = field.fieldState and field.fieldState.growthState\n    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end\n', 1)]),
+    ('M52', 'the restart reset leaves heat and frost', 'CM',
+     [('        -- Heat and frost belong to the crop that was cut, like drought: the same reset.\n        self:_resetTemperatureStress(fieldId)\n', '', 1)]),
+    ('M53', 'the ownership gate returns before the crop tracking', 'CM',
+     [('            owned = false\n            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end\n', '            owned = false\n            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end\n            return\n', 1)]),
+    ('M54', 'the harvest keep takes drought on land that is not owned', 'CM',
+     [('       and not mgr.isFarmlandPlayerOwned(fieldId) then\n        return 0.0\n', '       and false then\n        return 0.0\n', 1)]),
+    ('M55', 'drought accrues on land that is not owned', 'CM',
+     [('    if not owned then return end\n', '', 1)]),
+    ('M56', 'a held drought value on unowned land is not cleared', 'CM',
+     [('            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end\n        end\n    end\n', '        end\n    end\n', 1)]),
+    ('M57', 'a field that is not owned loses heat and frost with drought', 'CM',
+     [('            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end\n        end\n    end\n', '            if (self.fieldStress[fieldId] or 0) ~= 0 then self:resetStress(fieldId) end\n        end\n    end\n', 1)]),
 ]
 
 

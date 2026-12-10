@@ -723,3 +723,125 @@ group("L live crop read", function()
     T.ok("L5 heat and frost never read the held field.fieldState", heldCalls == 0, heldCalls .. " reads of the held state")
     FieldState = savedFS
 end)
+
+-- =========================================================
+-- O. Restart and ownership (the review of 2026-12-10)
+--   O1-O2  a field that leaves a cut state for a lower state clears heat and frost with
+--          drought (#264), also for the same fruit sown on the stubble
+--   O3-O8  mission and NPC land (R-87, R-99): heat and frost accrue, reset and are taken
+--          there, drought is not; the screens and the harvest read one keep factor
+-- =========================================================
+group("O restart and ownership", function()
+    local wheat = fruitDesc("WHEAT")
+    wheat.getIsCut = function(_, s) return s == 10 end   -- the cut state of a harvested field
+    useFruit(1, wheat)
+    local savedFM, savedCSM = g_farmlandManager, g_cropStressManager
+    local owner = {}                                     -- farmland id -> owned
+    local function ownedMod()
+        local mod = newModifier()
+        mod.manager.isFarmlandPlayerOwned = function(id) return owner[id] == true end
+        g_farmlandManager = { farmlandMapping = {}, getFarmlandAtWorldPosition = function() return { id = 1 } end }
+        return mod
+    end
+
+    -- O1: harvested (cut state 10), then the same fruit sown again (state 1), on owned land
+    owner[1] = true
+    local mod = ownedMod()
+    mod:processFieldStress(field(1, 10), 1, WET, 1)
+    mod.fieldStress[1], mod.heatStress[1], mod.frostStress[1], mod.frostHours[1] = 0.5, 0.01, 0.2, 3
+    mod:processFieldStress(field(1, 1), 1, WET, 1)
+    T.near("O1 NAMED: same fruit sown on the stubble: drought is cleared", mod:getStress(1), 0, 1e-12)
+    T.near("O1 and heat is cleared", heat(mod, 1) or -1, 0, 1e-12)
+    T.near("O1 and frost is cleared", frost(mod, 1) or -1, 0, 1e-12)
+    T.eq("O1 and the cold-hour run", mod.frostHours[1], nil)
+
+    -- O2: a drop that is not from a cut state keeps heat and frost (uncut ripe wheat knocked back)
+    mod = ownedMod()
+    mod:processFieldStress(field(1, 7), 1, WET, 1)
+    mod.heatStress[1], mod.frostStress[1] = 0.1, 0.2
+    mod:processFieldStress(field(1, 6), 1, WET, 1)
+    T.near("O2 a drop from an uncut stage keeps heat", heat(mod, 1) or -1, 0.1, 1e-12)
+    T.near("O2 and frost", frost(mod, 1) or -1, 0.2, 1e-12)
+
+    -- O3: mission or NPC land: heat accrues, drought does not (R-99, R-87)
+    owner[1] = false
+    mod = ownedMod()
+    tempHour(mod, field(1, 7), 1, DRY, 36)
+    T.near("O3 NAMED: NPC land at wheat flowering in 36 C takes heat", heat(mod, 1) or -1, CropStressModifier.HEAT_STRESS_RATE or 0, 1e-12)
+    -- wheat's drought window is stages 3 to 5 (stage 7 is outside it): dry ground at stage 4
+    mod = ownedMod()
+    tempHour(mod, field(1, 4), 1, DRY, 20)
+    T.near("O3 and takes no drought stress on dry ground in the drought window", mod:getStress(1), 0, 1e-12)
+    owner[1] = true
+    mod = ownedMod()
+    tempHour(mod, field(1, 4), 1, DRY, 20)
+    T.ok("O3 control: the same dry hour on owned land takes drought", mod:getStress(1) > 0, "drought " .. tostring(mod:getStress(1)))
+
+    -- O4: land that is not owned clears a held drought value but keeps heat and frost
+    owner[1] = false
+    mod = ownedMod()
+    mod.fieldStress[1], mod.heatStress[1], mod.frostStress[1] = 0.4, 0.2, 0.3
+    mod:processFieldStress(field(1, 7), 1, WET, 1)
+    T.near("O4 a held drought value on land that is not owned is cleared", mod:getStress(1), 0, 1e-12)
+    T.near("O4 heat is kept", heat(mod, 1) or -1, 0.2, 1e-12)
+    T.near("O4 frost is kept", frost(mod, 1) or -1, 0.3, 1e-12)
+
+    -- O5: on land that is not owned the resets still run: no crop, and a restart
+    mod = ownedMod()
+    mod.heatStress[1], mod.frostStress[1] = 0.2, 0.3
+    mod:processFieldStress(field(0, 0), 1, WET, 1)
+    T.near("O5 NAMED: no crop on NPC land clears heat", heat(mod, 1) or -1, 0, 1e-12)
+    T.near("O5 and frost", frost(mod, 1) or -1, 0, 1e-12)
+    mod = ownedMod()
+    mod:processFieldStress(field(1, 10), 1, WET, 1)
+    mod.heatStress[1], mod.frostStress[1] = 0.2, 0.3
+    mod:processFieldStress(field(1, 1), 1, WET, 1)
+    T.near("O5 a restart on NPC land clears heat", heat(mod, 1) or -1, 0, 1e-12)
+    T.near("O5 and frost", frost(mod, 1) or -1, 0, 1e-12)
+
+    -- O6: one keep factor on every kind of land: drought counts only on owned land
+    mod = ownedMod()
+    mod.fieldStress[1], mod.heatStress[1] = 0.5, 0.5
+    owner[1] = true
+    local keepOwned = mod:getYieldKeepFactor(1)
+    owner[1] = false
+    local keepNpc = mod:getYieldKeepFactor(1)
+    T.near("O6 owned: drought 0.5 and heat 0.5 multiply (0.85 x 0.85)", keepOwned, 0.85 * 0.85, 1e-12)
+    T.near("O6 NAMED: NPC land: heat alone, 0.85", keepNpc, 0.85, 1e-12)
+    T.eq("O6 the impact string says the same", mod:getYieldImpactString(1), "-15%")
+
+    -- O7: the harvest on NPC land takes what the screen shows (heat, no drought)
+    Utils = Utils or {}
+    Utils.overwrittenFunction = Utils.overwrittenFunction or function(oldFunc, newFunc)
+        return function(self, ...) return newFunc(self, oldFunc, ...) end
+    end
+    Cutter = { processCutterArea = function(self, _wa, _dt)
+        self.spec_cutter.workAreaParameters.lastMultiplierArea = self.spec_cutter.workAreaParameters.lastMultiplierArea + 100
+        return 100, 100
+    end }
+    g_vehicleTypeManager = { types = {} }
+    getWorldTranslation = function() return 0, 0, 0 end
+    g_cropStressManager = { isInitialized = true, stressModifier = mod, isSwitchedOff = function() return false end,
+                            isFarmlandPlayerOwned = mod.manager.isFarmlandPlayerOwned }
+    local savedMission = g_currentMission
+    g_currentMission = { time = 0 }
+    CropStressModifier.harvestHookInstalled = false
+    CropStressModifier.installHarvestHook()
+    local cutter = { spec_cutter = { workAreaParameters = { lastMultiplierArea = 0 } } }
+    Cutter.processCutterArea(cutter, { start = 1 }, 16)
+    T.near("O7 NAMED: the harvest on NPC land keeps 85 of 100 (heat), the same as the screen", cutter.spec_cutter.workAreaParameters.lastMultiplierArea, 85, 1e-9)
+    owner[1] = true
+    cutter = { spec_cutter = { workAreaParameters = { lastMultiplierArea = 0 } } }
+    Cutter.processCutterArea(cutter, { start = 1 }, 16)
+    T.near("O7 the harvest on owned land keeps 72.25 of 100 (drought and heat)", cutter.spec_cutter.workAreaParameters.lastMultiplierArea, 100 * 0.85 * 0.85, 1e-9)
+
+    -- O8: NPC land with no heat and no frost is not touched (drought alone is never taken there)
+    owner[1] = false
+    mod.fieldStress[1], mod.heatStress[1], mod.frostStress[1] = 0.9, nil, nil
+    cutter = { spec_cutter = { workAreaParameters = { lastMultiplierArea = 0 } } }
+    Cutter.processCutterArea(cutter, { start = 1 }, 16)
+    T.near("O8 NPC land with drought only: the harvest is whole", cutter.spec_cutter.workAreaParameters.lastMultiplierArea, 100, 1e-9)
+
+    g_currentMission = savedMission
+    g_cropStressManager, g_farmlandManager = savedCSM, savedFM
+end)

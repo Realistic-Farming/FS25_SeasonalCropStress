@@ -463,15 +463,17 @@ end
 ---@param elapsedHours number|nil  SCS-037: hours this accrual covers (default 1)
 function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsedHours)
     -- Mission and NPC land has no owning farm, so the player cannot irrigate it. It never
-    -- accrues drought stress, and a value it was already holding (the land was sold, or a
-    -- farm was deleted) is cleared, so the PDA, the yield getter and a later buy-back all
-    -- agree. This gate sits on the drought path only (R-87, R-99).
+    -- accrues drought stress, and a drought value it was already holding (the land was
+    -- sold, or a farm was deleted) is cleared, so the PDA, the yield getter and a later
+    -- buy-back all agree. This gate sits on the drought term only (R-87, R-99): heat and
+    -- frost still accrue there, so the crop tracking and its resets below run on all land.
+    local owned = true
     if self.manager ~= nil and self.manager.isFarmlandPlayerOwned ~= nil
        and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil then
         local farmlandId = (field.farmland and field.farmland.id) or fieldId
         if farmlandId == nil or not self.manager.isFarmlandPlayerOwned(farmlandId) then
-            if (self.fieldStress[fieldId] or 0) ~= 0 then self:resetStress(fieldId) end
-            return
+            owned = false
+            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end
         end
     end
 
@@ -546,6 +548,8 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
         and CropStressModifier.isTerminalState(fruitType, lastGrowth) then
         local prevStress = self.fieldStress[fieldId] or 0
         self.fieldStress[fieldId] = 0
+        -- Heat and frost belong to the crop that was cut, like drought: the same reset.
+        self:_resetTemperatureStress(fieldId)
         if self.manager ~= nil and self.manager.debugMode then
             csLog(string.format(
                 "Field %d: growth restarted from stage %d to %d, stress reset from %.3f to 0",
@@ -554,6 +558,9 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
         end
     end
     self.lastGrowthState[fieldId] = growthState
+
+    -- Drought accrues only on land the player can irrigate (R-87, R-99).
+    if not owned then return end
 
     -- Check if in a critical growth window
     if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end
@@ -602,7 +609,8 @@ function CropStressModifier:_resetTemperatureStress(fieldId)
 end
 
 --- #248: heat and frost accrual for one field and one tick. Runs after
---- processFieldStress, which already reset the values on a crop change.
+--- processFieldStress, which already reset the values on a crop change or a restart,
+--- on every kind of land (the ownership gate there is on the drought term only).
 ---
 --- tempC is the measured temperature, or nil (then nothing accrues). The tick
 --- has one temperature reading, so a catch-up tick (elapsedHours > 1) counts as
@@ -756,6 +764,19 @@ function CropStressModifier:getFrostStress(fieldId)
     return (self.frostStress and self.frostStress[fieldId]) or 0.0
 end
 
+--- The drought stress that a harvest takes: the stored value on land the player can
+--- irrigate, 0 on mission and NPC land (R-87, R-99). Heat and frost have no such gate.
+---@return number
+function CropStressModifier:getTakenDroughtStress(fieldId)
+    local mgr = self.manager
+    if mgr ~= nil and mgr.isFarmlandPlayerOwned ~= nil
+       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
+       and not mgr.isFarmlandPlayerOwned(fieldId) then
+        return 0.0
+    end
+    return self:getStress(fieldId)
+end
+
 --- #248: the share of yield the harvest keeps, 0.0-1.0. The harvest hook,
 --- the manager's getYieldKeepFactor and getYieldImpactString all read this.
 --- Each stress has its own cap, and the three keeps multiply. The player's
@@ -764,7 +785,7 @@ end
 ---@return number
 function CropStressModifier:getYieldKeepFactor(fieldId)
     local maxLoss = self:getMaxYieldLoss()
-    local keep = (1.0 - self:getStress(fieldId) * maxLoss)
+    local keep = (1.0 - self:getTakenDroughtStress(fieldId) * maxLoss)
         * (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS)
         * (1.0 - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS)
     keep = math.max(1.0 - maxLoss, keep)
@@ -943,16 +964,11 @@ local function makeWrapper(chainFn)
             return lastArea, totalArea
         end
 
-        -- A mission or NPC field has no owning farm and cannot be irrigated,
-        -- so a harvest there must never take the drought yield cut (R-87).
-        if g_cropStressManager.isFarmlandPlayerOwned ~= nil
-           and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
-           and not g_cropStressManager.isFarmlandPlayerOwned(fieldId) then
-            diag("mission or NPC land, no yield cut", fieldId, nil)
-            return lastArea, totalArea
-        end
-
-        local stress = stressModifier:getStress(fieldId)
+        -- A mission or NPC field has no owning farm and cannot be irrigated, so a harvest
+        -- there never takes the drought yield cut (R-87). Heat and frost still apply
+        -- (R-99): getTakenDroughtStress is 0 there, and the keep factor below is the one
+        -- the screens show.
+        local stress = stressModifier:getTakenDroughtStress(fieldId)
         -- #248: heat and frost reduce yield too; skip only when all three are ~0.
         local heat  = stressModifier:getHeatStress(fieldId)
         local frost = stressModifier:getFrostStress(fieldId)

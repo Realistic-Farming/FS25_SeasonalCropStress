@@ -268,4 +268,6 @@
 - [x] In game: set growth states 13 of 13 (development 6 of 13), save and reload with StateLedger 7 of 7, one season on owned field 43 (real planter, real growth) 11 of 11.
 - [~] Owed: a multiplayer client check; a combine harvest in game.
 - [x] `README.md`: a short heat and frost section; the Max Yield Loss row names heat and frost; the `csSimulateHeat` row names heat.
-- [ ] Maintainer rulings: the stage mapping from the #248 thread; the values with no source (caps 0.30, heat rate 0.01 per hour, wet factor 0.5, frost rates); mission and NPC land with #263 (open question: do heat and frost also skip that land, as drought will with #263, or do they apply on all land, so that #263's harvest gate removes only the drought cut?). Not in this change: other crops' stage tables.
+- [ ] Maintainer rulings: the stage mapping from the #248 thread; the values with no source (caps 0.30, heat rate 0.01 per hour, wet factor 0.5, frost rates); Not in this change: other crops' stage tables.
+- [x] Mission and NPC land: heat and frost apply there (R-99). Drought alone is gated by ownership (#263): the harvest, the PDA and Soil Fertilizer's forecast read one keep factor, and the crop tracking and its resets run on all land. Answered 2026-12-05 and built 2026-12-10 after the cold review of `98f7cc5`.
+- [ ] Open for Tyson: heat and frost build up per game hour with no month-length scaling (drought is scaled by 15 / daysPerPeriod, R-89, in #260); and the -11 C wheat and barley tillering threshold applies to winter cereals that stay in state 3 from autumn to late winter.
