@@ -287,3 +287,12 @@
 - [~] In game (owed, TESTING row for this PR): set a schedule on a pivot, save, load a save in which its run-time id changed, and read the schedule back.
 - [ ] Not tested: the engine's own `getUniqueId` and XMLFile, a real StateLedger, multiplayer, and an own file and a ledger copy that disagree on one pivot.
 - [ ] Split SaveLoadHandler.lua (over 1,500 lines).
+
+## 2026-12-10: field background value for partial watering (#282)
+
+- [x] `src/SoilMoistureSystem.lua`: `_background`, `_ensureBackground`, `_zoneAggregate`, `_fieldAreaM2`, `_waterToBackground`, `_isRemoteClient`; `areaM2` per record from `field.areaHa` in `enumerateFields`; the hourly step, `_writeFieldMoisture`, `_rawWaterStore`, `materialiseRelief` and the daily spread use them. `_fallbackAggregate` is now the background (it also seeds the map base coat).
+- [x] `src/SaveLoadHandler.lua`: new `#background` attribute on the field row (own XML file) and `background` in the ledger table; an old save without it uses the saved field value (or the cell mean if no value was saved).
+- [x] Three existing assertions that pinned the old map base coat (cell mean) now pin the background (RSF-F245 G5e and S2e, scs039 delegation migrate).
+- [x] Bar 120, battery 23 of 23, full suite 4350 assertions green. A client does not overwrite the synced field value (code review).
+- [~] Owed: multiplayer; the 2 m map; in game, see the PR body.
+- [ ] Known and unchanged: `materialiseRelief` run after water landed overwrites existing cells and counts them twice (it runs once before any water in normal play).

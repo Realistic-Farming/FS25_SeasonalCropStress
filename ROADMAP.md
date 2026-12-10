@@ -291,3 +291,12 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: a new bar goes through main.lua's entry and the real save and load paths, 113 of 113 (development fails 68 of its rows); a battery of 9 mutants, all killed.
 - [~] In game (owed): the TESTING row for this PR.
 - SaveLoadHandler.lua is already over the 1,500-line file rule and this adds about 40 lines. Splitting it is its own item.
+
+## 2026-12-10: partial watering raises the field moisture by the water applied (#282)
+
+- [x] Each field with cells now has a background value for the ground that has no cell. A new cell starts from the background, ground with no cell reads it, and the field value is the mean of the cells and the background, each weighted by its area inside the field (the engine's `field.areaHa`). Before, a new cell started from the mean of the other cells and the field value was the mean of the cells alone, so one Rainstar pull or one Irrigate Now moved the field by several times the water applied.
+- [x] The hourly step, rain, snow melt, scheduled irrigation and a field-wide set move the background and every cell by the same amount. The daily spread moves water among the cells only, so the water of a strip stays in the strip. Water past the 1,000 cell cap goes to the ground with no cell, no longer to a carry that the zone store never spent.
+- [x] Old saves keep their wet cells and use the saved field value as the background. A multiplayer client with the zone store reads the field value the server sent, not its own relief cells. Units, ranges and the `getMoisture` signature do not change.
+- [x] Tests: new bar `SCS-282-field_background_entry_test.lua`, 120 assertions (on development it fails 55 rows, and all six cases of the issue table); battery `tools/test/mutate_scs282_field_background.py`, 23 of 23 killed; full suite 4350 assertions, 0 failed, 97 files.
+- [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
+- [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
