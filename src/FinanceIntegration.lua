@@ -113,8 +113,12 @@ function FinanceIntegration:chargeHourlyCosts(elapsedHours, planOrServed)
             if system.placeable ~= nil and type(system.placeable.getOwnerFarmId) == "function" then
                 farmId = system.placeable:getOwnerFarmId()
             end
+            -- SCS-273: the hourly price is per running REAL hour; a game hour runs
+            -- f real hours, so the charge is x f (the same money per real month at
+            -- every month length, and the same clock as the water).
             if farmId and farmId ~= 0 then
-                self:deductFundsVanilla((effCost or (system.operationalCostPerHour or 0)) * chargeHours, farmId)
+                local f = (WaterBalance ~= nil) and WaterBalance.currentTimeFactor() or 1
+                self:deductFundsVanilla((effCost or (system.operationalCostPerHour or 0)) * f * chargeHours, farmId)
             end
         end
     end

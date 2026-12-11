@@ -5,7 +5,7 @@
 -- Pattern: CsDialogLoader / NPCFavor 3-layer button pattern (FS25 v1.16)
 --   • CsDialogLoader creates instance + calls g_gui:loadGui()
 --   • onCreate() ONLY calls superClass().onCreate(self) in pcall
---     → FS25 auto-wires all id= elements into self.*
+--     to FS25 auto-wires all id= elements into self.*
 --   • onOpen() calls super then calls refreshContent() (reads live data)
 --   • onClose() calls super for cleanup
 --
@@ -47,7 +47,7 @@ end
 -- ============================================================
 
 -- Called by FS25 GUI system after XML is parsed (via g_gui:loadGui).
--- ONLY calls superClass().onCreate(self) — triggers FS25 auto-wiring.
+-- ONLY calls superClass().onCreate(self) : triggers FS25 auto-wiring.
 function CropConsultantDialog:onCreate()
     local ok, err = pcall(function()
         CropConsultantDialog:superClass().onCreate(self)
@@ -177,12 +177,19 @@ function CropConsultantDialog:buildFieldList()
         soilSystem:refreshForPublication()
     end
     local function riskEntry(fieldId, data)
-        local stress = g_cropStressManager:getStress(fieldId)
+        -- getStress answers nil while SCS is switched off (row 269): no stress, so the
+        -- block merge below can compare members.
+        local stress = g_cropStressManager:getStress(fieldId) or 0
         if data.aggregateState == "UNAVAILABLE" or type(data.moisture) ~= "number" then
             return { fieldId = fieldId, moisture = nil, stress = stress, risk = nil, unavailable = true }
         end
         local moisture = data.moisture
-        return { fieldId = fieldId, moisture = moisture, stress = stress, risk = stress * 0.6 + (1 - moisture) * 0.4 }
+        -- the stress term is the loss over 0.30 (the stress at the default
+        -- cap), so the Max Yield Loss setting does not reorder the list.
+        local cap = stressModifier ~= nil and stressModifier:getMaxYieldLoss() or CropStressModifier.MAX_YIELD_LOSS
+        local loss = stress * cap
+        return { fieldId = fieldId, moisture = moisture, stress = stress,
+                 risk = CropStressModifier.lossRiskTerm(loss) * 0.6 + (1 - moisture) * 0.4 }
     end
     -- Entries with a risk sort by risk, highest first; entries with no risk sort
     -- after every entry that has one. Ties order by field id.
@@ -336,7 +343,7 @@ function CropConsultantDialog:buildRecommendation()
     end
 
     if soilSystem == nil or soilSystem.fieldData == nil or (anyField and worst == nil) then
-        self.recommendText:setText("—")
+        self.recommendText:setText(":")
         return
     end
 
@@ -352,6 +359,13 @@ function CropConsultantDialog:buildRecommendation()
         table.insert(lines, t("cs_rec_warning", worst.fieldId, worst.moisture * 100))
     else
         table.insert(lines, t("cs_rec_ok"))
+    end
+    -- SCS-274: the line above judges the top layer; a deep-rooted crop at Ks 1
+    -- is still supplied from the subsoil.
+    local subsoil = CropConsultant ~= nil and CropConsultant.subsoilSupplyingText ~= nil
+        and CropConsultant.subsoilSupplyingText(g_cropStressManager, worst.fieldId, worst.moisture) or nil
+    if subsoil ~= nil then
+        table.insert(lines, subsoil)
     end
 
     if weatherInteg ~= nil then

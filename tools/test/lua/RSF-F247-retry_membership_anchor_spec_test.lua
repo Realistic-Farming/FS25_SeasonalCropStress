@@ -1,4 +1,4 @@
---!load: src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/SaveLoadHandler.lua, src/IrrigationManager.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/SaveLoadHandler.lua, src/IrrigationManager.lua
 -- RSF-F247 v0.5 items 2, 5, 7, 8 and 9 on the pixel-grid engine.
 -- Groups: C two-source collection and partial entries, R retry doors B and C and
 -- the fingerprint reopen, B membership doors, A member anchor (with the irrigation
@@ -211,7 +211,7 @@ group("R retry doors", function()
     g_server = nil
     T.eq("R6a door C on a client drops nothing", sys:_retryRefusedGeometry(53), 0)
     T.eq("R6b the entry stays", sys._fieldVerts[7] ~= nil, true)
-    local weather = { getHourlyEvapMultiplier = function() return 0 end, getHourlyRainAmount = function() return 0 end }
+    local weather = { getRainMm = function() return 0 end, getSpanReferenceEt = function() return 0 end }
     local hsys = F245H.newSystem()
     hsys._fieldVerts = { [7] = { n = 0, refusedAt = 1 } }
     g_currentMission.environment = { currentDay = 3, currentMonotonicDay = 2, currentHour = 5, daysPerPeriod = 1 }

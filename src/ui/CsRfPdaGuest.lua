@@ -12,7 +12,7 @@
 
 CsRfPdaGuest = CsRfPdaGuest or {}
 
--- Capture at source() time — (SeasonalCropStressModDirectory or g_currentModDirectory) is often nil at deferred/map-load callbacks.
+-- Capture at source() time : (SeasonalCropStressModDirectory or g_currentModDirectory) is often nil at deferred/map-load callbacks.
 local MOD_DIR = (SeasonalCropStressModDirectory or g_currentModDirectory)
 local CS_RF_MOD_NAME = (SeasonalCropStressModName or g_currentModName)
 local PANEL_ID = "seasonalCropStress"
@@ -53,7 +53,7 @@ local function getMgr()
     return g_cropStressManager
 end
 
---- RSF-F357 section 9a: the consultant line for a PDA surface, from the copied
+--- RSF-F357 the wrong buildsa: the consultant line for a PDA surface, from the copied
 --- identity view. READY: the proved trust through `fmtKey` (plus a short note when
 --- an old scalar is kept aside). WAITING, OLD_HOST, CONFLICT: the availability's
 --- own explanation. ABSENT (no host) or no view: nil, so the surface prints nothing.
@@ -192,7 +192,7 @@ function CsRfPdaGuest.computeGlanceStats()
             irrigatedCount = irrigatedCount + 1
         end
 
-        -- Owned count: field id → farmland.id → getFarmlandOwner (match buildFieldRows).
+        -- Owned count: field id to farmland.id to getFarmlandOwner (match buildFieldRows).
         local field = fieldById[fid]
         local fl = field and field.farmland
         local farmlandId = fl and fl.id
@@ -266,6 +266,19 @@ local function isFieldCovered(fieldId)
     return false
 end
 
+--- SCS-274 (part B, row 9): the crop's critical moisture is part B's stress
+--- point (getStressPoint) once the field has had a part B hour. A field with a Ks
+--- and no stress point has no top value that stresses its crop (a deep-rooted
+--- crop on a full lower layer): no threshold. Before any part B value, the
+--- crop's display threshold 0.8 x (1 - p) (part D).
+local function criticalMoistureFor(mgr, fieldId, cropName)
+    local point = type(mgr.getStressPoint) == "function" and mgr:getStressPoint(fieldId) or nil
+    if type(point) == "number" then return point end
+    local ks = type(mgr.getKs) == "function" and mgr:getKs(fieldId) or nil
+    if type(ks) == "number" then return nil end
+    return CropStressModifier.displayCriticalMoisture(cropName)
+end
+
 --- Sensitive growth window + moisture threshold from CropStressModifier.CROP_WINDOWS.
 --- Returns inWindow, criticalMoisture, hasCrop, growthState.
 --- hasCrop is nil when the point cannot be read: unknown, not "no crop".
@@ -298,10 +311,10 @@ local function getSensitiveWindowInfo(fieldId)
     end
     local growthState = liveGrowthState or 0
     if growthState == 0 then
-        return false, window.criticalMoisture, true, growthState
+        return false, criticalMoistureFor(mgr, fieldId, ft.name), true, growthState
     end
     local inWindow = CropStressModifier.isInCriticalWindow(ft.name, growthState)
-    return inWindow, window.criticalMoisture, true, growthState
+    return inWindow, criticalMoistureFor(mgr, fieldId, ft.name), true, growthState
 end
 
 --- One first-action tip for the selected field (Samantha ladder + George APIs).
@@ -393,8 +406,10 @@ function CsRfPdaGuest.buildNextStepLine(fieldId, memberIds)
         tip = tr("cs_rf_pda_next_window",
             "Sensitive growth window - keep this field watered so stress does not climb.")
 
-    -- Priority 3: High accumulated stress / meaningful yield impact
-    elseif meaningfulLoss and stress >= 0.05 then
+    -- Priority 3: High accumulated stress / meaningful yield impact. the
+    -- loss (1 - keep), 1.5 % of the yield (stress 0.05 at the default cap 0.30), so the
+    -- Max Yield Loss setting does not move the tip.
+    elseif meaningfulLoss and (1.0 - keep) >= CropStressModifier.LOSS_PDA_TIP then
         color = COLOR_WARNING
         local lossLabel = impactStr
         if lossLabel == nil or lossLabel == "0%" then
@@ -463,7 +478,7 @@ end
 --- Keys are farmland ids (CropStressManager.fieldById / coveredFields contract).
 --- BUILD 19:23: rows are GPS-outline blocks from the Soil merge bridge (one row per helper
 --- outline, Montana 86-87 is one row); Soil absent = one row per farmland id.
---- Spectator (farmId nil/0) returns empty rows — never default to farm 1.
+--- Spectator (farmId nil/0) returns empty rows : never default to farm 1.
 ---@return table
 function CsRfPdaGuest.buildFieldRows()
     local rows = {}
@@ -940,7 +955,7 @@ function CsRfPdaGuest.onPivotSwitcherChanged(container)
         return
     end
     page.csSelectedSystemId = sysId
-    -- Light detail/pivot refresh only — never SmoothList reloadData (George hang fence).
+    -- Light detail/pivot refresh only : never SmoothList reloadData (George hang fence).
     if updatePivotCard ~= nil then
         updatePivotCard(container, page.csSelectedFieldId)
     end
@@ -955,7 +970,7 @@ end
 -- NO-GO he named and this honours: no CropConsultantDialog XML nested into the page,
 -- no TextElement.new/addElement rebuild on a tick, no SmoothList, no inline schedule
 -- editor, no Esc applyOneTimeIrrigation. Risk formula is the dialog's own
--- (CropConsultantDialog.lua:164) rather than a second one invented here.
+-- (CropConsultantDialog:buildFieldList) rather than a second one invented here.
 
 local function consSetText(container, id, s, visible)
     local el = findDescendant(container, id)
@@ -989,9 +1004,15 @@ local function topRiskFields(mgr, limit)
             local ok, v = pcall(function() return mgr:getStress(r.fieldId) end)
             if ok and type(v) == "number" then stress = v end
         end
-        -- dialog formula (CropConsultantDialog.lua:164), not a new one
+        -- dialog formula (CropConsultantDialog buildFieldList), not a new one. 
+        -- its stress term is the loss over 0.30 (the stress at the default cap), so
+        -- the Max Yield Loss setting does not move the risk or the 0.20 floor below.
         if moisture ~= nil then
-            local risk = stress * 0.6 + (1 - moisture) * 0.4
+            local loss = 0
+            if mgr.stressModifier ~= nil and type(mgr.stressModifier.getMaxYieldLoss) == "function" then
+                loss = stress * mgr.stressModifier:getMaxYieldLoss()
+            end
+            local risk = CropStressModifier.lossRiskTerm(loss) * 0.6 + (1 - moisture) * 0.4
             out[#out + 1] = {
                 fieldId = r.fieldId, label = r.fieldLabel or r.label,
                 crop = r.cropName, moisture = moisture, stress = stress, risk = risk,
@@ -1034,7 +1055,7 @@ local function crownConsultField(container, fieldId)
     end
 end
 
---- Destination label on the toggle: consultant home → "Field list"; table → "Crop consultant".
+--- Destination label on the toggle: consultant home to "Field list"; table to "Crop consultant".
 local function applyConsultToggleLabel(page)
     if page == nil then
         return
@@ -1136,7 +1157,7 @@ function CsRfPdaGuest.onPaintConsultant(container)
     consSetText(container, "csConsColYield",    tr("cs_rf_pda_cons_col_yield", "Yield keep"))
     consSetText(container, "csConsRecTitle",    tr("cs_rf_pda_cons_rec_title", "Recommendations"))
 
-    -- Relationship (RSF-F357 section 9a): read through the copied identity view.
+    -- Relationship (RSF-F357 the wrong buildsa): read through the copied identity view.
     -- The proved trust only while the host proves the unique live consultant;
     -- otherwise the availability's own explanation, never a fake 0 / 100, and
     -- nothing at all when there is no host.
@@ -1188,11 +1209,17 @@ function CsRfPdaGuest.onPaintConsultant(container)
     -- Recommendations. Each line is omitted rather than guessed when its source
     -- has nothing usable to say.
     local recs = {}
+    -- Part C: snow water, melt and frozen ground first.
+    recs[#recs + 1] = mgr ~= nil and mgr.getWinterStatusText ~= nil and mgr:getWinterStatusText() or nil
     if #top > 0 then
         local t1 = top[1]
         recs[#recs + 1] = string.format(
             tr("cs_rf_pda_cons_rec_driest", "Driest now: %s at %d%% moisture - water this one first."),
             t1.label or ("Field " .. tostring(t1.fieldId)), math.floor(t1.moisture * 100 + 0.5))
+        -- SCS-274: a deep-rooted crop at Ks 1 is still supplied from the subsoil.
+        local subsoil = CropConsultant ~= nil and CropConsultant.subsoilSupplyingText ~= nil
+            and CropConsultant.subsoilSupplyingText(mgr, t1.fieldId, t1.moisture) or nil
+        if subsoil ~= nil then recs[#recs + 1] = subsoil end
         local wi = mgr ~= nil and mgr.weatherIntegration or nil
         if wi ~= nil and type(wi.getMoistureForecast) == "function" then
             local ok, fc = pcall(function() return wi:getMoistureForecast(t1.fieldId, 3) end)
@@ -1293,7 +1320,7 @@ function CsRfPdaGuest.onOpenSchedule(container)
     end
 end
 
---- Esc Help → CsHelpDialog (SCS env only). Never call CsDialogLoader from a Soil-hosted door.
+--- Esc Help to CsHelpDialog (SCS env only). Never call CsDialogLoader from a Soil-hosted door.
 function CsRfPdaGuest.onOpenHelp(container)
     if CsDialogLoader == nil or type(CsDialogLoader.show) ~= "function" then
         return
@@ -1398,7 +1425,7 @@ local function scheduleDaysTag(activeDays)
     if allTrue then
         return tr("cs_rf_pda_sched_daily", " daily")
     end
-    -- Mon–Fri shape: first five true, Sat/Sun false.
+    -- Mon-Fri shape: first five true, Sat/Sun false.
     local weekdays = true
     for i = 1, 5 do
         if activeDays[i] ~= true then
@@ -1427,7 +1454,13 @@ local function buildScheduleRateClause(fieldId, covered)
 
     local rateStr
     if rate > 0 then
-        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.2f/h"), rate)
+        -- SCS-273: getIrrigationRate is store units per GAME hour (x f); show the
+        -- water per running real hour in mm, which does not change with the month length.
+        local mmPerHour = rate
+        if WaterBalance ~= nil and IrrigationManager ~= nil and IrrigationManager.MM_PER_STORE_UNIT ~= nil then
+            mmPerHour = rate * IrrigationManager.MM_PER_STORE_UNIT / math.max(1e-9, WaterBalance.currentTimeFactor())
+        end
+        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.1f mm/h"), mmPerHour)
     else
         rateStr = tr("cs_rf_pda_rate_off", "Rate off")
     end
@@ -1480,7 +1513,13 @@ local function buildStatusLine(fieldId, covered, statusWord, alertHint, alertOnS
     end
     local rateStr
     if rate > 0 then
-        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.2f/h"), rate)
+        -- SCS-273: getIrrigationRate is store units per GAME hour (x f); show the
+        -- water per running real hour in mm, which does not change with the month length.
+        local mmPerHour = rate
+        if WaterBalance ~= nil and IrrigationManager ~= nil and IrrigationManager.MM_PER_STORE_UNIT ~= nil then
+            mmPerHour = rate * IrrigationManager.MM_PER_STORE_UNIT / math.max(1e-9, WaterBalance.currentTimeFactor())
+        end
+        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.1f mm/h"), mmPerHour)
     else
         rateStr = tr("cs_rf_pda_rate_off", "Rate off")
     end
@@ -1498,7 +1537,7 @@ local function buildStatusLine(fieldId, covered, statusWord, alertHint, alertOnS
 end
 
 -- ============================================================
--- PIVOT CARD (Soil ROTATION seat) — dial + status + remote
+-- PIVOT CARD (Soil ROTATION seat) : dial + status + remote
 -- George ENGINE ACK 2026-08-09: live Reinke reads; Event write path.
 -- ============================================================
 
@@ -2277,7 +2316,7 @@ local function updateAgronomistCard(container, fieldId)
     local mgr = getMgr()
     setPivotText(container, "csAgroTitle", tr("cs_rf_pda_agro_title", "AGRONOMIST"))
 
-    -- Relationship (RSF-F357 section 9a): through the copied identity view; the
+    -- Relationship (RSF-F357 the wrong buildsa): through the copied identity view; the
     -- proved trust while READY, else the availability's explanation, never a fake score.
     local relShown = false
     local relText = CsRfPdaGuest.consultantRelationText(mgr, "cs_rf_pda_agro_relation", "Alex Chen - %d / 100")
@@ -2307,11 +2346,16 @@ local function updateAgronomistCard(container, fieldId)
 
     -- Recommendations: same compose as the certified consultant read.
     local recs = {}
+    recs[#recs + 1] = mgr ~= nil and mgr.getWinterStatusText ~= nil and mgr:getWinterStatusText() or nil
     if #top > 0 then
         local t1 = top[1]
         recs[#recs + 1] = string.format(
             tr("cs_rf_pda_cons_rec_driest", "Driest now: %s at %d%% moisture - water this one first."),
             t1.label or ("Field " .. tostring(t1.fieldId)), math.floor(t1.moisture * 100 + 0.5))
+        -- SCS-274: a deep-rooted crop at Ks 1 is still supplied from the subsoil.
+        local subsoil = CropConsultant ~= nil and CropConsultant.subsoilSupplyingText ~= nil
+            and CropConsultant.subsoilSupplyingText(mgr, t1.fieldId, t1.moisture) or nil
+        if subsoil ~= nil then recs[#recs + 1] = subsoil end
         local wi = mgr ~= nil and mgr.weatherIntegration or nil
         if wi ~= nil and type(wi.getMoistureForecast) == "function" then
             local ok, fc = pcall(function() return wi:getMoistureForecast(t1.fieldId, 3) end)
@@ -2613,6 +2657,12 @@ local function updateDetailBand(container)
         local moistLabel = string.format("%s: %s",
             tr("cs_rf_pda_col_moisture", "Moisture"), entry.moistureText or "-")
         local keepLabel = string.format(tr("cs_rf_pda_yield_keep", "Yield keep: %d%%"), keepPct)
+        -- SCS-274 (part B, row 9): the root zone beside the top layer's percent.
+        local fw = (mgr ~= nil and type(mgr.getFieldWater) == "function") and mgr:getFieldWater(fieldId) or nil
+        if fw ~= nil and type(fw.rootZoneMm) == "number" and type(fw.rootZoneTawMm) == "number" then
+            moistLabel = moistLabel .. "  -  " .. string.format(tr("cs_root_zone_mm", "Root zone %d mm of %d mm"),
+                math.floor(fw.rootZoneMm + 0.5), math.floor(fw.rootZoneTawMm + 0.5))
+        end
         moistEl:setText(moistLabel .. "  -  " .. keepLabel)
         if entry.moistureColor and moistEl.setTextColor then
             moistEl:setTextColor(unpack(entry.moistureColor))
@@ -2819,7 +2869,7 @@ function CsRfPdaGuest.tryRegister()
     -- Always ensureDoor when bootstrap class is sourced; never trust bare (SeasonalCropStressModDirectory or g_currentModDirectory) at callback time.
     if RfEscBootstrap ~= nil then
         if MOD_DIR == nil then
-            print("[CropStress] CsRfPdaGuest: WARNING MOD_DIR nil — cannot ensureDoor (source capture failed)")
+            print("[CropStress] CsRfPdaGuest: WARNING MOD_DIR nil : cannot ensureDoor (source capture failed)")
         else
             local doorOk = RfEscBootstrap.ensureDoor(MOD_DIR, {
                 profilesXml = MOD_DIR .. "xml/gui/rfEscProfiles.xml",

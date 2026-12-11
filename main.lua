@@ -13,7 +13,7 @@ local function __rfHudAct(actionId)
 end
 
 -- ============================================================
--- FS25_SeasonalCropStress — main.lua
+-- FS25_SeasonalCropStress : main.lua
 -- Entry point. Loads all modules via source() in strict dependency
 -- order, then wires up FS25 lifecycle hooks.
 --
@@ -42,6 +42,9 @@ local modDir = SeasonalCropStressModDirectory
 -- Live Controls chord for an InputAction, so hints show the real
 -- binding rather than a factory default (KEYBINDS-R220-20261006).
 source(modDir .. "src/utils/CsLiveKeyLabel.lua")
+-- SCS-273: the water model in millimetres (pure maths). WeatherIntegration and
+-- SoilMoistureSystem read it, and SoilMoistureSystem's soil table is its table.
+source(modDir .. "src/WaterBalance.lua")
 source(modDir .. "src/WeatherIntegration.lua")
 
 -- Value-map substrate (SCS-039): loads BEFORE SoilMoistureSystem, which
@@ -57,6 +60,7 @@ source(modDir .. "src/SoilFineSnapshot.lua")
 -- Core simulation
 -- SCS-249: the FAO-56 crop coefficient. SoilMoistureSystem reads it each hour.
 source(modDir .. "src/CropCoefficient.lua")
+source(modDir .. "src/WinterWater.lua")   -- part C: before SoilMoistureSystem
 source(modDir .. "src/SoilMoistureSystem.lua")
 -- SCS-T7: spreadLitres, one write per moisture cell for a machine's footprint
 -- (adds methods to SoilMoistureSystem, so it loads right after it).
@@ -64,6 +68,8 @@ source(modDir .. "src/SoilMoistureSpread.lua")
 -- RSF-F247: the parcel probe, fill, ground check and member anchor (adds methods
 -- to SoilMoistureSystem, so it loads right after it).
 source(modDir .. "src/SoilMoistureGround.lua")
+-- #251: growth-stage spans by state name (the drought windows read them).
+source(modDir .. "src/utils/GrowthStageSpans.lua")
 source(modDir .. "src/CropStressModifier.lua")
 source(modDir .. "src/IrrigationManager.lua")
 -- SCS-042 one-hop runoff: after IrrigationManager, before CropStressManager, which
@@ -102,6 +108,9 @@ source(modDir .. "src/integrations/CropStressMasterHUDBridge.lua")
 -- Event bus
 source(modDir .. "src/events/CropStressSettingsSyncEvent.lua")
 source(modDir .. "src/events/CropStressMoistureInitEvent.lua")
+-- SCS-274: part B values of changed fields, hourly, when NetworkSync is absent
+source(modDir .. "src/events/CropStressFieldWaterEvent.lua")
+source(modDir .. "src/events/CropStressWinterStateEvent.lua")
 source(modDir .. "src/events/CropStressIrrigateNowEvent.lua")
 source(modDir .. "src/events/CropStressIrrigateNowResultEvent.lua")
 source(modDir .. "src/events/CropStressIrrigationStateEvent.lua")
@@ -147,11 +156,11 @@ source(modDir .. "gui/FieldMoisturePanel.lua")
 source(modDir .. "gui/IrrigationScheduleDialog.lua")
 source(modDir .. "gui/CropConsultantDialog.lua")
 
--- Central coordinator (must load last — depends on all modules above)
+-- Central coordinator (must load last : depends on all modules above)
 source(modDir .. "src/CropStressManager.lua")
 
 -- ============================================================
--- INPUT BINDING (NPCFavor pattern — confirmed working)
+-- INPUT BINDING (NPCFavor pattern : confirmed working)
 -- Hook PlayerInputComponent.registerActionEvents. This is the ONLY
 -- correct point to register action events in FS25; calling
 -- g_inputBinding:registerActionEvent directly in loadMission00Finished
@@ -241,7 +250,7 @@ do
         end
         print("[CropStress] PlayerInputComponent hook installed")
     else
-        print("[CropStress] WARNING: PlayerInputComponent.registerActionEvents not available — keybinds will not work")
+        print("[CropStress] WARNING: PlayerInputComponent.registerActionEvents not available : keybinds will not work")
     end
 end
 
@@ -275,7 +284,7 @@ do
         )
         print("[CropStress] Vehicle action hook installed for in-vehicle HUD keys")
     else
-        print("[CropStress] WARNING: Vehicle.registerActionEvents not available — in-vehicle keybinds disabled")
+        print("[CropStress] WARNING: Vehicle.registerActionEvents not available : in-vehicle keybinds disabled")
     end
 end
 
@@ -327,7 +336,7 @@ Mission00.loadMission00Finished = Utils.appendedFunction(Mission00.loadMission00
     -- Register dialogs with CsDialogLoader (NPCFavor confirmed pattern).
     -- Dialogs are lazily loaded on first CsDialogLoader.show() call:
     --   ensureLoaded() creates the instance + calls g_gui:loadGui()
-    --   → g_gui:loadGui() calls onCreate() → superClass().onCreate() auto-wires elements
+    --   to g_gui:loadGui() calls onCreate() to superClass().onCreate() auto-wires elements
     --   show() calls the data setter BEFORE g_gui:showDialog() fires onOpen()
     -- No stored instance references needed on g_csManager.
     CsDialogLoader.init(modDir)
@@ -345,6 +354,9 @@ Mission00.loadMission00Finished = Utils.appendedFunction(Mission00.loadMission00
         addConsoleCommand("csHelp",        "List all CropStress debug commands",                           "consoleHelp",        g_csManager)
         addConsoleCommand("csStatus",      "Print full system status to log",                              "consoleStatus",      g_csManager)
         addConsoleCommand("csSetMoisture", "Set field moisture: csSetMoisture <fieldId> <0.0-1.0>",        "consoleSetMoisture", g_csManager)
+        addConsoleCommand("csSetLowerWater", "Set lower-layer water: csSetLowerWater <fieldId> <mm>",   "consoleSetLowerWater", g_csManager)
+        addConsoleCommand("csSetSnow", "Set the map snow water: csSetSnow <mm>", "consoleSetSnow", g_csManager)
+        addConsoleCommand("csSetFrost", "Set the map frost index: csSetFrost <C-days 0-57>", "consoleSetFrost", g_csManager)
         addConsoleCommand("csForceStress", "Force maximum stress: csForceStress <fieldId>",                "consoleForceStress", g_csManager)
         addConsoleCommand("csSimulateHeat","Simulate heat wave: csSimulateHeat <days>",                    "consoleSimulateHeat",g_csManager)
         -- Cultivator Settings owns csDebug; keep our toggle distinct and remove only our command on unload.
@@ -432,6 +444,9 @@ FSBaseMission.delete = Utils.appendedFunction(FSBaseMission.delete, function(sel
             removeConsoleCommand("csHelp")
             removeConsoleCommand("csStatus")
             removeConsoleCommand("csSetMoisture")
+            removeConsoleCommand("csSetLowerWater")
+            removeConsoleCommand("csSetSnow")
+            removeConsoleCommand("csSetFrost")
             removeConsoleCommand("csForceStress")
             removeConsoleCommand("csSimulateHeat")
             removeConsoleCommand("csDebugLog")
@@ -468,13 +483,13 @@ end)
 Mission00.onStartMission = Utils.appendedFunction(Mission00.onStartMission, function(self, ...)
     if g_csManager == nil then return end
 
-    -- FocusManager nil-node guard — installed here where FocusManager is guaranteed available
+    -- FocusManager nil-node guard : installed here where FocusManager is guaranteed available
     if type(FocusManager) == "table" and type(FocusManager.loadSharedI3DFileFinished) == "function" then
         if not FocusManager._csNilNodeGuardInstalled then
             local origFn = FocusManager.loadSharedI3DFileFinished
             FocusManager.loadSharedI3DFileFinished = function(fm, i3dNode, failedReason, args)
                 if i3dNode == nil then
-                    print("[CropStress] FocusManager nil-node guard triggered — suppressed")
+                    print("[CropStress] FocusManager nil-node guard triggered : suppressed")
                     return
                 end
                 return origFn(fm, i3dNode, failedReason, args)
@@ -556,12 +571,12 @@ FSBaseMission.sendInitialClientState = Utils.appendedFunction(
     end
 )
 
--- 9. Mouse events — RMB repositions the HUD panel.
+-- 9. Mouse events : RMB repositions the HUD panel.
 -- addModEventListener is the correct FS25 pattern for raw mouse input in mods.
 -- FS25 button numbers: 1=left, 3=right, 2=middle (confirmed via FS25_NPCFavor).
 --
 -- Defensive stubs for the listener table. Per confirmed FS25_NPCFavor research, FS25 DOES
--- nil-check before calling keyEvent/update/draw/delete — ESC works correctly without stubs
+-- nil-check before calling keyEvent/update/draw/delete : ESC works correctly without stubs
 -- (NPCFavor omits them and ESC functions fine). These stubs are kept as defensive practice
 -- only; they do NOT prevent any crash.
 addModEventListener({

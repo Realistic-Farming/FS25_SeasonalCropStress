@@ -7,7 +7,7 @@
 --   1. A 72-hour skip charges 72x, in each of the three consumers.
 --   2. A NORMAL HOUR IS BIT-FOR-BIT TODAY'S BEHAVIOUR. Every default path is
 --      pinned against a hand-computed pre-SCS-037 value, not against itself.
---!load: src/CropStressManager.lua, src/CropStressModifier.lua, src/FinanceIntegration.lua, src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/CropStressManager.lua, src/CropStressModifier.lua, src/FinanceIntegration.lua, src/SoilMoistureSystem.lua, src/IrrigationManager.lua
 
 -- =========================================================
 -- 1. THE ELAPSED-COUNT CONTRACT (pure, no mission needed)
@@ -58,10 +58,12 @@ local function newSoil()
 end
 
 -- A weather stub whose numbers are chosen so the arithmetic is checkable by hand.
-local function fakeWeather(evapMult, rain)
+-- SCS-273: the weather hands the soil its span's demand and rain in mm: `evapMm`
+-- mm of reference ET per game hour of the span, `rainMm` mm per rain hour.
+local function fakeWeather(evapMm, rainMm)
   return {
-    getHourlyEvapMultiplier = function() return evapMult end,
-    getHourlyRainAmount     = function() return rain end,
+    getSpanReferenceEt = function(_self, hours) return evapMm * (hours or 1) end,
+    getRainMm          = function(_self, wetHours) return rainMm * (wetHours or 0) end,
   }
 end
 
@@ -72,40 +74,55 @@ local function seedPlainField(s, fieldId, moisture)
   return s.fieldData[fieldId]
 end
 
-local BASE = SoilMoistureSystem.BASE_EVAP_RATE
-local LOAM = SoilMoistureSystem.SOIL_PARAMS.loamy
+-- One mm below field capacity on loam is 0.8 / 155 of the store; demand has no
+-- soil multiplier and all rain soaks in (SCS-273).
+local BASE = 0.8 / WaterBalance.SOILS.loamy.tawMm
+local LOAM = { evapMod = 1.0, rainAbsorb = 1.0 }
+local MM = BASE    -- store per mm of rain or irrigation
 
 do
   -- One hour, no rain: exactly one BASE_EVAP_RATE step. This is the pin against
-  -- pre-SCS-037 behaviour — the number is computed from the constants, not read
+  -- pre-SCS-037 behaviour : the number is computed from the constants, not read
   -- back out of the system under test.
   local s = newSoil()
   local d = seedPlainField(s, 1, 0.5)
   s:hourlyUpdate(fakeWeather(1.0, 0.0))
-  T.near("soil.oneHourUnchanged", d.moisture, 0.5 - BASE * LOAM.evapMod, 1e-9)
+  -- SCS-274 (part B): no crop row (Kcb 1.0, h 1.0) on a wet surface uses
+  -- Kcb + Ke = 1.0 + 0.2 = 1.2 x ET0.
+  T.near("soil.oneHourUnchanged", d.moisture, 0.5 - BASE * LOAM.evapMod * 1.2, 1e-9)
 end
 
 do
   -- 72 hours dries 72x as much as one hour, from the same start.
+  -- (From 0.7: below field capacity the store is linear in mm.)
   local one = newSoil()
-  local d1  = seedPlainField(one, 1, 0.9)
+  local d1  = seedPlainField(one, 1, 0.7)
   one:hourlyUpdate(fakeWeather(1.0, 0.0))
-  local oneHourLoss = 0.9 - d1.moisture
+  local oneHourLoss = 0.7 - d1.moisture
 
   local many = newSoil()
-  local d72  = seedPlainField(many, 1, 0.9)
+  local d72  = seedPlainField(many, 1, 0.7)
   many:hourlyUpdate(fakeWeather(1.0, 0.0), 72)
-  local skipLoss = 0.9 - d72.moisture
+  local skipLoss = 0.7 - d72.moisture
 
-  T.near("soil.skipIs72x", skipLoss, oneHourLoss * 72, 1e-9)
+  -- SCS-274 (part B): the surface dries (Kr) and the crop slows below its
+  -- stress point (Ks), so 72 hours are not 72 x one hour; the skip equals 72
+  -- one-hour ticks (Ks and Kr integrated over the tick; E is taken first in the
+  -- long tick, so it may differ by the TEW bound, never wetter).
+  local steps = newSoil()
+  local dSteps = seedPlainField(steps, 1, 0.7)
+  for _ = 1, 72 do steps:hourlyUpdate(fakeWeather(1.0, 0.0), 1) end
+  local stepLoss = 0.7 - dSteps.moisture
+  T.ok("soil.skipIs72OneHourTicks", math.abs(skipLoss - stepLoss) <= BASE * 19 * 72 * 1.0 / 69.75
+      and skipLoss > oneHourLoss, string.format("skip %.5f vs 72 ticks %.5f", skipLoss, stepLoss))
 end
 
 do
   -- Rain over a skip: gain scales with the span too.
   local s = newSoil()
   local d = seedPlainField(s, 1, 0.2)
-  s:hourlyUpdate(fakeWeather(0.0, 0.01), 24)
-  T.near("soil.rainScales", d.moisture, 0.2 + 0.01 * LOAM.rainAbsorb * 24, 1e-9)
+  s:hourlyUpdate(fakeWeather(0.0, 1.0), 24)
+  T.near("soil.rainScales", d.moisture, 0.2 + 1.0 * MM * 24, 1e-9)
 end
 
 do
@@ -113,9 +130,10 @@ do
   -- shipped by SCS-039; asserted here so the money assertion below has a partner.
   local s = newSoil()
   local d = seedPlainField(s, 1, 0.2)
-  s.irrigationGains[1] = 0.005
+  s.irrigationGains[1] = 0.0001   -- store per real hour (SCS-273: x f per game hour, in mm)
   s:hourlyUpdate(fakeWeather(0.0, 0.0), 10)
-  T.near("soil.irrigationScales", d.moisture, 0.2 + 0.005 * 10, 1e-9)
+  T.near("soil.irrigationScales", d.moisture,
+    0.2 + IrrigationManager.applicationMm(0.0001, 10, WaterBalance.currentTimeFactor()) * MM, 1e-9)
 end
 
 do
@@ -128,7 +146,7 @@ do
 
   local wet = newSoil()
   local dw  = seedPlainField(wet, 1, 0.9)
-  wet:hourlyUpdate(fakeWeather(0.0, 0.05), 168)
+  wet:hourlyUpdate(fakeWeather(0.0, 5.0), 168)
   T.ok("soil.ceilingHolds", dw.moisture <= 1.0, "moisture exceeded 1.0: " .. tostring(dw.moisture))
 end
 
@@ -138,19 +156,25 @@ end
 do
   -- rainHours narrows ONLY the rain term. Evaporation still runs the whole span,
   -- because the record says nothing about temperature.
+  -- SCS-274 (part B): with Kr and Ks the losses are not linear, so the two
+  -- halves are checked apart: the rain over 12 of 48 hours, and transpiration
+  -- (Tp = Kcb x ET0, published per field) over all 48.
   local s = newSoil()
   local d = seedPlainField(s, 1, 0.2)
-  s:hourlyUpdate(fakeWeather(1.0, 0.01), 48, 12)
-  local expected = 0.2 - BASE * LOAM.evapMod * 48 + 0.01 * LOAM.rainAbsorb * 12
-  T.near("round2.rainHoursNarrowsRainOnly", d.moisture, expected, 1e-9)
+  s:hourlyUpdate(fakeWeather(0.0, 1.0), 48, 12)
+  T.near("round2.rainHoursNarrowsRainOnly", d.moisture, 0.2 + 1.0 * MM * 12, 1e-9)
+  local s2 = newSoil()
+  local d2 = seedPlainField(s2, 1, 0.2)
+  s2:hourlyUpdate(fakeWeather(0.5, 1.0), 48, 12)
+  T.near("round2.evaporationRunsTheWholeSpan", d2.lastTp, 0.5 * 48, 1e-9)
 end
 
 do
   -- nil rainHours is round-1 exactly: the two calls must agree bit for bit.
   local a = newSoil(); local da = seedPlainField(a, 1, 0.4)
   local b = newSoil(); local db = seedPlainField(b, 1, 0.4)
-  a:hourlyUpdate(fakeWeather(1.0, 0.01), 30)
-  b:hourlyUpdate(fakeWeather(1.0, 0.01), 30, nil)
+  a:hourlyUpdate(fakeWeather(1.0, 1.0), 30)
+  b:hourlyUpdate(fakeWeather(1.0, 1.0), 30, nil)
   T.near("round2.nilIsRound1", da.moisture, db.moisture, 0)
 end
 
@@ -158,11 +182,11 @@ do
   -- A record that claims more wet hours than the skip lasted is clamped to the
   -- span, and a negative one to zero. Neither can invent or destroy water.
   local hi = newSoil(); local dh = seedPlainField(hi, 1, 0.2)
-  hi:hourlyUpdate(fakeWeather(0.0, 0.01), 10, 999)
-  T.near("round2.clampsToSpan", dh.moisture, 0.2 + 0.01 * LOAM.rainAbsorb * 10, 1e-9)
+  hi:hourlyUpdate(fakeWeather(0.0, 1.0), 10, 999)
+  T.near("round2.clampsToSpan", dh.moisture, 0.2 + 1.0 * MM * 10, 1e-9)
 
   local lo = newSoil(); local dl = seedPlainField(lo, 1, 0.2)
-  lo:hourlyUpdate(fakeWeather(0.0, 0.01), 10, -5)
+  lo:hourlyUpdate(fakeWeather(0.0, 1.0), 10, -5)
   T.near("round2.clampsToZero", dl.moisture, 0.2, 1e-9)
 end
 
@@ -189,7 +213,7 @@ do
   T.eq("round2.oneHourIsNil", mgr:getSkipRainHours(1), nil)
 
   -- With the delegate present the span is scaled by the WET FRACTION OF KNOWN
-  -- DAYS. 72 hours, 2 of 3 recorded days wet → 48 rain-bearing hours.
+  -- DAYS. 72 hours, 2 of 3 recorded days wet to 48 rain-bearing hours.
   g_currentMission.environment.currentMonotonicDay = 40
   local askedDays, askedThrough
   g_currentMission.soilFertilityManager = {
@@ -240,21 +264,22 @@ end
 -- =========================================================
 -- 4. STRESS ACCUMULATION (CropStressModifier)
 -- =========================================================
-local function newModifier()
-  local m = { debugMode = false }
+-- Part D (water model, #261): the stress hour reads part B's Tp and Ta of the tick,
+-- which are already the totals of the whole span. So the catch-up is carried by
+-- the soil hour, and the stress hour must NOT multiply by the elapsed count again.
+local function newModifier(tp, ta)
+  local m = { debugMode = false, soilSystem = { fieldData = { [1] = { lastTp = tp, lastTa = ta } } } }
   local mod = CropStressModifier.new(m)
   mod.isInitialized = true
   return mod
 end
 
--- A field whose crop sits in a critical window, well below threshold.
+-- A field whose crop sits in a critical window.
 local function stressField(cropName, stage)
   return { fieldState = { fruitTypeIndex = 7, growthState = stage } }
 end
 
 do
-  -- Drive processFieldStress directly: it is the arithmetic under test, and it
-  -- avoids standing up g_fruitTypeManager's whole surface for a multiply.
   local wheat = CropStressModifier.CROP_WINDOWS.wheat
   T.ok("stress.wheatWindowExists", wheat ~= nil, "CROP_WINDOWS.wheat missing")
 
@@ -263,33 +288,28 @@ do
   }
 
   local stage = wheat.stages[1]
-  -- Just under the threshold (0.9 x) and above the soil-moisture coupling's
-  -- drought band (0.30), so this bar pins the elapsed-hour arithmetic with the
-  -- coupling neutral rather than entangled with it.
-  local moisture = wheat.criticalMoisture * 0.9
-  local deficitRatio = (wheat.criticalMoisture - moisture) / wheat.criticalMoisture
+  -- One hour: 1 mm wanted, 0.5 mm given. Wheat Ky 0.55 x 0.5 mm short under the
+  -- 100 mm floor = a 0.00275 loss, stress 0.00275 / 0.30.
+  local one = newModifier(1.0, 0.5)
+  one:processFieldStress(stressField("wheat", stage), 1, 0.2)
+  T.near("stress.oneHour", one.fieldStress[1], 0.55 * 0.5 / 100 / 0.30, 1e-9)
 
-  local one = newModifier()
-  one:processFieldStress(stressField("wheat", stage), 1, moisture)
-  T.near("stress.oneHourUnchanged", one.fieldStress[1],
-         wheat.stressRatePerHour * deficitRatio, 1e-9)
-
-  -- Six hours accrue six times as much (chosen small enough not to hit the cap).
-  local six = newModifier()
-  six:processFieldStress(stressField("wheat", stage), 1, moisture, 6)
-  T.near("stress.sixHoursIs6x", six.fieldStress[1],
-         wheat.stressRatePerHour * deficitRatio * 6, 1e-9)
+  -- A six-hour tick: the soil hour hands over six hours of Tp and Ta. Six times
+  -- the one hour, not 36 times (the span totals are not multiplied again).
+  local six = newModifier(6.0, 3.0)
+  six:processFieldStress(stressField("wheat", stage), 1, 0.2, 6)
+  T.near("stress.sixHourTickIs6x", six.fieldStress[1], 6 * one.fieldStress[1], 1e-9)
 
   -- The 1.0 cap still bounds a full-week catch-up.
-  local week = newModifier()
-  week:processFieldStress(stressField("wheat", stage), 1, moisture, 168)
+  local week = newModifier(168.0, 0.0)
+  week:processFieldStress(stressField("wheat", stage), 1, 0.05, 168)
   T.ok("stress.capHolds", week.fieldStress[1] <= 1.0,
        "stress exceeded 1.0: " .. tostring(week.fieldStress[1]))
 
-  -- A field ABOVE its threshold accrues nothing, however long the skip.
-  local none = newModifier()
+  -- A crop that got all its water accrues nothing, however long the skip.
+  local none = newModifier(168.0, 168.0)
   none:processFieldStress(stressField("wheat", stage), 1, 1.0, 168)
-  T.eq("stress.noDeficitNoStress", none.fieldStress[1], nil)
+  T.eq("stress.noDeficitNoStress", none.fieldStress[1] or 0, 0)
 
   g_fruitTypeManager = nil
 end
@@ -317,7 +337,7 @@ end
 do
   local fi, c = newFinance(120, true)
   fi:chargeHourlyCosts()
-  T.near("cost.oneHourUnchanged", c.total, 120, 1e-9)
+  T.near("cost.oneHourUnchanged", c.total, 120 * WaterBalance.currentTimeFactor(), 1e-9)   -- SCS-273: one game hour is f real hours
   T.eq("cost.oneCallPerSystem", c.calls, 1)
 end
 
@@ -326,7 +346,7 @@ do
   -- the span before SCS-037; without this the player got 72 hours of free water.
   local fi, c = newFinance(120, true)
   fi:chargeHourlyCosts(72)
-  T.near("cost.skipIs72x", c.total, 120 * 72, 1e-9)
+  T.near("cost.skipIs72x", c.total, 120 * 72 * WaterBalance.currentTimeFactor(), 1e-9)   -- SCS-273: x f
 end
 
 do
@@ -348,7 +368,7 @@ do
   -- A garbage span never charges less than one hour and never charges NaN.
   local fi, c = newFinance(120, true)
   fi:chargeHourlyCosts("not a number")
-  T.near("cost.garbageSpanIsOneHour", c.total, 120, 1e-9)
+  T.near("cost.garbageSpanIsOneHour", c.total, 120 * WaterBalance.currentTimeFactor(), 1e-9)
 end
 
 T.summary()

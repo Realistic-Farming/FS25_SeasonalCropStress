@@ -208,13 +208,6 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [ ] Do not release this without #256. Alone, an owned field is judged on the crop the game last refreshed: in game one owned field reached stress 0.997 while its crop on the ground had left the window, and a cultivated field went on taking stress.
 - [~] Not proved: multiplayer, a harvest on a contract field, a mission vehicle at the harvest.
 
-## 2026-12-07: mission and NPC land take no drought stress or yield cut (#263, R-87, R-99)
-
-- [x] A farmland with no owning farm cannot be irrigated, so it neither accrues drought stress nor takes the harvest drought yield cut. The engine stores such land as farm 0, not as a missing entry, so the manager ownership helper reads g_farmlandManager.farmlandMapping and asks for a farm id above 0. The gate runs in both the hourly accrual and the harvest wrapper. Land that any farm owns, the local one or another, is unchanged. The gate sits on the drought paths only; heat and frost are not part of it.
-- [x] Stress a field was holding when it stopped being owned (sold, or a farm deleted) is cleared on the next hour, so the PDA, the yield getter and a later buy-back agree.
-- [x] Tests: new bar `SCS-263-land_ownership_entry_test.lua`, 22 assertions, through main.lua's real entry. The stress rows go through the stress modifier's hourly update and the manager's hourly tick, the harvest rows through the wrapped Cutter.processCutterArea. Three fields: one owned by the local farm, one by farm 2, one stored as 0. Five mutants of the production code are each killed: the helper reading any non-nil as owned, the helper reading only the local farm, no clearing, no accrual gate, no harvest gate.
-- The in-game check is the TESTING row for this PR.
-
 ## 2026-12-05: saved moisture cells keep negative coordinates (#269)
 
 - [x] A field whose moisture cells have a negative map coordinate keeps its moisture and its cells over a save and reload. Before, the load dropped those cells and the next save wrote the field without them. Where the relief pass makes cells, the load after that put the field back at its season start value (50% to 70%). A field across x = 0 or z = 0 lost the cells on its negative side. On Zielonka, 25 of the 30 fields with cells had a negative cell. The cell parser now reads the minus sign that the save writes.
@@ -249,6 +242,14 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [~] Not proved: multiplayer, a dedicated server (the gun is found by its i3d mapping, which the server loads; offline test only), an 8 km map (20 m cells; offline test only).
 - [ ] Known, not in this change: the field value is the mean of the cells that exist, not of the field's ground, so the cells under one Rainstar set the value of a flat field. While the player sleeps, one Rainstar tick empties the tank.
 
+## 2026-12-03: drought windows on stem extension to grain fill (#251)
+
+- [x] A drought in late spring and early summer now costs cereal yield, and a drought in July and August costs soybean and sunflower yield. Autumn wheat, barley and canola no longer take drought stress in winter, and oat and sorghum no longer take it when ripe.
+- [x] The changed windows are spans of growth-state names, resolved to the numbers of the loaded fruit type, so a map that renumbers or skips states still meets them. A fruit type without the names uses the base-game numbers, with one log line.
+- [x] Tests: new bar `SCS-251-drought_windows_spec_test.lua`, 40 of 40; battery `tools/test/mutate_scs251_drought_windows.py`, 13 of 13 killed; full suite 3533 assertions, 0 failed, 87 files, on development with #266 and #267.
+- [x] In game (FS25 1.25.1.0, single player, real growth from a direct-seeding call in early autumn to mid summer, moisture held at 0.10 for the test): 10 of 10 checks pass on this build; development with #266 and #267 fails the 6 window checks.
+- [~] Not proved: multiplayer; a map with other state names (the fallback is tested offline only).
+- [~] Not changed: rice (its paddy water is the engine's own; its window still holds its ripe state), sugar beet, pea, the vegetables, grass, forage crops, poplar, long-grain rice.
 ## 2026-12-09: stress resets when the next crop or regrowth starts
 
 - [x] The hourly accrual remembers the growth state it last read on each field. Stress clears when the field leaves a cut, rolled-cut or withered state for a lower state: the next crop sown on the stubble, or grass regrowing after a cut. A new crop type and bare ground already cleared it and still do.
@@ -277,7 +278,7 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 - [x] A mower cut of grass is reduced by the field's drought loss, the "Est. yield loss" that the HUD and the PDA show (`1 - stress x maxYieldLoss`). This is true for a mower from the savegame and for a mower bought or spawned later. The loss is inside the engine's own mower cut (the harvest multiplier), so the windrow, a mower's own tank, bales and silage all follow it.
 - [x] Ships live, with no release-gate row (R-106, 2026-12-10, on #277). An earlier version of this PR locked it behind a `forage_mower_loss` row until the water model ships; that row is removed.
-- [x] A cut on mission or NPC land (a field with no owning farm) takes no loss, checked at the cut itself, as the cutter does (R-87, R-99).
+- [x] A cut on mission or NPC land (a field with no owning farm) takes no loss, checked at the cut itself, as the cutter does.
 - [x] Grass only. Alfalfa and clover (map and mod crops) wait for their normal-year check on the water model.
 - [x] Tests: new bar `SCS-262-mower_drought_loss_entry_test.lua`, 71 of 71 (without the 2026-12-10 change it fails 5 rows); battery `tools/test/mutate_scs262_mower_loss.py`, 19 of 19 killed; full suite 4008 assertions, 0 failed, 94 files.
 - [x] In game (FS25 1.25.1.0, single player, stress set to 1.0 on a test segment against stress-0 segments): a mower from the savegame, a spawned mower and a mower bought in the shop each gave 0.70 of the litres per cut area (development: about 1.0); after a save and reload 0.70; with Soil Fertilizer 0.70; with Precision Farming 0.70; with the gate locked about 1.0 (that gate no longer exists, R-106). A direct-cut forage header takes one reduction (the cutter's), not two.
@@ -291,3 +292,58 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: a new bar goes through main.lua's entry and the real save and load paths, 113 of 113 (development fails 68 of its rows); a battery of 9 mutants, all killed.
 - [~] In game (owed): the TESTING row for this PR.
 - SaveLoadHandler.lua is already over the 1,500-line file rule and this adds about 40 lines. Splitting it is its own item.
+
+## 2026-12-10: partial watering raises the field moisture by the water applied (#282)
+
+- [x] Each field with cells now has a background value for the ground that has no cell. A new cell starts from the background, ground with no cell reads it, and the field value is the mean of the cells and the background, each weighted by its area inside the field (the engine's `field.areaHa`). Before, a new cell started from the mean of the other cells and the field value was the mean of the cells alone, so one Rainstar pull or one Irrigate Now moved the field by several times the water applied.
+- [x] The hourly step, rain, snow melt, scheduled irrigation and a field-wide set move the background and every cell by the same amount. The daily spread moves water among the cells only, so the water of a strip stays in the strip. Water past the 1,000 cell cap goes to the ground with no cell, no longer to a carry that the zone store never spent.
+- [x] Old saves keep their wet cells and use the saved field value as the background. A multiplayer client with the zone store reads the field value the server sent, not its own relief cells. Units, ranges and the `getMoisture` signature do not change.
+- [x] Tests: new bar `SCS-282-field_background_entry_test.lua`, 120 assertions (on development it fails 55 rows, and all six cases of the issue table); battery `tools/test/mutate_scs282_field_background.py`, 23 of 23 killed; full suite 4350 assertions, 0 failed, 97 files.
+- [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
+- [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
+
+## 2026-12-10: field water in millimetres with real daily demand (#273, part A of #261)
+
+- [x] The field moisture value now holds plant-available water: 0% is the wilting point, 80% is field capacity and 100% is saturation, linear in millimetres by the soil (loamy sand 90 mm, loam 155 mm, clay 160 mm at field capacity for the top 1.0 m, FAO-56 Table 19). Water above field capacity drains in one to three real days.
+- [x] Rain is 2.3 mm an hour at full rain scale (none in hail or snow hours). Crops take FAO-56 reference evapotranspiration (Hargreaves, from the day's temperature window and the sun at the map's latitude) times the crop split of #249: almost nothing at night or in winter, about 5 mm a day for maize at full cover in midsummer. Peoria, Illinois is the reference climate.
+- [x] One game month moves one real month of water at every days-per-month setting: rain, demand, drainage, placed irrigation and its cost, finite source water and its refill, Irrigate Now, and the daily settle. Vehicles carry real litres (1 L per m2 = 1 mm); the sprayer's x5 is gone.
+- [x] Irrigate Now is drawn and charged like one running game hour. The evapotranspiration setting and the difficulty's evaporation factor are gone; difficulty keeps its stress multiplier.
+- [x] A save from before this change resets each field's water once to the season start, and its saved crop stress to 0. The ground with no cell (#282) is reset with the cells.
+- [x] No release gate: the water model is live when it merges, part by part. Part A alone makes maize, soybean, sunflower and potato lose 26 to 29 percent in a normal year (offline simulation, see the PR); the maintainers know.
+- [x] Tests: new bar `SCS-273-*` (6 files, 227 assertions); the #281 and #282 bars moved to mm; whole game year against the reference simulation within 0.02 of each monthly mean; batteries `tools/test/mutate_scs273_*.py`; full suite 4567 assertions, 0 failed, 103 files.
+- [~] Soil Fertilizer: its establishment-failure threshold must stay above field capacity (0.8) and its leaching changes with wetter soil. That check is on the Soil Fertilizer side, not in this change.
+- [~] Not proved: multiplayer, a southern map, the HUD and PDA showing mm.
+
+## 2026-12-10: crop water use slows as the soil dries, FAO-56 Ks and Kr (#274, part B of #261)
+
+- [x] A crop now takes less water as its root zone dries: transpiration is Ks x Kcb x ET0 (FAO-56 eq. 84). Bare or lightly covered ground evaporates only from its top 10 cm: soil evaporation is Ke x ET0 with Kr (eq. 71 to 77), about 19 mm on loam, then it nearly stops. A fallow or stubble field keeps its deeper water in summer; before, it lost half of the reference demand all summer.
+- [x] This replaces the half and half split of #249 (soil half 0.5 x ET0 always, transpiration half 0.5 x Kcb x ET0). Full-cover maize at a wet surface now uses 1.20 x ET0 (was 1.075 x ET0). The Kcb table of #249 is kept and gains each crop's height, root depth and p (FAO-56 Tables 12 and 22); grass, alfalfa and clover now have rows and regrow after a cut.
+- [x] Two layers: every crop uses the top 1.0 m, the value Soil and FarmTablet read (0 to 1, unchanged). Maize, soybean, sunflower, wheat, barley, canola, alfalfa and the other crops whose Table 22 depth reaches 1.3 m also use a 0.5 m lower layer, one value per field. Drainage fills the lower layer first. Potato and sugar beet use 1.0 m.
+- [x] Ks and Kr are integrated over each tick, so a long sleep takes the same water as the same hours one by one. On the value map the stress range is split into 8 bands, each counted and changed with one filtered call.
+- [x] The HUD and the PDA show the root-zone water in mm; the consultant says when the topsoil is dry but the subsoil still supplies the crop. `getFieldWater` also returns `lowerMm`, `rootZoneMm`, `ks` and `stressPoint` (new fields; the old ones are unchanged). Each field leaves its potential and actual transpiration and Ks of the tick for part D.
+- [x] Multiplayer: the server computes; the join event and the hourly push carry the new values, with a small new event when NetworkSync is not installed.
+- [x] Tests: new bar `SCS-274-*` (5 files, 310 assertions; with `src` reverted to the part A tip, 77 rows fail across 11 files); battery `tools/test/mutate_scs274_water_ks.py`, 50 of 50 killed; full suite 4875 assertions, 0 failed, 108 files.
+- [x] Yield effect, stated plainly: summer crops on loam lose water faster than their roots can replace it in a dry spell, so the offline simulation of the whole model (parts A to D) gives 16 to 24 percent yield loss in a normal year for maize, soybean and sunflower and 16 to 17 percent for potato (FAO-56 root depths). The maintainers accepted this on #274. Silt loam would give maize 8 to 11 percent; a soil-texture change is the later fix.
+- [x] Multiplayer clients get the server's surface-layer depletion (De) in the join event, the hourly event and the NetworkSync block, so the moisture forecast strip shows on a client and equals the server's. A client with no De for a field shows no forecast.
+- [~] Not proved: multiplayer, the 2 m moisture map with a real engine beyond the in-game run below, a southern map.
+
+## 2026-12-10: winter water from snow, snow melt and frozen ground (#275, part C of #261)
+
+- [x] One snow pack for the whole map, in mm of water. Each snow hour adds 0.34 mm x the snow scale per real hour; above +1 C the same water counts as rain. The base maps have no rain slots in winter, so snow hours carry the winter's rain too (Peoria, Illinois, gets about 165 mm in December to February; the model gives 46 to 51 mm per real month at 3 to 28 days per month).
+- [x] The pack melts by a degree-day rule, 3.0 mm per C per day above 0 C on each real hour's temperature, and loses 0.4 mm per real day while it covers the ground. The melt goes into each field like rain. Under snow, soil evaporation and transpiration stop.
+- [x] Frozen ground follows the LISFLOOD frost index (Molnau and Bissell form, snow insulation, cap 57, frozen above 56). While the ground is frozen no water enters any field: rain, melt and every irrigation path run off (the irrigation is still paid for), and evaporation, transpiration, drainage and the daily spread stop.
+- [x] Every flow uses the real hours of the tick, so a game month holds a real month of winter at every month length. A sleep or time skip takes its snow hours and temperatures from the forecast, not from the slot where it started.
+- [x] Crop Stress owns frozen ground and publishes `getSnowWater()`, `isGroundFrozen()` and `getFrostIndex()`; they return nil when Crop Stress is off or not ready. Soil Fertilizer reading `isGroundFrozen()` is its own change after this one.
+- [x] The HUD and PDA show "Snow water NN mm", "Ground frozen: water runs off" and "Soil refilling from snow melt". The pack and the frost index are saved on both save paths, and sent to clients at join and on change. A map with no snow slot adds no snow water and logs one line.
+- [x] Tests: new bar `SCS-275-water_snow_entry_test.lua` (through the mission's hourly tick, `applyWaterAtCell`, the heat simulation, both save surfaces, the join hook and the event) and `SCS-275-water_snow_spec_test.lua` (the model itself, against an independent run), 197 assertions; on part B's tip neither file can load (no `src/WinterWater.lua`). Battery `tools/test/mutate_scs275_water_snow.py`, 53 of 53 killed; full suite 5074 assertions, 0 failed, 110 files.
+- [ ] Ships live with no release gate (decided on #275). The winter soil water rises and the loss of winter crops and, at long months, of summer crops falls; see the PR body for the measurement.
+- [~] Not proved: multiplayer; a cold custom map; Soil Fertilizer reading `isGroundFrozen()`.
+
+## 2026-12-10: drought loss from the crop's real water shortfall, FAO-33 Ky (#276, part D of #261)
+
+- [x] The drought loss of a crop is the FAO-33 yield response to the water it did not get: the window's Ky times the share of its potential transpiration that the soil did not give during its drought window (part B's Ks), at most Max Yield Loss. The moisture thresholds, the per-hour rates, the extra divide below moisture 0.30 and the 15 / days-per-month factor of #260 are gone from the drought path. The loss does not depend on the month length: part A's millimetres already follow it.
+- [x] The loss is set while the window runs and stays to the harvest. Rain or irrigation inside the window lowers it. The first 100 mm of the window count as a full window, so a few dry hours read small. Nothing builds while growth is disabled. Rice and long-grain rice take no loss of this kind (paddy crops).
+- [x] Max Yield Loss is a ceiling only. Difficulty, world events and the Soil Fertilizer nutrient factor act on each hour's shortfall. The Critical Threshold setting no longer touches yield: it sets the soil-water alerts outside a crop's window, and has its own group in the settings panel. Inside a window the consultant alert follows Ks (WARNING below 1, CRITICAL below 0.5).
+- [x] Every window Ky has a basis in the code: 10 crops from FAO-33 stage values, 5 from the FAO-56 seasonal value, grass from the forage rule, rice none, and 17 crops with no FAO-33 value are ESTIMATES (listed in the PR). The bar `SCS-276-ky_sources_spec_test.lua` holds the source rows.
+- [x] Land with no owning farm (mission and NPC land) shows no loss and takes no cut, but its sums run, so a field sold in a drought and bought back carries its window's loss. The warnings and cut-offs that read `fieldStress` now read the loss, so the Max Yield Loss setting does not move them; each keeps its value at the factory cap.
+- [x] Tests: see the PR body. [~] Not proved: multiplayer; Market Dynamics must read the loss in percent (its own change, filed on its side).

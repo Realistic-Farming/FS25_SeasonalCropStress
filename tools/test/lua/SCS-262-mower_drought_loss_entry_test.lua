@@ -1,4 +1,4 @@
---!load: src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
+--!load: src/WaterBalance.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
 -- #262: a mower cut of a forage crop takes the drought loss that the HUD and PDA show.
 --
 -- THE ENGINE, as this double copies it (Community LUADOC):
@@ -239,6 +239,15 @@ group("A2 no stress, no entry, no farmland: unchanged", function()
     stress(7, 0.02)
     quiet(function() s = tick(SAVED) end)
     T.near("A2 stress 0.02, just above the threshold: x 0.994 (A16 at small stress)", s[1] / full(GRASS), 0.994, 1e-9)
+    -- Part D: the threshold is a loss of 0.3 % of the yield, as the cutter's, at every cap.
+    mgr.stressModifier:setMaxYieldLoss(0.75)
+    stress(7, 0.005)
+    quiet(function() s = tick(SAVED) end)
+    T.near("A2 cap 0.75, stress 0.005 (loss 0.375 %, over the cutter's 0.3 %): x 0.99625", s[1] / full(GRASS), 1 - 0.005 * 0.75, 1e-9)
+    stress(7, 0.003)
+    quiet(function() s = tick(SAVED) end)
+    T.near("A2 cap 0.75, stress 0.003 (loss 0.225 %, under it): unchanged", s[1], full(GRASS), 1e-9)
+    mgr.stressModifier:setMaxYieldLoss(0.30)
     stress(7, nil)
     quiet(function() s = tick(SAVED) end)
     T.near("A2 no stress entry: unchanged", s[1], full(GRASS), 1e-9)

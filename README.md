@@ -12,13 +12,13 @@
 
 <br>
 
-> *"I planted wheat in June and had a perfect field by August — until I didn't. Three days without rain during heading and I lost 40% of my yield. Never ignored the moisture gauge again."*
+> *"I planted wheat in June and had a perfect field by August : until I didn't. Three days without rain during heading and I lost 40% of my yield. Never ignored the moisture gauge again."*
 
 <br>
 
 **FS25 farms look lush even when your crops are quietly dying of thirst. This mod changes that.**
 
-Real soil moisture physics. Heat evaporates. Rain replenishes. Sandy soil drains fast; clay holds longer. When moisture drops below critical thresholds during the windows that matter most — wheat during heading, corn during pollination — stress accumulates and your yield shrinks. Place a center-pivot irrigator, schedule it, and protect what you've grown.
+Real soil moisture physics. Heat evaporates. Rain replenishes. Sandy soil drains fast; clay holds longer. When the soil cannot give a crop all the water it wants during the windows that matter most : wheat during heading, corn during pollination : the crop loses yield in proportion to the water it missed. Place a center-pivot irrigator, schedule it, and protect what you've grown.
 
 `Singleplayer` • `Multiplayer (host-authoritative)` • `Persistent saves` • `EN / DE / FR / IT / NL / PL`
 
@@ -33,7 +33,7 @@ Real soil moisture physics. Heat evaporates. Rain replenishes. Sandy soil drains
 
 ### 💧 Soil Moisture Simulation
 
-Every field independently tracks its moisture level (0–100%) driven by real in-game conditions.
+Every field independently tracks its moisture level (0-100%) driven by real in-game conditions.
 
 | | Feature | Description |
 |---|---|---|
@@ -45,29 +45,29 @@ Every field independently tracks its moisture level (0–100%) driven by real in
 
 ### 🌾 Crop Stress & Yield
 
-Eight crops have critical growth windows where water is essential. Let them dry out and pay at harvest.
+Each crop in the table has a critical growth window where water is essential. For most crops it runs from stem extension (or bud, or tuber start) to the end of grain, seed or tuber fill. Let them dry out and pay at harvest.
 
-| Crop | Critical Window | Moisture Threshold |
+| Crop | Critical Window (growth stages) | Yield response (Ky) |
 |---|---|---|
-| 🌾 Wheat | Heading (Stage 3–4) | 35% |
-| 🌾 Barley | Heading (Stage 3–4) | 30% |
-| 🌽 Corn | Pollination (Stage 4–5) | 40% |
-| 🌼 Canola | Flowering (Stage 2–3) | 45% |
-| 🌻 Sunflower | Head fill (Stage 3–4) | 30% |
-| 🫘 Soybeans | Pod fill (Stage 3–4) | 40% |
-| 🟣 Sugar Beet | Bulking (Stage 2–4) | 50% |
-| 🥔 Potato | Tuber fill (Stage 2–4) | 55% |
+| 🌾 Wheat | Stem extension to grain fill (green middle 2 to green big 2) | 0.55 |
+| 🌾 Barley | Stem extension to grain fill (green middle 2 to green big 2) | 0.55 |
+| 🌽 Maize | Tasselling and silking (green big to harvest-ready green) | 1.0 |
+| 🌼 Canola | Bolting to flowering and pod fill (green middle 2 to green big 2) | 1.0 |
+| 🌻 Sunflower | Bud to seed fill (green middle 2 to green big 2) | 0.9 |
+| 🫘 Soybean | Flowering to seed fill (green middle 2 to green big 2) | 0.9 |
+| 🟣 Sugar Beet | Early growth (stages 2 to 4) | 1.0 |
+| 🥔 Potato | Tuber start and bulking (green middle to green big) | 0.7 |
 
-Stress accumulates each in-game hour when moisture is below the threshold during a critical window. At harvest, yield is reduced proportionally — up to **60% loss** at maximum stress. Fields with no stress harvest at full yield.
+For the crops above, a crop in its winter state or its ripe (harvest-ready) state takes no drought loss. Maize can be chopped for silage at harvest-ready green, which is still inside its window (silking). Inside the window the mod adds up the water the crop wanted (potential transpiration) and the water the soil gave it (FAO-56 Ks). The loss is Ky times the share the crop missed (FAO-33), with the first 100 mm of the window counted as a full window. It can fall again when later rain or irrigation covers the rest of the window, and it is kept from the window's end to the harvest. The Max Yield Loss setting (30% by default, up to 75%) is a ceiling on the loss. Fields with no shortfall harvest at full yield.
 
 ### 💦 Irrigation Infrastructure
 
-Three placeables in **Shop → Buildings → Tools**:
+Three placeables in **Shop to Buildings to Tools**:
 
 | Placeable | Description |
 |---|---|
 | **Center Pivot** | Large circular coverage up to 200m radius |
-| **Water Pump** | Powers nearby irrigation systems — place near any water source |
+| **Water Pump** | Powers nearby irrigation systems : place near any water source |
 | **Drip Line** | Precise linear coverage along a field row |
 
 Set irrigation schedules per system (active days and hours), including overnight wrap-around schedules. Use *Irrigate Now* for instant manual activation.
@@ -89,9 +89,9 @@ Open the Crop Consultant (*Open Crop Consultant* action - no default key, assign
 Three alert tiers fire automatically as fields dry out:
 
 ```
-💙 INFO     (40–50%)  "Field X getting dry — monitor conditions"       4s
-🟡 WARNING  (25–40%)  "Field X moisture low — irrigation recommended"  6s
-🔴 CRITICAL  (<25%)   "Field X at drought threshold — irrigate NOW!"   10s
+💙 INFO     (40-50%)  "Field X getting dry : monitor conditions"       4s
+🟡 WARNING  (25-40%)  "Field X moisture low : irrigation recommended"  6s
+🔴 CRITICAL  (<25%)   "Field X at drought threshold : irrigate NOW!"   10s
 ```
 
 12-hour per-field cooldown prevents alert spam. Alerts can be disabled or adjusted in Settings.
@@ -100,22 +100,22 @@ Three alert tiers fire automatically as fields dry out:
 
 ## ⚙️ Settings
 
-Open via **ESC → Settings → Game Settings → Seasonal Crop Stress**.
+Open via **ESC to Settings to Game Settings to Seasonal Crop Stress**.
 
 | Setting | Options | Notes |
 |---|---|---|
 | **Enable mod** | On / Off | Stops simulation and hides HUD when disabled |
-| **Difficulty** | Easy / Normal / Hard | Scales stress rate and evaporation speed |
+| **Difficulty** | Easy / Normal / Hard | Scales the yield cost of a water shortfall (x0.5 / x1 / x1.5) |
 | **Evaporation Rate** | Slow / Normal / Fast | Fine-tune independently of difficulty |
-| **Max Yield Loss** | 30% / 45% / 60% / 75% | Cap how much drought can hurt your harvest |
-| **Critical Threshold** | 15% / 25% / 35% | Moisture level that triggers stress accumulation |
+| **Max Yield Loss** | 30% / 45% / 60% / 75% | Ceiling on the harvest loss from drought |
+| **Critical Threshold** | 15% / 25% / 35% | Moisture level of the critical alert outside a crop's drought window |
 | **Irrigation Costs** | On / Off | Enable or disable hourly running costs |
 | **Crop Alerts** | On / Off | Toggle the alert system entirely |
 | **Alert Cooldown** | 4h / 8h / 12h / 24h | Control how often the same field can alert |
 | **Debug Mode** | On / Off | Verbose simulation logging to `log.txt` |
 
 > [!NOTE]
-> Settings are **server-authoritative** in multiplayer — the host's settings are pushed to all clients on join.
+> Settings are **server-authoritative** in multiplayer : the host's settings are pushed to all clients on join.
 
 ---
 
@@ -146,25 +146,25 @@ All integrations are detected at runtime and fail gracefully if the mod is not i
 
 **3. Enable** *Seasonal Crop Stress* in the in-game mod manager.
 
-**4. Load** any career save — the mod activates automatically on load.
+**4. Load** any career save : the mod activates automatically on load.
 
 ---
 
 ## 🎮 Quick Start
 
 ```
-1. Load your farm — moisture monitoring activates immediately
-2. Press Alt+M     → open the Field Moisture HUD
-3. Click a field   → see its 5-day moisture forecast strip
-4. Open the Crop Consultant (assign its key in Controls) → risk summary
+1. Load your farm : moisture monitoring activates immediately
+2. Press Alt+M     to open the Field Moisture HUD
+3. Click a field   to see its 5-day moisture forecast strip
+4. Open the Crop Consultant (assign its key in Controls) to risk summary
 5. Green = healthy · Yellow = needs attention · Red = irrigate NOW
 6. Place a Water Pump near water, then a Center Pivot within 500m
-7. Press E near the pivot (or your Irrigation Schedule key) → set your schedule
-8. At harvest, drought-stressed fields yield less — plan ahead
+7. Press E near the pivot (or your Irrigation Schedule key) to set your schedule
+8. At harvest, drought-stressed fields yield less : plan ahead
 ```
 
 > [!TIP]
-> Open **ESC → Help → Seasonal Crop Stress** for a full in-game guide covering everything from reading the HUD to understanding growth stages.
+> Open **ESC to Help to Seasonal Crop Stress** for a full in-game guide covering everything from reading the HUD to understanding growth stages.
 
 ---
 
@@ -187,12 +187,12 @@ Open the developer console with the **`~`** key:
 
 | Command | Arguments | Description |
 |---|---|---|
-| `csHelp` | — | List all Crop Stress commands |
-| `csStatus` | — | System overview: fields, moisture, stress totals |
+| `csHelp` | : | List all Crop Stress commands |
+| `csStatus` | : | System overview: fields, moisture, stress totals |
 | `csSetMoisture` | `<fieldId> <0-1>` | Manually set a field's moisture level |
-| `csForceStress` | `<fieldId>` | Force maximum stress on a field |
+| `csForceStress` | `<fieldId>` | Hold a field's loss at the cap until its next sowing or regrowth (server) |
 | `csSimulateHeat` | `[days]` | Simulate N days of extreme heat (no rain) |
-| `csDebugLog` | — | Toggle verbose debug logging to `log.txt` |
+| `csDebugLog` | : | Toggle verbose debug logging to `log.txt` |
 
 ---
 
@@ -201,7 +201,7 @@ Open the developer console with the **`~`** key:
 | Issue | Details |
 |---|---|
 | 🎨 **Placeholder 3D assets** | Irrigation placeables use minimal geometry. Center pivot arm does not rotate visually. Final art is in production. |
-| 🔮 **Weather forecast** | 5-day forecast uses linear projection — does not reflect FS25's internal rain forecast events. |
+| 🔮 **Weather forecast** | 5-day forecast uses linear projection : does not reflect FS25's internal rain forecast events. |
 | 🌐 **Multiplayer** | Simulation runs on host only. Clients see synced state but have no direct simulation authority. |
 | 🤝 **NPCFavor progress** | NPC favor quest progress does not persist across savegame reloads in v1.0. |
 
@@ -211,7 +211,7 @@ Open the developer console with the **`~`** key:
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, code standards, and the PR checklist.
 
-Found a bug? [Open an issue](https://github.com/TheCodingDad-TisonK/FS25_SeasonalCropStress/issues/new/choose) — the template will guide you through what information is needed.
+Found a bug? [Open an issue](https://github.com/TheCodingDad-TisonK/FS25_SeasonalCropStress/issues/new/choose) : the template will guide you through what information is needed.
 
 ---
 
@@ -229,7 +229,7 @@ You may share it in its original form with attribution. You may not sell it, mod
 
 **Author:** TisonK · **Version:** 1.2.5.0
 
-© 2026 TisonK — See [LICENSE](LICENSE) for full terms.
+© 2026 TisonK : See [LICENSE](LICENSE) for full terms.
 
 ---
 

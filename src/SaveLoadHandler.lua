@@ -24,7 +24,7 @@
 -- careerSavegame.cropStress in an engine-supplied career XML):
 --   <cropStress>
 --     <fields>
---       <field id="1" moisture="0.62" stress="0.00"/>
+--       <field id="1" moisture="0.62" stress="0.00" tp="0" d="0"/>
 --       ...
 --     </fields>
 --     <hud visible="true" firstRunShown="true"/>
@@ -215,6 +215,44 @@ function SaveLoadHandler:initialize()
     self.isInitialized = true
 end
 
+-- SCS-273: the water model a save was written with. A save without it is from
+-- before the millimetre model and is reset once at load (decision A-8).
+SaveLoadHandler.WATER_MODEL = "mm1"
+
+--- SCS-274 (part B): the value map's Ks band carries (mm, one per band and
+--- side) as one string "c1;c2;...". nil when there are none.
+function SaveLoadHandler.packBandPending(carries)
+    if type(carries) ~= "table" then return nil end
+    local parts, any = {}, false
+    for k = 1, #carries do
+        local v = tonumber(carries[k]) or 0
+        if v ~= v then v = 0 end
+        if v ~= 0 then any = true end
+        parts[k] = string.format("%.4f", v)
+    end
+    return any and table.concat(parts, ";") or nil
+end
+
+function SaveLoadHandler.unpackBandPending(packed)
+    if type(packed) == "table" then packed = SaveLoadHandler.packBandPending(packed) end
+    if type(packed) ~= "string" or packed == "" then return nil end
+    local out = {}
+    for part in string.gmatch(packed, "[^;]+") do
+        local v = tonumber(part)
+        out[#out + 1] = (v ~= nil and v == v) and v or 0
+    end
+    return (#out > 0) and out or nil
+end
+
+--- The water model the loaded save carried (any staged surface), or nil.
+function SaveLoadHandler:getLoadedWaterModel()
+    if type(self._staged) ~= "table" then return nil end
+    for _, snap in pairs(self._staged) do
+        if type(snap) == "table" and snap.waterModel ~= nil then return snap.waterModel end
+    end
+    return nil
+end
+
 -- ============================================================
 -- SAVE
 -- xmlFile is an XMLFile OBJECT (method API, not globals): the own file from
@@ -282,12 +320,24 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
                 setFloat(key .. "#moisture", data.moisture)
             end
             setFloat( key .. "#stress",   self.manager.stressModifier:getStress(fieldId))
+            -- Part D: the drought sums (mm), written on every row so a row without
+            -- them is a save from before part D; forced only when set.
+            local tp, d, forced = SaveLoadHandler.droughtRow(self.manager.stressModifier, fieldId)
+            setFloat(key .. "#tp", tp)
+            setFloat(key .. "#d", d)
+            if forced then setBool(key .. "#forced", true) end
             setString(key .. "#soilType", data.soilType or "loamy")
             -- SCS-018 3.8: packed cell leaf per field (nil when no cells exist).
             if soilSystem.packCells ~= nil then
                 local packed = soilSystem:packCells(fieldId)
                 if packed ~= nil then
                     setString(key .. "#cells", packed)
+                    -- #282: the value of the ground with no cell. A save without
+                    -- it (an older save) uses the saved field value instead.
+                    if type(soilSystem._background) == "function" then
+                        local bg = soilSystem:_background(data)
+                        if type(bg) == "number" then setFloat(key .. "#background", bg) end
+                    end
                 end
             end
             -- SCS-039 v2.1 (SDS 3.5 capture groundwork): the field-wide pending
@@ -295,6 +345,12 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
             -- like the positional store. Zero is written explicitly so a cleared
             -- carry is not mistaken for a pre-feature save.
             setFloat(key .. "#mapPending", data.mapPending or 0)
+            -- SCS-274 (part B): the lower layer (plant-available mm), the
+            -- surface layer's depletion De (mm) and the Ks band carries.
+            if type(data.lowerMm) == "number" then setFloat(key .. "#lowerMm", data.lowerMm) end
+            if type(data.evapDepl) == "number" then setFloat(key .. "#evapDepl", data.evapDepl) end
+            local bands = SaveLoadHandler.packBandPending(data.bandPending)
+            if bands ~= nil then setString(key .. "#bandPending", bands) end
             i = i + 1
         end
 
@@ -304,6 +360,14 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
         -- cursor is written only once seeded, so a fresh save keeps nil and the
         -- first wake seeds the current day without inventing history.
         setInt(root .. "#moistureRevision", soilSystem.moistureRevision or 1)
+        -- SCS-273: the values above are millimetre-model values.
+        setString(root .. "#waterModel", SaveLoadHandler.WATER_MODEL)
+        -- Part C: the map's snow pack and frost index.
+        local winter = self.manager.winterWater
+        if winter ~= nil then
+            setFloat(root .. "#snowWaterMm", winter.snowWaterMm)
+            setFloat(root .. "#frostIndex", winter.frostIndex)
+        end
         if soilSystem._lastSettledDay ~= nil then
             setInt(root .. "#lastSettledDay", soilSystem._lastSettledDay)
         end
@@ -457,7 +521,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
         end
     end
     if xmlFile == nil or type(xmlFile) == "number" then
-        csLog("SaveLoadHandler: no xmlFile available — skipping load (fresh game)")
+        csLog("SaveLoadHandler: no xmlFile available : skipping load (fresh game)")
         return
     end
 
@@ -522,15 +586,25 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
         snap.fields[fieldId] = {
             moisture   = (hasKey(key .. "#moisture") ~= false) and getFloat(key .. "#moisture", nil) or nil,
             stress     = getFloat(key .. "#stress",   0.0),
+            tp         = (hasKey(key .. "#tp") ~= false) and getFloat(key .. "#tp", nil) or nil,   -- part D
+            d          = (hasKey(key .. "#d") ~= false) and getFloat(key .. "#d", nil) or nil,
+            forced     = getBool(key .. "#forced", false) == true or nil,
             soilType   = getString(key .. "#soilType", nil),
             cells      = getString(key .. "#cells", nil),
+            background = (hasKey(key .. "#background") == true) and getFloat(key .. "#background", nil) or nil,
             mapPending = getFloat(key .. "#mapPending", nil),
+            lowerMm    = getFloat(key .. "#lowerMm", nil),        -- SCS-274
+            evapDepl   = getFloat(key .. "#evapDepl", nil),
+            bandPending = getString(key .. "#bandPending", nil),
         }
         i = i + 1
     end
     snap.fieldCount = i
 
     snap.moistureRevision = getInt(root .. "#moistureRevision", nil)
+    snap.waterModel       = getString(root .. "#waterModel", nil)
+    snap.snowWaterMm      = getFloat(root .. "#snowWaterMm", nil)
+    snap.frostIndex       = getFloat(root .. "#frostIndex", nil)
     snap.lastSettledDay   = getInt(root .. "#lastSettledDay", nil)
     snap.saveGeneration   = getInt(root .. "#saveGeneration", nil)
     local pendingPacked = getString(root .. "#mapWaterPending", nil)
@@ -582,6 +656,51 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
 end
 
 -- ============================================================
+-- PART D: THE DROUGHT SUMS ON BOTH SAVE SURFACES
+-- ============================================================
+--- The row values of one field: tp and d in mm (0 when the field has no sums)
+--- and the forced flag.
+---@return number tp, number d, boolean forced
+function SaveLoadHandler.droughtRow(stressModifier, fieldId)
+    local tp = type(stressModifier.sumTp) == "table" and stressModifier.sumTp[fieldId] or nil
+    local d = type(stressModifier.sumD) == "table" and stressModifier.sumD[fieldId] or nil
+    local forced = type(stressModifier.forced) == "table" and stressModifier.forced[fieldId] == true
+    return tonumber(tp) or 0, tonumber(d) or 0, forced
+end
+
+--- Install one saved row's drought sums. A row with tp and d sets them (0 = no
+--- sums). A row without them, from a millimetre-model save (`mmSave`, part A or
+--- later) with a stress above 0, is a save from before part D: the shown loss
+--- is kept as sumTp = the floor and sumD = loss x the floor (sumD carries Ky_w,
+--- so no crop read is needed), and later hours dilute it. A row from before the
+--- millimetre model is cleared by the one-time reset afterwards. Returns true
+--- when it seeded.
+---@return boolean seeded
+function SaveLoadHandler.restoreDroughtRow(stressModifier, fieldId, row, mmSave)
+    if type(stressModifier.sumTp) ~= "table" or type(stressModifier.sumD) ~= "table" then return false end
+    local function num(v)
+        v = tonumber(v)
+        if v == nil or v ~= v or v < 0 or v == math.huge then return nil end
+        return v
+    end
+    stressModifier.forced[fieldId] = (row.forced == true) or nil
+    local tp, d = num(row.tp), num(row.d)
+    if tp ~= nil and d ~= nil then
+        stressModifier.sumTp[fieldId] = (tp > 0) and tp or nil
+        stressModifier.sumD[fieldId] = (d > 0) and d or nil
+        return false
+    end
+    stressModifier.sumTp[fieldId], stressModifier.sumD[fieldId] = nil, nil
+    local stress = num(row.stress) or 0
+    if not mmSave or stress <= 0 then return false end
+    local floor = CropStressModifier ~= nil and CropStressModifier.TP_FLOOR_MM or 100
+    local loss = math.min(1, stress) * stressModifier:getMaxYieldLoss()
+    stressModifier.sumTp[fieldId] = floor
+    stressModifier.sumD[fieldId] = loss * floor
+    return true
+end
+
+-- ============================================================
 -- TABLE SERIALIZE / APPLY (StateLedger bridge path)
 -- These mirror the XML save/load above field-for-field, but as a plain Lua
 -- table instead of XML keys. The StateLedger bridge uses them so the master
@@ -607,14 +726,29 @@ function SaveLoadHandler:buildStateTable()
                 stress   = (stressModifier ~= nil) and stressModifier:getStress(fieldId) or 0.0,
                 soilType = data.soilType or "loamy",
             }
+            -- Part D: the same drought sums and flag as the own-XML rows.
+            if stressModifier ~= nil then
+                local forced
+                entry.tp, entry.d, forced = SaveLoadHandler.droughtRow(stressModifier, fieldId)
+                if forced then entry.forced = true end
+            end
             -- SCS-039 v2.1 (SDS 3.5): carry the field-wide pending sub-step
             -- remainder on the ledger table mirror (own-XML writes it too).
             if data.mapPending ~= nil and data.mapPending ~= 0 then
                 entry.mapPending = data.mapPending
             end
+            -- SCS-274 (part B): the same three values as the own-XML rows.
+            if type(data.lowerMm) == "number" then entry.lowerMm = data.lowerMm end
+            if type(data.evapDepl) == "number" then entry.evapDepl = data.evapDepl end
+            entry.bandPending = SaveLoadHandler.packBandPending(data.bandPending)
             -- SCS-018 3.8: packed cell leaf rides the ledger table (nil when no cells).
             if soilSystem.packCells ~= nil then
                 entry.cells = soilSystem:packCells(fieldId)
+                -- #282: the value of the ground with no cell (the same leaf as the
+                -- own XML writes), only where cells are saved.
+                if entry.cells ~= nil and type(soilSystem._background) == "function" then
+                    entry.background = soilSystem:_background(data)
+                end
             end
             out.fields[fieldId] = entry
         end
@@ -623,6 +757,11 @@ function SaveLoadHandler:buildStateTable()
         -- the ledger so the mirror matches the own-XML carrier. The cursor is
         -- carried only once seeded (nil otherwise, mirroring the XML path).
         out.moistureRevision = soilSystem.moistureRevision or 1
+        out.waterModel = SaveLoadHandler.WATER_MODEL   -- SCS-273
+        local winter = self.manager.winterWater         -- part C
+        if winter ~= nil then
+            out.snowWaterMm, out.frostIndex = winter.snowWaterMm, winter.frostIndex
+        end
         if soilSystem._lastSettledDay ~= nil then
             out.lastSettledDay = soilSystem._lastSettledDay
         end
@@ -1601,10 +1740,18 @@ function SaveLoadHandler:restoreMissionWater(ctx)
         end
     end
     local snap = (source ~= nil and self._staged ~= nil) and self._staged[source] or {}
+    -- Part C: the snow pack and frost index of the same surface as the field rows.
+    if self.manager.winterWater ~= nil then
+        self.manager.winterWater:restore(source ~= nil and self._staged ~= nil and self._staged[source] or nil)
+    end
     result.source = source
 
     -- RSF-F245/F247: clear the per-load record, restored values and carrier record.
     if type(soil.beginRestoreRecord) == "function" then soil:beginRestoreRecord() end
+
+    -- Part D: whether the loaded save is a millimetre-model save, read on every
+    -- staged surface, as the one-time old-water-model reset reads it.
+    local mmSave = self:getLoadedWaterModel() == SaveLoadHandler.WATER_MODEL
 
     -- 1. Compact fallback rows load first (cells as migration evidence, scalar,
     --    stress, soil type, field-wide carry). Rows absent from the current map
@@ -1625,6 +1772,9 @@ function SaveLoadHandler:restoreMissionWater(ctx)
             end
             if stressModifier ~= nil and stressModifier.fieldStress ~= nil then
                 stressModifier.fieldStress[fieldId] = clamp01(f.stress or 0.0)
+                if SaveLoadHandler.restoreDroughtRow(stressModifier, fieldId, f, mmSave) then
+                    result.droughtSeeded = (result.droughtSeeded or 0) + 1
+                end
             end
             if f.soilType ~= nil and SoilMoistureSystem ~= nil and SoilMoistureSystem.SOIL_PARAMS ~= nil
                and SoilMoistureSystem.SOIL_PARAMS[f.soilType] ~= nil then
@@ -1632,14 +1782,45 @@ function SaveLoadHandler:restoreMissionWater(ctx)
             end
             if f.cells ~= nil and type(soil.unpackCells) == "function" then
                 soil:unpackCells(fieldId, f.cells)
+                -- #282: the saved background of the ground with no cell. A save
+                -- without one stays nil here, and the settle below gives it the
+                -- saved field value.
+                if type(f.background) == "number" and (d.cellCount or 0) > 0 then
+                    d.background = clamp01(f.background)
+                end
             end
             if f.mapPending ~= nil then d.mapPending = f.mapPending end
+            -- SCS-274 (part B): a row without the lower layer (an old save, or a
+            -- save from before part B) leaves it unset; the first hour starts it
+            -- by the rule of spec B section 2 (SoilMoistureSystem:_ensureLowerLayer).
+            local lower = tonumber(f.lowerMm)
+            if lower ~= nil and lower == lower then
+                d.lowerMm = math.max(0, lower)
+            else
+                d.lowerMm = nil
+                result.lowerMissing = (result.lowerMissing or 0) + 1
+            end
+            local de = tonumber(f.evapDepl)
+            d.evapDepl = (de ~= nil and de == de) and math.max(0, de) or 0
+            d.bandPending = SaveLoadHandler.unpackBandPending(f.bandPending)
             result.fieldsApplied = result.fieldsApplied + 1
         else
             result.fieldsIgnored = result.fieldsIgnored + 1
             csLog(string.format("SaveLoadHandler: saved field %s is not in the current map population; row ignored",
                 tostring(fieldId)))
         end
+    end
+    -- Part D: one line when saved rows had stress but no drought sums.
+    if (result.droughtSeeded or 0) > 0 then
+        csLog(string.format("SaveLoadHandler: %d saved fields have crop stress but no drought sums (a save from "
+            .. "before part D); each keeps its shown loss as a %d mm window that later hours dilute",
+            result.droughtSeeded, CropStressModifier ~= nil and CropStressModifier.TP_FLOOR_MM or 100))
+    end
+    -- SCS-274: one line when saved rows had no lower layer (a save from before
+    -- part B); those fields start it by the rule at their first hour.
+    if (result.lowerMissing or 0) > 0 then
+        csLog(string.format("SaveLoadHandler: %d saved fields have no lower-layer water (a save from before part B); "
+            .. "each starts it at the share of its top layer", result.lowerMissing))
     end
 
     -- 2. The selected envelope's aggregate, revision and cursor install after
@@ -1763,12 +1944,26 @@ function SaveLoadHandler:restoreMissionWater(ctx)
     -- so every screen agrees with getMoisture from the first frame. Under TRUTH
     -- cells are migration evidence only and never enter the current slot.
     if not mapLive then
-        for _, d in pairs(soil.fieldData) do
+        for fieldId, d in pairs(soil.fieldData) do
             if d.cellCount ~= nil and d.cellCount > 0 and d.aggregateState ~= "UNAVAILABLE" then
+                -- #282: an older save has no background: the saved field value is
+                -- the background and the wet cells stay as they were saved. Only a
+                -- value the save really held counts; with none, the cell mean is
+                -- the background, as the field value was before.
+                if type(d.background) ~= "number" then
+                    local rec = soil._restoredMoisture ~= nil and soil._restoredMoisture[fieldId] or nil
+                    if rec ~= nil and rec.kind == "SAVED" then
+                        d.background = rec.value
+                    else
+                        d.background = d.cellSum / d.cellCount
+                    end
+                end
+                local value = type(soil._zoneAggregate) == "function"
+                    and soil:_zoneAggregate(d, d.background) or d.cellSum / d.cellCount
                 if type(soil._markAggregateCurrent) == "function" then
-                    soil:_markAggregateCurrent(d, d.cellSum / d.cellCount)
+                    soil:_markAggregateCurrent(d, value)
                 else
-                    d.moisture = d.cellSum / d.cellCount
+                    d.moisture = value
                 end
             end
         end

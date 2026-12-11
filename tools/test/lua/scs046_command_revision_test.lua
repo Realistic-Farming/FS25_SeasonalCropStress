@@ -4,7 +4,7 @@
 -- SET require the rain_key_pause release row live; REMOVE settles the
 -- already-run interval first. Ownership in the event resolves only through the
 -- shared engine farm resolver.
---!load: src/IrrigationManager.lua, src/events/CropStressRainKeyCommandEvent.lua, src/events/CropStressRainKeyResultEvent.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/events/CropStressRainKeyCommandEvent.lua, src/events/CropStressRainKeyResultEvent.lua
 
 local function fittedManager()
   local mgr = IrrigationManager.new({ settings = { enabled = true } })
@@ -67,8 +67,8 @@ do
   local ok, err = mgr:applyRainKeyCommand(1, "REMOVE", nil, revBefore)
   T.eq('remove.ok', ok, true)
   T.eq('remove.settledWater', water.calls, 1)
-  T.near('remove.settledGain', water.gain, 0.036, 1e-6)   -- 0.018 * 1.0 * 2h
-  T.near('remove.settledCost', charged.amount, 30, 1e-6)  -- 15 * 2h
+  T.near('remove.settledGain', water.gain, 0.036 * (155 / 0.8) * WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod), 1e-6)   -- SCS-273: 0.018 * 1.0 * 2 game hours, in mm (155 / 0.8 per unit), x f
+  T.near('remove.settledCost', charged.amount, 30 * WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod), 1e-6)  -- 15 * 2 game hours x f
   T.eq('remove.farm', charged.farmId, 2)
   T.eq('remove.clearedHours', mgr.systems[1].activeGameHoursSinceSettle, 0)
   T.eq('remove.unfitted', mgr.systems[1].rainKeyFitted, false)

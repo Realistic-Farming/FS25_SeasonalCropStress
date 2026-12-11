@@ -6,7 +6,7 @@
 -- g_currentMission:getFarmId(connection); authorized results are stored per
 -- farm, wrong_farm results are returned only and never stored. Request and
 -- result event wire round trips carry the F200 streams.
---!load: src/IrrigationManager.lua, src/events/CropStressIrrigateNowEvent.lua, src/events/CropStressIrrigateNowResultEvent.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/events/CropStressIrrigateNowEvent.lua, src/events/CropStressIrrigateNowResultEvent.lua
 
 local function chainManager(finiteActive, sourceFinite)
   local mgr = IrrigationManager.new({ settings = { enabled = true } })
