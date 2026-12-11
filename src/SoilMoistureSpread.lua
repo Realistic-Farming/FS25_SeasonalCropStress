@@ -9,7 +9,7 @@
 --
 -- A machine throws a known number of litres evenly over a known piece of ground.
 -- Each moisture cell (zone cell or map pixel) gets the litres that land on the
--- field part of its ground, divided by the cell area, times moisturePerLitre, in
+-- field part of its ground, divided by the cell area, times mmPerLitrePerM2 (mm; 1 L per m2 = 1 mm), in
 -- ONE applyWaterAtCell call. The footprint is sampled on a grid in its own
 -- coordinates with spacing `step` (at least one sample on each axis); each sample
 -- stands for an equal part of the footprint area. Samples outside every SCS field
@@ -187,13 +187,13 @@ function SoilMoistureSystem:_planLitreBins(footprints, step)
 end
 
 --- One write per bin: the bin's share of the litres over its cell area.
-function SoilMoistureSystem:_applyLitreBins(plan, litres, moisturePerLitre)
+function SoilMoistureSystem:_applyLitreBins(plan, litres, mmPerLitrePerM2)
     local watered, written = {}, 0
     if plan == nil or not (plan.totalArea > 0) then return watered, written end
     for _, b in ipairs(plan.bins) do
         local share = litres * (b.area / plan.totalArea)
         local grain = b.cell.grain
-        local gain = share / (grain * grain) * moisturePerLitre
+        local gain = share / (grain * grain) * mmPerLitrePerM2
         if gain > 0 then
             if self:applyWaterAtCell(b.fieldId, b.wx, b.wz, gain) == true then
                 watered[b.fieldId] = true
@@ -233,14 +233,14 @@ end
 ---@param footprints table list of sector or parallelogram footprints (see above)
 ---@param litres number litres thrown this tick
 ---@param step number sample spacing in metres
----@param moisturePerLitre number moisture fraction per litre per square metre
+---@param mmPerLitrePerM2 number mm of water per litre per square metre (1.0)
 ---@return table farmland ids that took water (id -> true)
 ---@return number litres the write door accepted (into cells or a pending store)
 ---@return boolean true when any sample lies on a farmland (in a field or not)
-function SoilMoistureSystem:spreadLitres(footprints, litres, step, moisturePerLitre)
+function SoilMoistureSystem:spreadLitres(footprints, litres, step, mmPerLitrePerM2)
     if type(footprints) ~= "table" or not finiteNumber(litres) or litres <= 0
             or not finiteNumber(step) or step <= 0
-            or not finiteNumber(moisturePerLitre) or moisturePerLitre <= 0 then
+            or not finiteNumber(mmPerLitrePerM2) or mmPerLitrePerM2 <= 0 then
         return {}, 0, false
     end
     local fp1 = footprints[1]
@@ -267,7 +267,7 @@ function SoilMoistureSystem:spreadLitres(footprints, litres, step, moisturePerLi
                 uses = plan.provisional and SoilMoistureSystem.LITRE_BIN_PROVISIONAL_USES or nil }
         end
     end
-    local watered, written = self:_applyLitreBins(plan, litres, moisturePerLitre)
+    local watered, written = self:_applyLitreBins(plan, litres, mmPerLitrePerM2)
     if key ~= nil and plan.stale then self._litreBinCache[key] = nil end
     return watered, written, plan.landed == true
 end

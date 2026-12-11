@@ -11,7 +11,7 @@
 -- file-layer caller, so this test drives capture/commit/select the same way
 -- scs039_save_generations_test does. The on-disk carrier that reads a leaf back
 -- into loadAbsorptionWindow is the SDS §8 file-layer remainder.
---!load: src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua
 
 local function absorptionLeafFor(soil)
   local handler = SaveLoadHandler.new({ soilSystem = soil })
@@ -23,7 +23,7 @@ local acceptAll = function(_span, total) return total end
 local function normalArgs(over)
   local a = {
     requestPerWindow = 0.015, windowEnd = 50, windowCount = 1,
-    soilFactor = 1.0, fieldId = 1,
+    soilFactor = 1.0, baseMm = 0.018, fieldId = 1,
     providerMode = "TRUTH", providerGrain = 2,
     cellKey = "TRUTH:2:10:20",
     providerCenterX = -2101, providerCenterZ = -2087,

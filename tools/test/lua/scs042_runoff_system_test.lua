@@ -23,7 +23,7 @@
 --      no Soil, stale, flat, sink, a thrown cardinal, a client, teardown
 --   V  the shipped route and entry validated directly
 --   P  the parcel's provider cells: once each, cellX then cellZ, through the act
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua
 
 local SQ = F245H.square
 
@@ -44,8 +44,7 @@ local function stubClass(extra)
     end }
 end
 WeatherIntegration = WeatherIntegration or stubClass({
-    getHourlyEvapMultiplier = function() return 1 end,
-    getHourlyRainAmount = function() return 0 end,
+    getRainMm = function() return 0 end, getSpanReferenceEt = function(_, hours, f) return 0.2 * (f or 1) * (hours or 1) end,
 })
 CropStressModifier = CropStressModifier or stubClass()
 HUDOverlay = HUDOverlay or stubClass()
@@ -96,6 +95,9 @@ local function newWorld(cells, fields)
     soil._cellSize = 10
     soil.absorptionMode = "CAPPED"
     soil.agronomyRestriction = 1.0
+    -- SCS-273: a cell's hourly capacity is its soil's infiltration in mm x f. The
+    -- bar fixes it at 0.018 mm per game hour so the routing numbers stay as written.
+    soil.infiltrationMmPerGameHour = function() return 0.018 end
     soil:enumerateFields()
     local writes = {}
     local realRaw = soil._applyRawWaterAtCell

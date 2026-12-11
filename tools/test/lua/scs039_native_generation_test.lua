@@ -5,7 +5,7 @@
 -- so the image now rotates through three fixed slot files. This bench pins the
 -- name grammar every open passes, the slot choice, and that the write stack takes
 -- the cut's one slot string as is and refuses anything else.
---!load: src/SoilMoistureSystem.lua, src/maps/CropStressValueMap.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/maps/CropStressValueMap.lua
 
 local S1, S2, S3 = "csMoistureMap.s1.grle", "csMoistureMap.s2.grle", "csMoistureMap.s3.grle"
 local LEGACY = "csMoistureMap.grle"

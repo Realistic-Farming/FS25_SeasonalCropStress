@@ -10,7 +10,14 @@
 --   dry source derives stopReason, farm-filtered rows only,
 --   Irrigate Now is a fixed 1.0 requestedDraw transaction with servedFraction,
 --   the 0.4-remaining partial case is the exact numeric contract.
---!load: src/IrrigationManager.lua
+-- SCS-273: every game hour is f real hours, so a scheduled game hour draws f x
+-- pressure x scale, a raining game hour refills f x its rate, and Irrigate Now
+-- requests f source-hours. The bench runs at 30 days per period (f = 30.44 / 30).
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua
+
+g_currentMission.environment = g_currentMission.environment or {}
+g_currentMission.environment.daysPerPeriod = 30
+local F = WaterBalance.timeFactor(30)
 
 -- 1. SOURCE STATE: finite vs unlimited, remainder and hasWater.
 do
@@ -79,7 +86,7 @@ end
 --    plan writes nothing, and commitFiniteWaterPlan debits exactly once.
 do
   local mgr = IrrigationManager.new(nil)
-  mgr.waterSources = { [1] = { id = 1, finite = true, capacity = 48, waterRemaining = 6.0, hasWater = true } }
+  mgr.waterSources = { [1] = { id = 1, finite = true, capacity = 48, waterRemaining = 6.0 * F, hasWater = true } }
   mgr.systems = {
     [10] = { id = 10, waterSourceId = 1, pressureMultiplier = 1.0,
              schedule = { startHour = 0, endHour = 24, activeDays = {true,true,true,true,true,true,true} } },
@@ -89,10 +96,10 @@ do
     src.waterRemaining = v
     src.hasWater = v > 0
   end
-  -- 6 scheduled hours at draw scale 1.0 x pressure 1.0 = 6 irrigation-hours.
+  -- 6 scheduled game hours at draw scale 1.0 x pressure 1.0 = 6 x f irrigation-hours.
   local plan = mgr:planFiniteWater(6, 1 * 24 + 6, 0.0, false)
-  T.eq('planner.served', plan.servedHoursBySystem[10], 6)
-  T.eq('planner.pureNoWrite', mgr.waterSources[1].waterRemaining, 6)
+  T.near('planner.served', plan.servedHoursBySystem[10], 6, 1e-9)
+  T.eq('planner.pureNoWrite', mgr.waterSources[1].waterRemaining, 6 * F)
   T.ok('planner.pureStillWet', mgr.waterSources[1].hasWater == true)
   T.eq('planner.planCarriesAfter', plan.sourceRows[1].after, 0)
   mgr:commitFiniteWaterPlan(plan)
@@ -113,10 +120,10 @@ do
     src.waterRemaining = v
     src.hasWater = v > 0
   end
-  -- refill 2.0 on 4.5 would reach 6.5; capacity 5 clamps it, then the one
-  -- scheduled hour draws 1.0, so the plan carries 4.0 (not 5.5 uncapped).
+  -- refill 2.0 x f on 4.5 would pass 6.5; capacity 5 clamps it, then the one
+  -- scheduled hour draws 1.0 x f, so the plan carries 5 - f (not 6.5 - f uncapped).
   local plan = mgr:planFiniteWater(1, 1 * 24 + 6, 1.0, true)
-  T.near('clamp.afterCapped', plan.sourceRows[1].after, 4.0, 1e-9)
+  T.near('clamp.afterCapped', plan.sourceRows[1].after, 5.0 - F, 1e-9)
 end
 
 -- 7. FINITE PLANNER (PURE) + COMMIT: rain refill is added when isRaining, and
@@ -133,13 +140,13 @@ do
     src.waterRemaining = v
     src.hasWater = v > 0
   end
-  -- rainScale 1.0 for 1 hour: refill 2.0, then 1.0 consumed by the scheduled hour.
+  -- rainScale 1.0 for 1 hour: refill 2.0 x f, then f consumed by the scheduled hour.
   local plan = mgr:planFiniteWater(1, 1 * 24 + 6, 1.0, true)
   T.eq('planner.refillServed', plan.servedHoursBySystem[10], 1)
-  T.near('planner.planAfterRefill', plan.sourceRows[1].after, 2.0, 1e-9)
+  T.near('planner.planAfterRefill', plan.sourceRows[1].after, 1.0 + 2.0 * F - F, 1e-9)
   T.near('planner.remainderUnchangedWhilePure', mgr.waterSources[1].waterRemaining, 1.0, 1e-9)
   mgr:commitFiniteWaterPlan(plan)
-  T.near('planner.remainderAfterCommitRefill', mgr.waterSources[1].waterRemaining, 2.0, 1e-9)
+  T.near('planner.remainderAfterCommitRefill', mgr.waterSources[1].waterRemaining, 1.0 + 2.0 * F - F, 1e-9)
 end
 
 -- 8. STOP REASON derives from the bound source.
@@ -192,7 +199,7 @@ do
   local r = mgr:applyIrrigateNowTransaction(10, 2)
   T.ok('txn.partialAccepted', r.accepted == true)
   T.eq('txn.partialCode', r.resultCode, "partial")
-  T.near('txn.partialFraction', r.servedFraction, 0.4, 1e-9)
+  T.near('txn.partialFraction', r.servedFraction, 0.4 / F, 1e-9)
   T.near('txn.partialCommitted', r.committedHours, 0.4, 1e-9)
   T.ok('txn.partialCountPositive', r.acceptedTargetCount > 0)
   T.near('txn.partialRemainder', mgr.waterSources[1].waterRemaining, 0, 1e-9)

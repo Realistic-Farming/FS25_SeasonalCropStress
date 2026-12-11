@@ -4,7 +4,7 @@
 -- (nil) omits private fields; the positive-farm server getter is current
 -- immediately; a pure client returns nil until that farm's complete private
 -- snapshot event applied, then mutation-safe copies.
---!load: src/IrrigationManager.lua, src/CropStressManager.lua, src/events/CropStressIrrigationStateEvent.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/CropStressManager.lua, src/events/CropStressIrrigationStateEvent.lua
 
 local function buildManager()
   local mgr = IrrigationManager.new({})

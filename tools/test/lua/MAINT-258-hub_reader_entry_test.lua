@@ -1,4 +1,4 @@
---!load: src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, tools/test/lua/maint165_main_world.lua, main.lua
+--!load: src/WaterBalance.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, tools/test/lua/maint165_main_world.lua, main.lua
 -- MAINTENANCE row 258 (SCS's half): SCS passes SettingsHub a reader, so a change made in SCS's own settings
 -- panel shows in the hub, the Tablet and the hub's broadcast.
 --
@@ -75,7 +75,7 @@ group("E", function()
         if SPEC.read(def.id) ~= s[def.id] then mismatch[#mismatch + 1] = def.id end
     end
     T.eq("E3 for every registered key the reader answers SCS's own value; an unknown key answers nil",
-        all .. " " .. table.concat(mismatch, ",") .. " " .. tostring(SPEC.read("noSuchKey")), "12  nil")
+        all .. " " .. table.concat(mismatch, ",") .. " " .. tostring(SPEC.read("noSuchKey")), "11  nil")   -- SCS-273: 11 (A-3)
 end)
 
 g_server, g_client = nil, nil

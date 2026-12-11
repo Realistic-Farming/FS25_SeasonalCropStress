@@ -9,7 +9,7 @@
 -- THE ACCEPTANCE TEST IS INVARIANT 1: NO PLAYER-OBSERVABLE BEHAVIOUR CHANGES.
 -- Every rate below is pinned against the PRE-REMOVAL formula computed by hand with
 -- wearFactor at its provable value of 1.0. If any rate moves, the fix is wrong.
---!load: src/IrrigationManager.lua, src/FinanceIntegration.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/FinanceIntegration.lua
 
 local function newManager()
   local published = {}
@@ -142,12 +142,14 @@ do
   fi.deductFundsVanilla = function(_self, cost) charged.total = charged.total + cost end
 
   fi:chargeHourlyCosts()
-  T.near("charge.oneHourUnchanged", charged.total, 15, 1e-9)
+  -- SCS-273: one game hour runs f real hours of pump.
+  local F = WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod)
+  T.near("charge.oneHourUnchanged", charged.total, 15 * F, 1e-9)
 
   -- SCS-037's span multiply is untouched by this removal.
   charged.total = 0
   fi:chargeHourlyCosts(72)
-  T.near("charge.spanStillMultiplies", charged.total, 15 * 72, 1e-9)
+  T.near("charge.spanStillMultiplies", charged.total, 15 * F * 72, 1e-9)
 end
 
 do

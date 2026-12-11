@@ -17,7 +17,7 @@
 -- career XML, and seedRelief below for the relief pass (CropStressManager.lua
 -- fieldReady runs materialiseRelief before it marks the restore's fieldsReady, so on
 -- a real load the seeds are in place before the cells unpack).
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua, src/integrations/CropStressStateLedgerBridge.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua, src/integrations/CropStressStateLedgerBridge.lua
 
 local function deepCopy(t)
   if type(t) ~= "table" then return t end

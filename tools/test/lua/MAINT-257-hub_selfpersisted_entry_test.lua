@@ -1,4 +1,4 @@
---!load: src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/CropStressManager.lua, tools/test/lua/maint165_main_world.lua, main.lua
+--!load: src/WaterBalance.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/CropStressManager.lua, tools/test/lua/maint165_main_world.lua, main.lua
 -- MAINTENANCE row 257: SeasonalCropStress registers with SettingsHub as selfPersisted.
 --
 -- WHY. The bridge's header states the hub's selfPersisted contract (src/settings/SettingsHubBridge.lua:
@@ -48,5 +48,6 @@ group("E entry", function()
     local admin = 0
     for _, d in ipairs(spec and spec.adminSettings or {}) do if d.adminOnly then admin = admin + 1 end end
     -- [MAINTENANCE row 289] Nine since debugMode became a server setting in the hub, as SCS's panel has it.
-    T.eq("E3 and it is otherwise the registration it was: its nine admin settings and its onChange", admin .. "/" .. type(spec and spec.onChange), "9/function")
+    -- SCS-273 (decision A-3): the evapotranspiration setting is gone, so eight admin settings.
+    T.eq("E3 and it is otherwise the registration it was: its eight admin settings and its onChange", admin .. "/" .. type(spec and spec.onChange), "8/function")
 end)

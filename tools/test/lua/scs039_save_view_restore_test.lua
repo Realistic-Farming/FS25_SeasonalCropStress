@@ -10,7 +10,7 @@
 --   SoilMoistureSystem:adoptNativeGeneration / declineNativeCarrier / loadAbsorptionWindow
 -- The only stand-ins are the engine seams: a fake value map object (the native
 -- handle), a spy on saveNativeMap (the engine receipt) and the prelude XML mock.
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua
 
 local ROOT = "careerSavegame.cropStress"
 local HOUR = 50   -- day 2, hour 2
@@ -34,7 +34,7 @@ local function seedAbsorption(soil)
   soil.agronomyRestriction = 1.0
   soil:_applyAbsorptionSpan({
     requestPerWindow = 0.015, windowEnd = HOUR, windowCount = 1,
-    soilFactor = 1.0, fieldId = 1,
+    soilFactor = 1.0, baseMm = 0.018, fieldId = 1,
     providerMode = "TRUTH", providerGrain = 2,
     cellKey = "TRUTH:2:10:20",
     providerCenterX = -2101, providerCenterZ = -2087,

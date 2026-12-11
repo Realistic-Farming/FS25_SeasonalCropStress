@@ -909,6 +909,7 @@ function HUDOverlay:rebuildForecast()
         projections   = projections,
         isApproximate = isApprox,
     }
+    self:refreshRootZoneText()
 end
 
 -- ============================================================
@@ -1076,6 +1077,21 @@ function HUDOverlay:draw()
         renderOverlay(self.fillOverlay, px + panelW - ehW / 2, ehY, ehW, ehH)
     end
 
+    -- Part C: snow water and frozen ground, on a strip above the panel (also
+    -- with no field rows: it is the map's state).
+    local winterLines = self.manager ~= nil and type(self.manager.getWinterStatusLines) == "function"
+        and self.manager:getWinterStatusLines() or nil
+    if winterLines ~= nil then
+        local th = HUDOverlay.TEXT_SIZE * s
+        local lineH = th + pad * 0.5
+        setOverlayColor(self.fillOverlay, 0, 0, 0, 0.6)
+        renderOverlay(self.fillOverlay, px, py + panelH, panelW, #winterLines * lineH + pad * 0.5)
+        setTextColor(unpack(HUDOverlay.COLOR_HEADER_TEXT))
+        for i, line in ipairs(winterLines) do
+            renderText(px + pad, py + panelH + pad * 0.6 + (#winterLines - i) * lineH, th, line)
+        end
+    end
+
     -- Empty state
     if showEmpty then
         setTextColor(unpack(HUDOverlay.COLOR_DIM_TEXT))
@@ -1122,6 +1138,11 @@ function HUDOverlay:draw()
         -- line, which never showed while isPlayerInVehicle missed a seated player (#234).
         local hintText = (g_i18n ~= nil and g_i18n:getText("cs_hud_click_forecast")) or "RMB = select row / edit mode"
         renderText(px + pad, py + pad, 0.010 * s, hintText)
+    elseif self.rootZoneText ~= nil then
+        -- SCS-274: the footer line of the selected field (the row above shows its
+        -- top layer in percent).
+        setTextColor(unpack(HUDOverlay.COLOR_DIM_TEXT))
+        renderText(px + pad, py + pad, 0.010 * s, self.rootZoneText)
     end
 
     -- Scroll indicator (show when there are more fields than visible)
@@ -1314,7 +1335,11 @@ function HUDOverlay:drawForecastStrip(px, py)
     end
     local proj = projections or {}
     local displayVals = {}
-    if type(currentMoisture) == "number" then
+    if type(currentMoisture) == "number" and projections == nil then
+        -- SCS-274: no projection (a pure client, where the forecast runs on the
+        -- server only): "Now" alone, never the current value drawn as a forecast.
+        displayVals = { currentMoisture }
+    elseif type(currentMoisture) == "number" then
         displayVals = {
             currentMoisture,
             proj[1] or currentMoisture,
@@ -1631,6 +1656,20 @@ function HUDOverlay:rebuildDisplayRows()
             end
         end
     end
+    self:refreshRootZoneText()
+end
+
+--- SCS-274 (part B, row 9): the selected field's root-zone line, "Root zone NN mm
+--- of NN mm" (top layer plus, for a deep-rooted crop, the lower layer), from
+--- getFieldWater. nil with no selection or no value (switched off, no reading).
+function HUDOverlay:refreshRootZoneText()
+    self.rootZoneText = nil
+    local mgr = self.manager
+    if self.selectedFieldId == nil or mgr == nil or type(mgr.getFieldWater) ~= "function" then return end
+    local fw = mgr:getFieldWater(self.selectedFieldId)
+    if fw == nil or type(fw.rootZoneMm) ~= "number" or type(fw.rootZoneTawMm) ~= "number" then return end
+    local tpl = (g_i18n ~= nil and g_i18n:getText("cs_root_zone_mm")) or "Root zone %d mm of %d mm"
+    self.rootZoneText = string.format(tpl, math.floor(fw.rootZoneMm + 0.5), math.floor(fw.rootZoneTawMm + 0.5))
 end
 
 -- ============================================================

@@ -266,6 +266,19 @@ local function isFieldCovered(fieldId)
     return false
 end
 
+--- SCS-274 (part B, row 9): the crop's critical moisture is part B's stress
+--- point (getStressPoint) once the field has had a part B hour. A field with a Ks
+--- and no stress point has no top value that stresses its crop (a deep-rooted
+--- crop on a full lower layer): no threshold. Before any part B value, the
+--- crop window's fixed threshold.
+local function criticalMoistureFor(mgr, fieldId, window)
+    local point = type(mgr.getStressPoint) == "function" and mgr:getStressPoint(fieldId) or nil
+    if type(point) == "number" then return point end
+    local ks = type(mgr.getKs) == "function" and mgr:getKs(fieldId) or nil
+    if type(ks) == "number" then return nil end
+    return window.criticalMoisture
+end
+
 --- Sensitive growth window + moisture threshold from CropStressModifier.CROP_WINDOWS.
 --- Returns inWindow, criticalMoisture, hasCrop, growthState.
 --- hasCrop is nil when the point cannot be read: unknown, not "no crop".
@@ -298,10 +311,10 @@ local function getSensitiveWindowInfo(fieldId)
     end
     local growthState = liveGrowthState or 0
     if growthState == 0 then
-        return false, window.criticalMoisture, true, growthState
+        return false, criticalMoistureFor(mgr, fieldId, window), true, growthState
     end
     local inWindow = CropStressModifier.isInCriticalWindow(ft.name, growthState)
-    return inWindow, window.criticalMoisture, true, growthState
+    return inWindow, criticalMoistureFor(mgr, fieldId, window), true, growthState
 end
 
 --- One first-action tip for the selected field (Samantha ladder + George APIs).
@@ -1188,11 +1201,17 @@ function CsRfPdaGuest.onPaintConsultant(container)
     -- Recommendations. Each line is omitted rather than guessed when its source
     -- has nothing usable to say.
     local recs = {}
+    -- Part C: snow water, melt and frozen ground first.
+    recs[#recs + 1] = mgr ~= nil and mgr.getWinterStatusText ~= nil and mgr:getWinterStatusText() or nil
     if #top > 0 then
         local t1 = top[1]
         recs[#recs + 1] = string.format(
             tr("cs_rf_pda_cons_rec_driest", "Driest now: %s at %d%% moisture - water this one first."),
             t1.label or ("Field " .. tostring(t1.fieldId)), math.floor(t1.moisture * 100 + 0.5))
+        -- SCS-274: a deep-rooted crop at Ks 1 is still supplied from the subsoil.
+        local subsoil = CropConsultant ~= nil and CropConsultant.subsoilSupplyingText ~= nil
+            and CropConsultant.subsoilSupplyingText(mgr, t1.fieldId, t1.moisture) or nil
+        if subsoil ~= nil then recs[#recs + 1] = subsoil end
         local wi = mgr ~= nil and mgr.weatherIntegration or nil
         if wi ~= nil and type(wi.getMoistureForecast) == "function" then
             local ok, fc = pcall(function() return wi:getMoistureForecast(t1.fieldId, 3) end)
@@ -1427,7 +1446,13 @@ local function buildScheduleRateClause(fieldId, covered)
 
     local rateStr
     if rate > 0 then
-        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.2f/h"), rate)
+        -- SCS-273: getIrrigationRate is store units per GAME hour (x f); show the
+        -- water per running real hour in mm, which does not change with the month length.
+        local mmPerHour = rate
+        if WaterBalance ~= nil and IrrigationManager ~= nil and IrrigationManager.MM_PER_STORE_UNIT ~= nil then
+            mmPerHour = rate * IrrigationManager.MM_PER_STORE_UNIT / math.max(1e-9, WaterBalance.currentTimeFactor())
+        end
+        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.1f mm/h"), mmPerHour)
     else
         rateStr = tr("cs_rf_pda_rate_off", "Rate off")
     end
@@ -1480,7 +1505,13 @@ local function buildStatusLine(fieldId, covered, statusWord, alertHint, alertOnS
     end
     local rateStr
     if rate > 0 then
-        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.2f/h"), rate)
+        -- SCS-273: getIrrigationRate is store units per GAME hour (x f); show the
+        -- water per running real hour in mm, which does not change with the month length.
+        local mmPerHour = rate
+        if WaterBalance ~= nil and IrrigationManager ~= nil and IrrigationManager.MM_PER_STORE_UNIT ~= nil then
+            mmPerHour = rate * IrrigationManager.MM_PER_STORE_UNIT / math.max(1e-9, WaterBalance.currentTimeFactor())
+        end
+        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.1f mm/h"), mmPerHour)
     else
         rateStr = tr("cs_rf_pda_rate_off", "Rate off")
     end
@@ -2307,11 +2338,16 @@ local function updateAgronomistCard(container, fieldId)
 
     -- Recommendations: same compose as the certified consultant read.
     local recs = {}
+    recs[#recs + 1] = mgr ~= nil and mgr.getWinterStatusText ~= nil and mgr:getWinterStatusText() or nil
     if #top > 0 then
         local t1 = top[1]
         recs[#recs + 1] = string.format(
             tr("cs_rf_pda_cons_rec_driest", "Driest now: %s at %d%% moisture - water this one first."),
             t1.label or ("Field " .. tostring(t1.fieldId)), math.floor(t1.moisture * 100 + 0.5))
+        -- SCS-274: a deep-rooted crop at Ks 1 is still supplied from the subsoil.
+        local subsoil = CropConsultant ~= nil and CropConsultant.subsoilSupplyingText ~= nil
+            and CropConsultant.subsoilSupplyingText(mgr, t1.fieldId, t1.moisture) or nil
+        if subsoil ~= nil then recs[#recs + 1] = subsoil end
         local wi = mgr ~= nil and mgr.weatherIntegration or nil
         if wi ~= nil and type(wi.getMoistureForecast) == "function" then
             local ok, fc = pcall(function() return wi:getMoistureForecast(t1.fieldId, 3) end)
@@ -2613,6 +2649,12 @@ local function updateDetailBand(container)
         local moistLabel = string.format("%s: %s",
             tr("cs_rf_pda_col_moisture", "Moisture"), entry.moistureText or "-")
         local keepLabel = string.format(tr("cs_rf_pda_yield_keep", "Yield keep: %d%%"), keepPct)
+        -- SCS-274 (part B, row 9): the root zone beside the top layer's percent.
+        local fw = (mgr ~= nil and type(mgr.getFieldWater) == "function") and mgr:getFieldWater(fieldId) or nil
+        if fw ~= nil and type(fw.rootZoneMm) == "number" and type(fw.rootZoneTawMm) == "number" then
+            moistLabel = moistLabel .. "  -  " .. string.format(tr("cs_root_zone_mm", "Root zone %d mm of %d mm"),
+                math.floor(fw.rootZoneMm + 0.5), math.floor(fw.rootZoneTawMm + 0.5))
+        end
         moistEl:setText(moistLabel .. "  -  " .. keepLabel)
         if entry.moistureColor and moistEl.setTextColor then
             moistEl:setTextColor(unpack(entry.moistureColor))

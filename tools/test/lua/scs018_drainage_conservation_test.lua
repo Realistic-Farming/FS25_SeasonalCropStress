@@ -3,7 +3,7 @@
 -- Drainage only moves water between cells; it must not create or destroy
 -- moisture. We drive the real settleDaily against a synthetic cell store and
 -- assert the aggregate is conserved to float tolerance.
---!load: src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua
 
 local function newSystem()
   local m = { eventBus = { subscribe = function() end, publish = function() end } }
@@ -28,16 +28,26 @@ local function seededField(s, fieldId, values)
   return d
 end
 
+-- SCS-273: the settle moves water in mm, so the field's water in mm is what is
+-- conserved (a cell above field capacity holds more mm per unit of value).
+local function waterMm(d)
+  local sum = 0
+  for _, row in pairs(d.cells) do
+    for _, cell in pairs(row) do sum = sum + WaterBalance.valueToMm(cell.moisture, WaterBalance.SOILS.loamy) end
+  end
+  return sum
+end
+
 -- Conservation over one and many settle days.
 do
   local s = newSystem()
   local values = { 0.1, 0.3, 0.5, 0.7, 0.9, 0.2, 0.4, 0.6, 0.8, 0.35 }
   local d = seededField(s, 1, values)
-  local before = d.cellSum
+  local before = waterMm(d)
   s:settleDaily(1)
-  T.near("oneDay.conservesSum", d.cellSum, before, 1e-6)
+  T.near("oneDay.conservesSum", waterMm(d), before, 1e-6)
   s:settleDaily(7)
-  T.near("sevenDays.conservesSum", d.cellSum, before, 1e-6)
+  T.near("sevenDays.conservesSum", waterMm(d), before, 1e-6)
   T.eq("aggregateIsMean", s:getFieldAggregate(d), d.cellSum / d.cellCount)
 end
 
