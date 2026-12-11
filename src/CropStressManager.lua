@@ -1079,7 +1079,7 @@ end
 
 --- SCS-273 (decision A-8, spec part A section 6): the one-time reset of a save
 --- from before the millimetre model. Server only; a loaded savegame only
---- (missionInfo.isValid: a new career has no old values); only when the loaded
+--- (missionInfo.isValid is not false: a new career has no old values; the loader tests it the same way); only when the loaded
 --- save does not say waterModel="mm1". Each field's water goes to the current
 --- season's start value (cells and pending stores with it), the absorption
 --- window rows are cleared (they hold old-unit amounts), and the saved crop
@@ -1088,7 +1088,7 @@ end
 function CropStressManager:resetOldWaterModel()
     if g_server == nil then return false end
     local mi = g_currentMission ~= nil and g_currentMission.missionInfo or nil
-    if mi == nil or mi.isValid ~= true then return false end
+    if mi == nil or mi.isValid == false then return false end
     if self.saveLoad ~= nil and type(self.saveLoad.getLoadedWaterModel) == "function"
        and self.saveLoad:getLoadedWaterModel() == SaveLoadHandler.WATER_MODEL then
         return false
@@ -1113,7 +1113,12 @@ function CropStressManager:resetOldWaterModel()
         if mapOn then
             -- A map restored from its own image keeps its old pixels (the seed skips
             -- it), so the reset paints each field's outline too.
-            if soil:_writeFieldMoisture(fieldId, start) == nil then unpainted = unpainted + 1 end
+            if soil:_writeFieldMoisture(fieldId, start) == nil then
+                unpainted = unpainted + 1
+                -- Retried each hour until the outline is complete (hourlyUpdate).
+                soil._pendingRepaint = soil._pendingRepaint or {}
+                soil._pendingRepaint[fieldId] = start
+            end
         end
         soil:_markAggregateCurrent(d, start)
         d.mapPending, d.mapPendingAbove, d.mapDrainCarry = 0, nil, nil
@@ -1122,7 +1127,7 @@ function CropStressManager:resetOldWaterModel()
         count = count + 1
     end
     if unpainted > 0 then
-        csLog(string.format("CropStressManager: %d fields could not be repainted at the reset (no complete outline yet)", unpainted))
+        csLog(string.format("CropStressManager: %d fields could not be repainted at the reset (no complete outline yet); each is tried again every hour", unpainted))
     end
     soil._mapWaterPending = {}
     -- Part C: the snow pack and frost index restart with the water.
@@ -1763,9 +1768,9 @@ end
 -- ============================================================
 function CropStressManager:consoleHelp()
     print("=== FS25_SeasonalCropStress Debug Commands ===")
-    print("  csStatus               : Print system status overview")
-    print("  csSetMoisture <id> <v> : Set field moisture (0.0-1.0)")
-    print("  csSetLowerWater <id> <mm> : Set the lower-layer water (mm)")
+    print("  csStatus               — Print system status overview")
+    print("  csSetMoisture <id> <v> — Set field moisture (0.0-1.0)")
+    print("  csSetLowerWater <id> <mm> - Set the lower-layer water (mm)")
     print("  csSetSnow <mm> - Set the map snow water (mm)")
     print("  csSetFrost <C-days> - Set the map frost index (frozen above 56)")
     print("  csForceStress <id>     : Force max stress on a field")

@@ -1454,7 +1454,13 @@ local function buildScheduleRateClause(fieldId, covered)
 
     local rateStr
     if rate > 0 then
-        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.2f/h"), rate)
+        -- SCS-273: getIrrigationRate is store units per GAME hour (x f); show the
+        -- water per running real hour in mm, which does not change with the month length.
+        local mmPerHour = rate
+        if WaterBalance ~= nil and IrrigationManager ~= nil and IrrigationManager.MM_PER_STORE_UNIT ~= nil then
+            mmPerHour = rate * IrrigationManager.MM_PER_STORE_UNIT / math.max(1e-9, WaterBalance.currentTimeFactor())
+        end
+        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.1f mm/h"), mmPerHour)
     else
         rateStr = tr("cs_rf_pda_rate_off", "Rate off")
     end
@@ -1507,7 +1513,13 @@ local function buildStatusLine(fieldId, covered, statusWord, alertHint, alertOnS
     end
     local rateStr
     if rate > 0 then
-        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.2f/h"), rate)
+        -- SCS-273: getIrrigationRate is store units per GAME hour (x f); show the
+        -- water per running real hour in mm, which does not change with the month length.
+        local mmPerHour = rate
+        if WaterBalance ~= nil and IrrigationManager ~= nil and IrrigationManager.MM_PER_STORE_UNIT ~= nil then
+            mmPerHour = rate * IrrigationManager.MM_PER_STORE_UNIT / math.max(1e-9, WaterBalance.currentTimeFactor())
+        end
+        rateStr = string.format(tr("cs_rf_pda_rate_on", "Rate +%.1f mm/h"), mmPerHour)
     else
         rateStr = tr("cs_rf_pda_rate_off", "Rate off")
     end

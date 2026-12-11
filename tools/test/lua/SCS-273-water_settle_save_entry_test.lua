@@ -54,6 +54,7 @@ local function loadWith(snapshot, opts)
     opts = opts or {}
     S273.setClock(7, 1, 0, 3)                       -- autumn: season start 0.55
     g_currentMission.missionInfo.isValid = opts.isValid ~= false
+    if opts.isValidNil then g_currentMission.missionInfo.isValid = nil end
     local mgr = S273.start({ barrier = false })
     if opts.client then g_server = nil end
     local soil = mgr.soilSystem
@@ -113,6 +114,12 @@ group("C11b an old save with cells: the ground with no cell is reset with them (
     T.near("C11b the cell is at the season start", d.cells[10][10].moisture, 0.55, 1e-12)
     T.near("C11b the background is at the season start", soil:_background(d), 0.55, 1e-12)
     T.near("C11b so the area-weighted field value is the season start", soil:getMoisture(7), 0.55, 1e-9)
+end)
+
+group("C11c an old save whose missionInfo.isValid is nil still resets (the loader treats only false as a new career)", function()
+    local mgr = loadWith(oldSnapshot(nil), { isValidNil = true })
+    T.eq("C11c one reset line", S273.logCount("old water model"), 1)
+    T.near("C11c field water at the season start", mgr.soilSystem.fieldData[7].moisture, 0.55, 1e-12)
 end)
 
 group("C11 a save with the water model does not reset", function()

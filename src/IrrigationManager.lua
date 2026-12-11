@@ -943,7 +943,7 @@ end
 -- Irrigate Now is an extra one-hour draw even if the schedule also served that
 -- hour. When finite mode is inactive, it routes through the incumbent one-shot
 -- and returns its result without source draw. When active it is the fixed
--- requestedDraw = 1.0 transaction with servedFraction, committedHours, and the
+-- requestedDraw = f (one running game hour, SCS-273) transaction with servedFraction, committedHours, and the
 -- six result codes. Server-authoritative.
 --
 -- Result fields: accepted, resultCode, servedFraction, acceptedTargetCount,
@@ -954,7 +954,7 @@ end
 --- wrapper owns every finite, Unlimited and mode-off Irrigate Now request
 --- (F200 / SCS-023 SDS 6). Gate order: missing row, live requester farm and
 --- placeable owner, SCS master, fitted expected revision, source and pressure,
---- then the fixed requestedDraw = 1.0 transaction.
+--- then the requestedDraw = f transaction (f source-hours; charged as one running game hour).
 ---@param systemId number
 ---@param requesterFarmId number|nil  farm id to authorise against
 ---@param expectedRainKeyRevision number|nil  -1 (default) for unfitted systems

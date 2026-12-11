@@ -72,6 +72,10 @@ CropStressNetworkSyncBridge.IRR_NEXT     = { NONE = 0, DRY_RESET = 1, PLAYER_ACT
 -- rows. A payload without it (written before part B) reads as "no part B values"
 -- and the client keeps the values it has.
 CropStressNetworkSyncBridge.WATER_MARKER = "__SCS_WATER__"
+-- SCS-274: a block of its own for the surface-layer depletion De (mm), so a
+-- reader that knows only the water block skips it and a payload without it
+-- reads as no De. Rows: fieldId, De (-1 for none).
+CropStressNetworkSyncBridge.DE_MARKER = "__SCS_DE__"
 
 local function waterToWire(v)
     if type(v) ~= "number" or v ~= v then return -1 end
@@ -114,6 +118,17 @@ function CropStressNetworkSyncBridge.serializeFields(fieldData, fieldStress)
         for r = 1, #water do
             for c = 1, 5 do arr[#arr + 1] = water[r][c] end
         end
+        local deRows = {}
+        for r = 1, #water do
+            local entry = fieldData[water[r][1]]
+            deRows[#deRows + 1] = { water[r][1], waterToWire(entry ~= nil and entry.evapDepl or nil) }
+        end
+        arr[#arr + 1] = CropStressNetworkSyncBridge.DE_MARKER
+        arr[#arr + 1] = #deRows
+        for r = 1, #deRows do
+            arr[#arr + 1] = deRows[r][1]
+            arr[#arr + 1] = deRows[r][2]
+        end
     end
     return arr
 end
@@ -137,6 +152,20 @@ local function readWaterBlock(arr, i)
         water[fieldId] = { lowerMm = lowerMm, lastKs = ks, stressPoint = point, rootDeep = deep }
     end
     return water, i
+end
+
+-- SCS-274: read the De block that starts at arr[i] (its marker) into the rows
+-- of `water` (fieldId -> evapDepl). Returns the index after the block.
+local function readDeBlock(arr, i, deOut)
+    i = i + 1
+    local n = tonumber(arr[i]) or 0
+    i = i + 1
+    for _ = 1, n do
+        local fieldId = arr[i]; i = i + 1
+        if fieldId == nil then break end
+        deOut[fieldId] = waterFromWire(arr[i]); i = i + 1
+    end
+    return i
 end
 
 -- Read the public irrigation block that starts at arr[i] (the marker). Returns the
@@ -191,11 +220,20 @@ function CropStressNetworkSyncBridge.deserializeFields(arr)
 
     -- Optional blocks behind their sentinels, in either order, each read once
     -- (the server writes part B's block, then the irrigation block).
-    for _ = 1, 2 do
+    local deRows = nil
+    for _ = 1, 3 do
         if arr[i] == CropStressNetworkSyncBridge.WATER_MARKER and water == nil then
             water, i = readWaterBlock(arr, i)
+        elseif arr[i] == CropStressNetworkSyncBridge.DE_MARKER and deRows == nil then
+            deRows = {}
+            i = readDeBlock(arr, i, deRows)
         elseif arr[i] == CropStressNetworkSyncBridge.IRR_MARKER and irrigation == nil then
             irrigation, i = readIrrigationBlock(arr, i)
+        end
+    end
+    if water ~= nil and deRows ~= nil then
+        for fieldId, de in pairs(deRows) do
+            if water[fieldId] ~= nil then water[fieldId].evapDepl = de end
         end
     end
     return fieldData, fieldStress, irrigation, water
@@ -290,6 +328,7 @@ function CropStressNetworkSyncBridge._onReadState(arr)
                 target.lastKs      = row.lastKs
                 target.stressPoint = row.stressPoint
                 target.rootDeep    = row.rootDeep == true
+                target.evapDepl    = row.evapDepl
             end
         end
     end

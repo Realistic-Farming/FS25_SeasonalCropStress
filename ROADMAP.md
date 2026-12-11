@@ -302,16 +302,17 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
 - [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
 
-## 2026-12-07: field water in millimetres with real daily demand (#273, part A of #261)
+## 2026-12-10: field water in millimetres with real daily demand (#273, part A of #261)
 
-- [x] The field moisture value now holds plant-available water: 0% is the wilting point, 80% is field capacity and 100% is saturation, linear in millimetres by the soil (loamy sand 90 mm, loam 155 mm, clay 160 mm at field capacity, FAO-56 Table 19). Water above field capacity drains in one to three real days.
-- [x] Rain is 2.3 mm an hour at full rain scale (none in hail or snow hours). Crops take FAO-56 reference evapotranspiration (Hargreaves, from the day's temperature window and the sun at the map's latitude) times the crop split of #249: almost nothing at night or in winter, about 5 mm a day for maize at full cover in midsummer.
-- [x] One game month moves one real month of water at every days-per-month setting: rain, demand, drainage, placed irrigation and its cost, finite source water and its refill, Irrigate Now, and the daily settle all follow the month length. Vehicles carry real litres (1 L per m2 = 1 mm); the sprayer's x5 is gone.
-- [x] Irrigate Now is drawn and charged like one running hour. The evapotranspiration setting is gone, and difficulty no longer changes the drying.
-- [x] A save from before this change resets each field's water once to the season start, and its saved crop stress to 0.
-- [x] Tests: new bar `SCS-273-*` (6 files, 222 assertions; on the #249 head the 6 files fail: 14 passed and 37 failed before two of them stop at load); a whole game year against the reference simulation within 0.02 of each monthly mean; batteries `tools/test/mutate_scs273_*.py`, 58 mutants; full suite 3812 assertions, 0 failed, 93 files.
-- [ ] Do not release this alone: with part A only, summer crops (maize, soybean, sunflower, potato) lose 26 to 29% in a normal year. It ships with parts B and C of the water model and the stress calibration.
-- [~] Not proved: in game (owed), multiplayer, a southern map.
+- [x] The field moisture value now holds plant-available water: 0% is the wilting point, 80% is field capacity and 100% is saturation, linear in millimetres by the soil (loamy sand 90 mm, loam 155 mm, clay 160 mm at field capacity for the top 1.0 m, FAO-56 Table 19). Water above field capacity drains in one to three real days.
+- [x] Rain is 2.3 mm an hour at full rain scale (none in hail or snow hours). Crops take FAO-56 reference evapotranspiration (Hargreaves, from the day's temperature window and the sun at the map's latitude) times the crop split of #249: almost nothing at night or in winter, about 5 mm a day for maize at full cover in midsummer. Peoria, Illinois is the reference climate.
+- [x] One game month moves one real month of water at every days-per-month setting: rain, demand, drainage, placed irrigation and its cost, finite source water and its refill, Irrigate Now, and the daily settle. Vehicles carry real litres (1 L per m2 = 1 mm); the sprayer's x5 is gone.
+- [x] Irrigate Now is drawn and charged like one running game hour. The evapotranspiration setting and the difficulty's evaporation factor are gone; difficulty keeps its stress multiplier.
+- [x] A save from before this change resets each field's water once to the season start, and its saved crop stress to 0. The ground with no cell (#282) is reset with the cells.
+- [x] No release gate: the water model is live when it merges, part by part. Part A alone makes maize, soybean, sunflower and potato lose 26 to 29 percent in a normal year (offline simulation, see the PR); the maintainers know.
+- [x] Tests: new bar `SCS-273-*` (6 files, 227 assertions); the #281 and #282 bars moved to mm; whole game year against the reference simulation within 0.02 of each monthly mean; batteries `tools/test/mutate_scs273_*.py`; full suite 4567 assertions, 0 failed, 103 files.
+- [~] Soil Fertilizer: its establishment-failure threshold must stay above field capacity (0.8) and its leaching changes with wetter soil. That check is on the Soil Fertilizer side, not in this change.
+- [~] Not proved: multiplayer, a southern map, the HUD and PDA showing mm.
 
 ## 2026-12-10: crop water use slows as the soil dries, FAO-56 Ks and Kr (#274, part B of #261)
 
@@ -321,8 +322,9 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Ks and Kr are integrated over each tick, so a long sleep takes the same water as the same hours one by one. On the value map the stress range is split into 8 bands, each counted and changed with one filtered call.
 - [x] The HUD and the PDA show the root-zone water in mm; the consultant says when the topsoil is dry but the subsoil still supplies the crop. `getFieldWater` also returns `lowerMm`, `rootZoneMm`, `ks` and `stressPoint` (new fields; the old ones are unchanged). Each field leaves its potential and actual transpiration and Ks of the tick for part D.
 - [x] Multiplayer: the server computes; the join event and the hourly push carry the new values, with a small new event when NetworkSync is not installed.
-- [x] Tests: new bar `SCS-274-*` (5 files, 294 assertions; with `src` reverted to the part A tip, 77 rows fail across 11 files); battery `tools/test/mutate_scs274_water_ks.py`, 43 of 43 killed; full suite 4859 assertions, 0 failed, 108 files.
+- [x] Tests: new bar `SCS-274-*` (5 files, 310 assertions; with `src` reverted to the part A tip, 77 rows fail across 11 files); battery `tools/test/mutate_scs274_water_ks.py`, 50 of 50 killed; full suite 4875 assertions, 0 failed, 108 files.
 - [x] Yield effect, stated plainly: summer crops on loam lose water faster than their roots can replace it in a dry spell, so the offline simulation of the whole model (parts A to D) gives 16 to 24 percent yield loss in a normal year for maize, soybean and sunflower and 16 to 17 percent for potato (FAO-56 root depths). The maintainers accepted this on #274. Silt loam would give maize 8 to 11 percent; a soil-texture change is the later fix.
+- [x] Multiplayer clients get the server's surface-layer depletion (De) in the join event, the hourly event and the NetworkSync block, so the moisture forecast strip shows on a client and equals the server's. A client with no De for a field shows no forecast.
 - [~] Not proved: multiplayer, the 2 m moisture map with a real engine beyond the in-game run below, a southern map.
 
 ## 2026-12-10: winter water from snow, snow melt and frozen ground (#275, part C of #261)
@@ -333,7 +335,7 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Every flow uses the real hours of the tick, so a game month holds a real month of winter at every month length. A sleep or time skip takes its snow hours and temperatures from the forecast, not from the slot where it started.
 - [x] Crop Stress owns frozen ground and publishes `getSnowWater()`, `isGroundFrozen()` and `getFrostIndex()`; they return nil when Crop Stress is off or not ready. Soil Fertilizer reading `isGroundFrozen()` is its own change after this one.
 - [x] The HUD and PDA show "Snow water NN mm", "Ground frozen: water runs off" and "Soil refilling from snow melt". The pack and the frost index are saved on both save paths, and sent to clients at join and on change. A map with no snow slot adds no snow water and logs one line.
-- [x] Tests: new bar `SCS-275-water_snow_entry_test.lua` (through the mission's hourly tick, `applyWaterAtCell`, the heat simulation, both save surfaces, the join hook and the event) and `SCS-275-water_snow_spec_test.lua` (the model itself, against an independent run), 197 assertions; on part B's tip neither file can load (no `src/WinterWater.lua`). Battery `tools/test/mutate_scs275_water_snow.py`, 53 of 53 killed; full suite 5056 assertions, 0 failed, 110 files.
+- [x] Tests: new bar `SCS-275-water_snow_entry_test.lua` (through the mission's hourly tick, `applyWaterAtCell`, the heat simulation, both save surfaces, the join hook and the event) and `SCS-275-water_snow_spec_test.lua` (the model itself, against an independent run), 197 assertions; on part B's tip neither file can load (no `src/WinterWater.lua`). Battery `tools/test/mutate_scs275_water_snow.py`, 53 of 53 killed; full suite 5074 assertions, 0 failed, 110 files.
 - [ ] Ships live with no release gate (decided on #275). The winter soil water rises and the loss of winter crops and, at long months, of summer crops falls; see the PR body for the measurement.
 - [~] Not proved: multiplayer; a cold custom map; Soil Fertilizer reading `isGroundFrozen()`.
 

@@ -361,7 +361,7 @@
     <text name="cs_rf_pda_covered_no_sched" text="[EN] Covered - no schedule"/>
     <text name="cs_rf_pda_no_coverage" text="[EN] No coverage"/>
     <text name="cs_rf_pda_rate_off" text="[EN] Rate off"/>
-    <text name="cs_rf_pda_rate_on" text="[EN] Rate +%.2f/h"/>
+    <text name="cs_rf_pda_rate_on" text="[EN] Rate +%.1f mm/h"/>
     <text name="cs_rf_pda_alert_prefix" text="[EN] Alert: %s"/>
     <text name="cs_rf_pda_next_alert_sep" text=" - %s"/>
     <text name="cs_rf_pda_status_join" text="[EN] %s  -  Status: %s"/>
