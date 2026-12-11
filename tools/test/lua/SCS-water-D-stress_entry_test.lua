@@ -469,6 +469,17 @@ group("d-rice rice takes no part D loss (a paddy crop)", function()
     T.ok("d-rice no sums and no stress", sm().sumTp[7] == nil and stress7() == 0)
 end)
 
+group("d-rice a loss seeded from an older save on rice is dropped at the first hour", function()
+    start()
+    freshDryMaize(10)
+    setCrop(RICE, 4)
+    sm().sumTp[7], sm().sumD[7], sm().fieldStress[7] = 100, 12, 0.4   -- what the seed of a pre-part-D save writes
+    S273.setClock(5, 5, 6, 30)
+    tick(1)
+    T.ok("d-rice the seeded loss is gone, no sums, stress 0",
+        sm().sumTp[7] == nil and sm().sumD[7] == nil and stress7() == 0 and keep7() == 1)
+end)
+
 -- ---- growth disabled -------------------------------------------------------
 group("d20 growth disabled: 200 dry hours add nothing; seasonal and daily add them", function()
     for _, mode in ipairs({ GrowthMode.DISABLED, GrowthMode.SEASONAL, GrowthMode.DAILY }) do

@@ -633,9 +633,15 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     -- that takes a part D loss (rice: ky 0), and not while growth is disabled.
     -- Outside the window they stay as they are: the loss is set when the window
     -- closes and is kept to the harvest.
-    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end
     local ky = tonumber(window.ky) or 0
-    if ky <= 0 then return end
+    if ky <= 0 then
+        -- A crop that takes no part D loss (rice): drop a loss seeded from an older save.
+        if self.sumTp[fieldId] ~= nil or self.sumD[fieldId] ~= nil or (self.fieldStress[fieldId] or 0) > 0 then
+            self:clearDrought(fieldId)
+        end
+        return
+    end
+    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end
     local frozen = self._growthDisabledThisHour
     if frozen == nil then frozen = CropStressModifier.isGrowthDisabled() end
     if frozen then return end
@@ -1185,7 +1191,11 @@ function CropStressModifier.mowerKeepFor(fruitTypeIndex, x, z)
         return 1, "the field's crop is not the mowed fruit", fieldId
     end
     local stress = sm:getStress(fieldId)
-    if stress <= 0.01 then return 1, "stress at or below 0.01", fieldId, stress end
+    -- The cutter's rule: a loss at or below LOSS_CUT_MIN (0.3 % of the yield, the old
+    -- stress 0.01 at the factory cap) takes no cut, whatever the Max Yield Loss setting.
+    if sm:getLoss(fieldId) <= CropStressModifier.LOSS_CUT_MIN then
+        return 1, "stress at or below 0.01", fieldId, stress
+    end
     local keep = mgr:getYieldKeepFactor(fieldId)
     if type(keep) ~= "number" then return 1, "no keep factor", fieldId, stress end
     if keep >= 1 then return 1, "keep factor 1", fieldId, stress end
