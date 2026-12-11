@@ -779,11 +779,17 @@ end
 function WeatherIntegration:getMoistureForecast(fieldId, days)
     days = days or 5
 
-    -- SCS-274 (part B, section 6): the forecast runs on the server only. It
-    -- reads the field's surface-layer depletion (evapDepl), which is not sent to
-    -- clients, so a pure client would project from a value it does not have.
-    -- The callers (HUD, PDA, consultant) show no projection for nil.
-    if g_server == nil and g_client ~= nil then return nil end
+    -- SCS-274 (part B, section 6): the forecast reads the field's surface-layer
+    -- depletion De (evapDepl). The server has it; a pure client gets the
+    -- server's value in the join event, the hourly event and the NetworkSync
+    -- block. A client with no De for the field projects nothing (nil), never
+    -- from a made-up 0. The callers (HUD, PDA, consultant) show no projection
+    -- for nil.
+    if g_server == nil and g_client ~= nil then
+        local sys = self.manager and self.manager.soilSystem
+        local fd = sys ~= nil and sys.fieldData ~= nil and sys.fieldData[fieldId] or nil
+        if fd == nil or type(fd.evapDepl) ~= "number" then return nil end
+    end
 
     local soilSystem = self.manager and self.manager.soilSystem
     if soilSystem == nil then

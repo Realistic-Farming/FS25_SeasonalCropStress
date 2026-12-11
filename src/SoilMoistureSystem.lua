@@ -1280,6 +1280,12 @@ function SoilMoistureSystem:hourlyUpdate(weather, elapsedHours, rainHours, posit
             -- (each band's Ks at its middle value), then drainage above field
             -- capacity. A partial or missing collection keeps the water pending
             -- (brief :28): nothing is shifted and nothing is dropped.
+            -- The old-save reset could not paint this field's outline at load: try again.
+            local retry = self._pendingRepaint ~= nil and self._pendingRepaint[fieldId] or nil
+            if retry ~= nil and self:_writeFieldMoisture(fieldId, retry) ~= nil then
+                self._pendingRepaint[fieldId] = nil
+                readableChanged = true
+            end
             local moved, r = self:_mapWaterHour(fieldId, data, soil, col)
             if moved then readableChanged = true end
             if r ~= nil then
@@ -1602,15 +1608,18 @@ function SoilMoistureSystem:_mapWaterHour(fieldId, data, soil, col)
             -- pixel at or above field capacity, where the value is linear in mm,
             -- so the drop of the mean value gives the mean mm exactly.
             local _, before = vm:readAverageOfPolygons(polys)
-            if vm:applyRawOps(polys, drainOps) then
+            local okOps, partly = vm:applyRawOps(polys, drainOps)
+            if okOps or partly then
                 moved = true
                 local _, after = vm:readAverageOfPolygons(polys)
                 if type(before) == "number" and type(after) == "number" and before > after then
                     result.drain = (before - after) / (1 - WaterBalance.FC_VALUE) * soil.aboveFcMm
                 end
             end
+            if okOps then data.mapDrainCarry = drainCarry end
+        else
+            data.mapDrainCarry = drainCarry
         end
-        data.mapDrainCarry = drainCarry
     elseif above == 0 then
         data.mapDrainCarry = nil
     end
@@ -2069,6 +2078,7 @@ function SoilMoistureSystem:_writeFieldMoisture(fieldId, newValue)
         -- together, the field-wide carry and every positional leaf, or a stale
         -- leaf would re-spend onto ground the replacement already overwrote.
         d.mapPending = 0
+        d.mapPendingAbove, d.mapDrainCarry = nil, nil
         self._mapWaterPending[fieldId] = nil
         self:_markAggregateCurrent(d, newValue)
         -- A uniform paint makes the polygon mean exactly newValue: cache is clean.
@@ -3501,7 +3511,9 @@ function SoilMoistureSystem:_drainFieldOnMap(fieldId, days)
     local half = step * 0.5
     local limit = SoilMoistureSystem.MAP_DRAIN_MAX_BLOCKS
     -- SCS-273: per real day and in mm, as the cell store's settle.
-    local frac = SoilMoistureSystem.settleFraction(days)
+    -- The block spread keeps the old bound of 0.5 (its relief term is not tied to the
+    -- water gap, so a larger share is not zero-sum at the clamps).
+    local frac = math.min(0.5, SoilMoistureSystem.settleFraction(days))
     local d = self.fieldData[fieldId]
     local soil = WaterBalance.soil(d ~= nil and d.soilType or nil)
     -- The relief sensitivity is value per metre on the band below field capacity.

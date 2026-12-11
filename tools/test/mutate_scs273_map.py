@@ -72,7 +72,7 @@ MUTATIONS = [
     ('M8', 'all bands carried in the below step (no above carry)', 'WB',
      [('    local nA = truncate(pa / stepA)\n', '    local nA = truncate(pa / stepB)\n', 1)]),
     ('M9', 'the old-save reset does not repaint a map loaded from its image', 'CSM',
-     [('            if soil:_writeFieldMoisture(fieldId, start) == nil then unpainted = unpainted + 1 end\n', '', 1)]),
+     [('            if soil:_writeFieldMoisture(fieldId, start) == nil then\n', '            if false then\n', 1)]),
     ('M10', 'a saturated pixel keeps the water pending', 'SMS',
      [('        if newRaw == curRaw and curRaw >= rawMax and pending > 0 then\n', '        if false then\n', 1)]),
     ('M11', 'a refusal after some bands moved gives all the water back', 'SMS',

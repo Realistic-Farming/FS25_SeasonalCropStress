@@ -60,7 +60,7 @@ MUTATIONS = [
     ('S3', 'reset on every load (water model ignored)', 'CSM',
      [('       and self.saveLoad:getLoadedWaterModel() == SaveLoadHandler.WATER_MODEL then\n', '       and false then\n', 1)]),
     ('S4', 'reset on a new career', 'CSM',
-     [('    if mi == nil or mi.isValid ~= true then return false end\n', '    if mi == nil then return false end\n', 1)]),
+     [('    if mi == nil or mi.isValid == false then return false end\n', '    if mi == nil then return false end\n', 1)]),
     ('S5', 'reset on a client', 'CSM',
      [('    if g_server == nil then return false end\n    local mi = g_currentMission ~= nil', '    local mi = g_currentMission ~= nil', 1)]),
     ('S6', 'the reset after the map seed', 'CSM',
