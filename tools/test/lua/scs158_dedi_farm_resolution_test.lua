@@ -6,7 +6,7 @@
 -- charge time. This bar proves the per-system owner charge, the skip when no
 -- owner resolves, and the deduction charging the given farm and never the viewer.
 --
---!load: src/FinanceIntegration.lua
+--!load: src/WaterBalance.lua, src/FinanceIntegration.lua
 
 -- 1. DEDI: NO LOCAL PLAYER, AND EACH SYSTEM'S OWNER IS CHARGED.
 do
@@ -31,8 +31,10 @@ do
   T.eq('dedi.chargesBothSystems', #charged, 2)
   local byFarm = {}
   for _, c in ipairs(charged) do byFarm[c.farmId] = c.cost end
-  T.eq('dedi.farm1PaysItsOwnPivot', byFarm[1], 15)
-  T.eq('dedi.farm3PaysItsOwnPivot', byFarm[3], 20)
+  -- SCS-273: one game hour of running is f real hours of cost.
+  local F = WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod)
+  T.near('dedi.farm1PaysItsOwnPivot', byFarm[1], 15 * F, 1e-9)
+  T.near('dedi.farm3PaysItsOwnPivot', byFarm[3], 20 * F, 1e-9)
   T.ok('dedi.neverBillsTheViewer', charged[1].farmId ~= 9 and charged[2].farmId ~= 9)
 end
 

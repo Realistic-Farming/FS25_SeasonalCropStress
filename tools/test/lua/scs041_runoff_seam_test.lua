@@ -6,18 +6,21 @@
 -- The SCS-042 sibling itself does not exist yet; the seam is defensive (nil when
 -- absent) and the destination helper is unit-driven directly, matching the
 -- SCS-042 spec bar's Group C/D/E contract.
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
 
-local BASE = SoilMoistureSystem.BASE_INFILTRATION_PER_HOUR  -- 0.018
+-- SCS-273: a cell's hourly budget is its soil's infiltration in mm x f
+-- (infiltrationMmPerGameHour). The bench fixes it at BASE mm per game hour.
+local BASE = 0.018
 
--- A CAPPED system on loamy ground (rainAbsorb 1.0), neutral compaction and
--- restriction 1.0, so one provider-cell hourly budget is exactly BASE.
+-- A CAPPED system, neutral compaction and restriction 1.0, so one provider-cell
+-- hourly budget is exactly BASE.
 local function sys()
   local s = SoilMoistureSystem.new({})
   s.absorptionMode = "CAPPED"
   s.agronomyRestriction = 1.0
   s.fieldData[1] = { soilType = "loamy" }
-  -- neutral compaction -> capacityPerHour = BASE * 1.0 * 1.0 / 1.0
+  s.infiltrationMmPerGameHour = function() return BASE end
+  -- neutral compaction -> capacityPerHour = BASE * 1.0 / 1.0
   s._readCompactionAtWorld = function() return nil end
   return s
 end

@@ -1,4 +1,4 @@
---!load: src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua
 -- RSF-F247 v0.5 items 1-4 on a pixel-grid engine under the REAL CropStressValueMap.
 -- Groups: P probe, F fill, S shared filter, W parcel wrappers, G ground-check
 -- table (every row asserts its native probe count), M migration control flow.
@@ -99,8 +99,10 @@ end)
 group("S shared filter", function()
     local vm, grid = F245H.newValueMap(64)
     F245H.paint(grid, -8, -8, 8, 8, 255)            -- only raw-255 pixels
-    vm:applyDeltaToPolygon(SQ.vx, SQ.vz, SQ.n, 0.01) -- leaves BETWEEN 1, 255 - d on the filter
-    T.ok("S1a [reached: the delta left a compare that excludes raw 255]", vm.filter.type == "BETWEEN" and vm.filter.b < 255)
+    -- SCS-273: a loss floors at raw 1 and then adds on the rest, which leaves
+    -- BETWEEN 1 + d, 255 on the filter.
+    vm:applyDeltaToPolygon(SQ.vx, SQ.vz, SQ.n, -0.01)
+    T.ok("S1a [reached: the delta left a compare that excludes raw 1]", vm.filter.type == "BETWEEN" and vm.filter.a > 1)
     T.eq("S1b the next probe still counts BETWEEN 1, 255", vm:hasWrittenPixels(SQ.vx, SQ.vz, SQ.n), "PRESENT")
 
     vm, grid = F245H.newValueMap(64)

@@ -12,6 +12,22 @@ IrrigationManager.__index = IrrigationManager
 IrrigationManager.MAX_PUMP_DISTANCE = 500  -- meters
 IrrigationManager.PRESSURE_FALLOFF  = 0.3  -- 30% loss at max distance
 
+-- SCS-273: a placed system's flowRatePerHour is a share of the old unitless
+-- store per running hour (0.018 for every shipped pivot and drip line). Part A
+-- converts it unit for unit (decision A-4): one unit of that store is the water
+-- a loam field held between wilting point and field capacity, 155 mm / 0.8.
+-- So 0.018 is 3.4875 mm per running real hour, on any soil.
+IrrigationManager.MM_PER_STORE_UNIT = 155 / 0.8
+
+--- THE ONE IRRIGATION RATE HELPER (SCS-273, criterion 20). mm of water from a
+--- store rate (store per running real hour) running for `gameHours` game hours:
+--- each game hour is f real hours. Every read site goes through here or
+--- through getApplicationMm.
+function IrrigationManager.applicationMm(storeRatePerRealHour, gameHours, f)
+    if WaterBalance ~= nil and f == nil then f = WaterBalance.currentTimeFactor() end
+    return (storeRatePerRealHour or 0) * IrrigationManager.MM_PER_STORE_UNIT * (f or 1) * (gameHours or 0)
+end
+
 -- ============================================================
 -- LOGGING HELPER
 -- ============================================================
@@ -750,7 +766,8 @@ function IrrigationManager:activateSystem(id)
     -- F154: the wear factor is gone rather than dormant. It read UsedPlus DNA,
     -- which never has an entry for a placeable, so it was provably 1.0 at every
     -- activation this mod has ever performed. NO RATE MOVES.
-    local effectiveRate = system.flowRatePerHour * system.pressureMultiplier
+    -- SCS-273: the rate is store per running REAL hour; readers apply f.
+    local effectiveRate = self:getStoreRate(system)
 
     system.effectiveRatePerField = {}
     for _, fieldId in ipairs(system.coveredFields) do
@@ -764,6 +781,7 @@ function IrrigationManager:activateSystem(id)
                 placeableId = id,
                 fieldId     = fieldId,
                 ratePerHour = effectiveRate,
+                drip        = system.type == "drip",   -- SCS-274: drip does not wet the surface
             })
         end
     end
@@ -793,6 +811,7 @@ function IrrigationManager:deactivateSystem(id, reason)
                 placeableId = id,
                 fieldId     = fieldId,
                 ratePerHour = system.effectiveRatePerField[fieldId] or 0,
+                drip        = system.type == "drip",
             })
         end
     end
@@ -805,6 +824,10 @@ end
 
 -- ============================================================
 -- Get Irrigation Rate for a Field (sum of all active systems)
+-- SCS-273: store per GAME hour, so x f (one game hour runs f real hours; spec
+-- part A section 8). The unit stays the share of a loam store
+-- (IrrigationManager.MM_PER_STORE_UNIT mm per unit). A reader that compares it
+-- with 0.018 per game hour (Soil Fertilizer's leaching reference) sees f x 0.018.
 -- ============================================================
 function IrrigationManager:getIrrigationRateForField(fieldId)
     local total = 0
@@ -813,7 +836,29 @@ function IrrigationManager:getIrrigationRateForField(fieldId)
             total = total + system.effectiveRatePerField[fieldId]
         end
     end
-    return total
+    local f = (WaterBalance ~= nil) and WaterBalance.currentTimeFactor() or 1
+    return total * f
+end
+
+--- SCS-273: a system's store rate per running real hour (flow x pressure).
+function IrrigationManager:getStoreRate(system)
+    if system == nil then return 0 end
+    return (system.flowRatePerHour or 0) * (system.pressureMultiplier or 0)
+end
+
+--- SCS-273: mm one system gives running `gameHours` game hours (x f).
+function IrrigationManager:getApplicationMm(system, gameHours)
+    return IrrigationManager.applicationMm(self:getStoreRate(system), gameHours)
+end
+
+--- SCS-273: the running cost of `gameHours` game hours of one system, money:
+--- the priced draw per running real hour (getEffectiveCostPerHour) x f x hours.
+--- nil when the system has no source or pressure.
+function IrrigationManager:getRunningCost(system, gameHours)
+    local effCost = self:getEffectiveCostPerHour(system)
+    if effCost == nil then return nil end
+    local f = (WaterBalance ~= nil) and WaterBalance.currentTimeFactor() or 1
+    return effCost * f * (gameHours or 0)
 end
 
 -- ============================================================
@@ -837,7 +882,8 @@ function IrrigationManager:applyOneTimeIrrigation(systemId)
     end
 
     -- F154: same removal as activateSystem, and the two must always move together.
-    local effectiveRate = system.flowRatePerHour * system.pressureMultiplier
+    -- SCS-273: one running game hour of water, in mm.
+    local effectiveRate = self:getApplicationMm(system, 1)
 
     local soilSystem = self.manager and self.manager.soilSystem
     if soilSystem == nil then return false end
@@ -859,7 +905,7 @@ function IrrigationManager:applyOneTimeIrrigation(systemId)
                     local dx = entry.wx - x0
                     local dz = entry.wz - z0
                     if dx * dx + dz * dz <= r2 then
-                        soilSystem:applyWaterAtCell(fieldId, entry.wx, entry.wz, effectiveRate)
+                        IrrigationManager.applySystemWater(soilSystem, system, fieldId, entry.wx, entry.wz, effectiveRate)
                     end
                 end
             elseif system.type == "drip" then
@@ -872,7 +918,7 @@ function IrrigationManager:applyOneTimeIrrigation(systemId)
                 for _, entry in ipairs(self:_parcelCells(fieldId, soilSystem:getCellSize())) do
                     local dsq = pointSegDistSq(entry.wx, entry.wz, startX, startZ, endX, endZ)
                     if dsq <= half * half then
-                        soilSystem:applyWaterAtCell(fieldId, entry.wx, entry.wz, effectiveRate)
+                        IrrigationManager.applySystemWater(soilSystem, system, fieldId, entry.wx, entry.wz, effectiveRate)
                     end
                 end
             else
@@ -885,7 +931,7 @@ function IrrigationManager:applyOneTimeIrrigation(systemId)
     end
 
     csLog(string.format(
-        "One-time irrigation: system %s applied rate=%.4f to %d/%d fields",
+        "One-time irrigation: system %s applied %.2f mm to %d/%d fields",
         tostring(systemId), effectiveRate, applied, #system.coveredFields
     ))
     return applied > 0
@@ -897,7 +943,7 @@ end
 -- Irrigate Now is an extra one-hour draw even if the schedule also served that
 -- hour. When finite mode is inactive, it routes through the incumbent one-shot
 -- and returns its result without source draw. When active it is the fixed
--- requestedDraw = 1.0 transaction with servedFraction, committedHours, and the
+-- requestedDraw = f (one running game hour, SCS-273) transaction with servedFraction, committedHours, and the
 -- six result codes. Server-authoritative.
 --
 -- Result fields: accepted, resultCode, servedFraction, acceptedTargetCount,
@@ -908,7 +954,7 @@ end
 --- wrapper owns every finite, Unlimited and mode-off Irrigate Now request
 --- (F200 / SCS-023 SDS 6). Gate order: missing row, live requester farm and
 --- placeable owner, SCS master, fitted expected revision, source and pressure,
---- then the fixed requestedDraw = 1.0 transaction.
+--- then the requestedDraw = f transaction (f source-hours; charged as one running game hour).
 ---@param systemId number
 ---@param requesterFarmId number|nil  farm id to authorise against
 ---@param expectedRainKeyRevision number|nil  -1 (default) for unfitted systems
@@ -964,20 +1010,26 @@ function IrrigationManager:applyIrrigateNowTransaction(systemId, requesterFarmId
         return result
     end
 
+    -- SCS-273 (decision A-10): Irrigate Now is one running GAME hour, which is f
+    -- running real hours: f source-hours drawn, f hours of water, and f hours of
+    -- running cost charged to the system's owner (unless irrigation costs are off).
+    local f = (WaterBalance ~= nil) and WaterBalance.currentTimeFactor() or 1
+    local oneHourMm = self:getApplicationMm(system, 1)
     local finiteActive = self:isFiniteWaterActive()
     if finiteActive and source.finite then
-        local requestedDraw = 1.0
+        local requestedDraw = f
         local remaining = source.waterRemaining or 0
         if remaining <= 0 then
             result.resultCode = "dry_source"
             return result
         end
         local servedFraction = math.min(1, remaining / requestedDraw)
-        local gain = (system.flowRatePerHour or 0) * (system.pressureMultiplier or 0) * servedFraction
+        local gain = oneHourMm * servedFraction
         local acceptedCount = self:_applyOneShotGain(system, gain)
         if acceptedCount > 0 then
             local committedHours = requestedDraw * servedFraction
             self:setSourceWaterRemaining(system.waterSourceId, remaining - committedHours, false)
+            self:_chargeIrrigateNow(system, liveOwner, servedFraction)
             result.accepted = true
             result.resultCode = servedFraction >= 1 and "success" or "partial"
             result.servedFraction = servedFraction
@@ -990,15 +1042,29 @@ function IrrigationManager:applyIrrigateNowTransaction(systemId, requesterFarmId
     end
 
     -- Unlimited AND mode-off: full service with fraction 1 and no remainder
-    -- write. Irrigate Now debits zero operating cost in every mode.
-    local gain = (system.flowRatePerHour or 0) * (system.pressureMultiplier or 0)
-    local acceptedCount = self:_applyOneShotGain(system, gain)
+    -- write; the running hour is charged.
+    local acceptedCount = self:_applyOneShotGain(system, oneHourMm)
+    if acceptedCount > 0 then
+        self:_chargeIrrigateNow(system, liveOwner, 1)
+    end
     result.accepted = acceptedCount > 0
     result.resultCode = acceptedCount > 0 and "success" or "no_ground"
     result.servedFraction = 1
     result.acceptedTargetCount = acceptedCount
     result.committedHours = 0
     return result
+end
+
+--- SCS-273 (A-10): charge an Irrigate Now like the share `fraction` of one
+--- running game hour, to the farm that owns the system. Nothing when irrigation
+--- costs are off or the farm is not a real farm (FinanceIntegration's rules).
+function IrrigationManager:_chargeIrrigateNow(system, farmId, fraction)
+    if self.costsEnabled == false then return end
+    local fin = self.manager ~= nil and self.manager.financeIntegration or nil
+    if fin == nil or type(fin.deductFundsVanilla) ~= "function" then return end
+    local cost = self:getRunningCost(system, 1)
+    if cost == nil then return end
+    fin:deductFundsVanilla(cost * (fraction or 1), farmId)
 end
 
 --- The shared engine farm resolver (F200): uses ONLY g_currentMission:getFarmId
@@ -1077,7 +1143,7 @@ function IrrigationManager:_applyOneShotGain(system, gain)
                     hit = pointSegDistSq(entry.wx, entry.wz, startX, startZ, endX, endZ) <= (spacing * 0.5) ^ 2
                 end
                 if hit then
-                    local accepted = soilSystem:applyWaterAtCell(fieldId, entry.wx, entry.wz, gain)
+                    local accepted = IrrigationManager.applySystemWater(soilSystem, system, fieldId, entry.wx, entry.wz, gain)
                     if accepted then count = count + 1 end
                 end
             end
@@ -1440,11 +1506,11 @@ function IrrigationManager:settleFittedSystem(system, reason)
     local hours = system.activeGameHoursSinceSettle or 0
     if hours <= 0 then return end
 
-    -- Apply effectiveRatePerHour * hours through the existing pivot footprint
-    -- (per-cell positional water), and charge effectiveCostPerHour * hours to the
-    -- row's current owner farm.
-    local rate = (system.flowRatePerHour or 0) * (system.pressureMultiplier or 0)
-    if rate > 0 and self.manager ~= nil and self.manager.soilSystem ~= nil then
+    -- Apply the hours' water through the existing pivot footprint (per-cell
+    -- positional water), and charge their running cost to the row's current
+    -- owner farm. SCS-273: both through the one helper, x f.
+    local mm = self:getApplicationMm(system, hours)
+    if mm > 0 and self.manager ~= nil and self.manager.soilSystem ~= nil then
         local soil = self.manager.soilSystem
         if soil.fieldData ~= nil then
             for _, fieldId in ipairs(system.coveredFields or {}) do
@@ -1452,17 +1518,18 @@ function IrrigationManager:settleFittedSystem(system, reason)
                 if d ~= nil then
                     -- RSF-F247 item 8: at the member anchor. The running-cost
                     -- deduction below is unchanged (it never depended on acceptance).
-                    self:_waterAtMemberAnchor(soil, fieldId, d, rate * hours)
+                    self:_waterAtMemberAnchor(soil, fieldId, d, mm)
                 end
             end
         end
     end
     if self.manager ~= nil and self.manager.financeIntegration ~= nil
        and self.manager.financeIntegration.deductFundsVanilla ~= nil then
-        local effCost = self:getEffectiveCostPerHour(system) or (system.operationalCostPerHour or 0)
+        local f = (WaterBalance ~= nil) and WaterBalance.currentTimeFactor() or 1
+        local cost = self:getRunningCost(system, hours) or ((system.operationalCostPerHour or 0) * f * hours)
         local farmId = system.ownerFarmId
         if farmId and farmId ~= 0 then
-            self.manager.financeIntegration:deductFundsVanilla(effCost * hours, farmId)
+            self.manager.financeIntegration:deductFundsVanilla(cost, farmId)
         end
     end
     system.activeGameHoursSinceSettle = 0
@@ -1561,6 +1628,10 @@ function IrrigationManager:planFiniteWater(elapsedHours, currentHourKey, rainSca
     local served = {}
     local sourceRows = {}
     local drawScale = self:resolveFiniteWaterDrawScale()
+    -- SCS-273: each game hour is f real hours: the draw and the rain refill of one
+    -- game hour are f source-hours, so a source gives the same water per real
+    -- month at every month length.
+    local f = (WaterBalance ~= nil) and WaterBalance.currentTimeFactor() or 1
 
     local function refillPerHour(source)
         local r = source.waterUnitsRefillPerRainHour
@@ -1603,7 +1674,7 @@ function IrrigationManager:planFiniteWater(elapsedHours, currentHourKey, rainSca
                     -- Rain refill applies once per hour, authored per placeable,
                     -- and never pushes the store past its capacity.
                     if isRaining == true and type(rainScale) == "number" and rainScale > 0 then
-                        local refill = refillPerHour(source) * rainScale
+                        local refill = refillPerHour(source) * rainScale * f
                         row.after = row.after + refill
                         row.refillAdded = row.refillAdded + refill
                         local cap = source.capacity
@@ -1619,7 +1690,7 @@ function IrrigationManager:planFiniteWater(elapsedHours, currentHourKey, rainSca
                     for _, system in ipairs(group) do
                         requested = requested + (system.pressureMultiplier or 0)
                     end
-                    requested = requested * drawScale
+                    requested = requested * drawScale * f
                     local fraction = 0
                     if requested > 0 and row.after > 0 then
                         fraction = math.min(1, row.after / requested)
@@ -1660,7 +1731,7 @@ function IrrigationManager:planFiniteWater(elapsedHours, currentHourKey, rainSca
                 farmId = farmId,
                 effectiveCostPerHour = effCost,
                 servedHours = servedHours,
-                amount = effCost * servedHours,
+                amount = effCost * f * servedHours,     -- SCS-273: x f
             }
         end
     end
@@ -1681,6 +1752,17 @@ function IrrigationManager:commitFiniteWaterPlan(plan)
         end
     end
     return committed
+end
+
+--- SCS-274: one positional write of a system's water. Drip water does not wet
+--- the surface layer (spec B), so the soil system is told for the write.
+function IrrigationManager.applySystemWater(soilSystem, system, fieldId, wx, wz, gain)
+    local drip = system ~= nil and system.type == "drip"
+    if drip then soilSystem.dripWrite = true end
+    local ok, accepted = pcall(soilSystem.applyWaterAtCell, soilSystem, fieldId, wx, wz, gain)
+    if drip then soilSystem.dripWrite = nil end
+    if not ok then error(accepted, 0) end
+    return accepted
 end
 
 --- Apply accumulated served hours through the system's real coverage geometry.
@@ -1739,7 +1821,7 @@ function IrrigationManager:applyGainToSystemCoverage(system, gain)
                         inside = pointSegDistSq(entry.wx, entry.wz,
                             startX, startZ, endX, endZ) <= half * half
                     end
-                    if inside and soilSystem:applyWaterAtCell(fieldId, entry.wx, entry.wz, gain) == true then
+                    if inside and IrrigationManager.applySystemWater(soilSystem, system, fieldId, entry.wx, entry.wz, gain) == true then
                         accepted = accepted + 1
                     end
                 end

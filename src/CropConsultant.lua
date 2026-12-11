@@ -309,6 +309,44 @@ function CropConsultant:showAlert(fieldId, moisture, severity, cropName)
 end
 
 -- ============================================================
+-- SCS-274 (spec part B, section 6): TOPSOIL DRY, SUBSOIL SUPPLYING
+-- The critical alert and the map colours judge the top layer. A deep-rooted
+-- crop draws the lower layer too, so its top layer can be below the critical
+-- moisture while the crop still transpires at its full rate (Ks 1). The advice
+-- text says so instead of only "irrigate".
+-- ============================================================
+
+-- Ks counts as 1 from here: the cell and band paths average Ta over the field,
+-- so a full rate can come out a rounding step under 1.
+CropConsultant.KS_FULL = 0.999
+
+--- True when the field's crop is deep-rooted, its top layer (`moisture`, 0..1)
+--- is below the critical moisture, and its Ks is 1. Reads the manager's getters,
+--- so on a client it judges the values the server sent.
+function CropConsultant.isSubsoilSupplying(mgr, fieldId, moisture)
+    if mgr == nil or type(moisture) ~= "number" or type(mgr.getFieldWater) ~= "function" then return false end
+    local critical = CropConsultant.SEVERITY_CRITICAL_MAX
+    local soil = mgr.soilSystem
+    if soil ~= nil and type(soil.getCriticalMoisture) == "function" then
+        critical = soil:getCriticalMoisture() or critical
+    end
+    if moisture >= critical then return false end
+    local fw = mgr:getFieldWater(fieldId)
+    if fw == nil or fw.rootDeep ~= true then return false end
+    return type(fw.ks) == "number" and fw.ks >= CropConsultant.KS_FULL
+end
+
+--- The advice line for that case, or nil when it does not apply.
+function CropConsultant.subsoilSupplyingText(mgr, fieldId, moisture)
+    if not CropConsultant.isSubsoilSupplying(mgr, fieldId, moisture) then return nil end
+    local tpl = (g_i18n ~= nil) and g_i18n:getText("cs_rec_subsoil_supplying") or nil
+    if type(tpl) ~= "string" or tpl == "" or tpl == "cs_rec_subsoil_supplying" then
+        tpl = "Field %d: topsoil dry, subsoil still supplying the crop."
+    end
+    return string.format(tpl, fieldId)
+end
+
+-- ============================================================
 -- HELPERS
 -- ============================================================
 -- Look up a field object by fieldId using the manager's pre-built map.

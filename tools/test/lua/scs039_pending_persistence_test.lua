@@ -9,7 +9,7 @@
 -- hidden 1024 ceiling, exact-total round trip) and Group O (unresolved status
 -- and source width survive a compact round trip). These live tests drive the
 -- real SoilMoistureSystem pack/unpack seams against that model.
---!load: src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua
 
 local function newSystem()
   local sys = SoilMoistureSystem.new({})

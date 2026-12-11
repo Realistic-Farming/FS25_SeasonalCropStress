@@ -16,7 +16,7 @@
 -- Synthetic amounts below are labelled at each group. The topology-grain probe
 -- 12 comes from current SoilFertilizer TopographyCache.lua:32-33,256-258. The
 -- 168-window probe comes from the current SCS-041 caught-up contract.
---!load: src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/RunoffSystem.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/RunoffSystem.lua
 
 -- GROUP A: THE SHIPPED SURFACES, AND DAILY DRAINAGE STAYS DISTINCT.
 do

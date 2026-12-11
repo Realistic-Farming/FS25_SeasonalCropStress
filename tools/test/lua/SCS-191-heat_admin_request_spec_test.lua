@@ -1,4 +1,4 @@
---!load: src/SoilMoistureSystem.lua, src/events/CropStressMoistureInitEvent.lua, src/CropStressManager.lua, src/settings/CropStressSettingsPanel.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/events/CropStressMoistureInitEvent.lua, src/CropStressManager.lua, src/settings/CropStressSettingsPanel.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua
 -- SCS #191 follow-up (Design d3c0626, Bob intake 82af751): a client admin's Simulate
 -- Heat Wave sends CropStressHeatRequestEvent; the server re-checks master-user rights
 -- itself, validates days, runs the host simulation, pushes the result to clients and
@@ -26,9 +26,11 @@ local function heatManager()
     mgr.soilSystem = soil
     mgr.stressModifier = { fieldStress = {}, hourlyUpdate = function() counts.stress = counts.stress + 1 end }
     mgr.weatherIntegration = {
-        currentTemp = 20.0, hourlyRainAmount = 0.2,
-        getHourlyEvapMultiplier = function(self) return self.currentTemp > 30 and 2.0 or 1.0 end,
-        getHourlyRainAmount = function(self) return self.hourlyRainAmount end,
+        -- SCS-273: the weather hands the soil its span's rain and demand in mm.
+        currentTemp = 20.0, isRaining = true, rainScale = 0.2, rainMmPerRealHour = 0.46,
+        tempWindowMin = 12.0, tempWindowMax = 20.0, tempWindowSource = "WINDOW",
+        getRainMm = function(self, wetHours) return self.isRaining and self.rainMmPerRealHour * (wetHours or 1) or 0 end,
+        getSpanReferenceEt = function(self, hours) return ((self.tempWindowMax or 0) > 30 and 2.0 or 1.0) * (hours or 1) end,
     }
     local popups = {}
     mgr.settingsPanel = setmetatable({}, { __index = CropStressSettingsPanel })

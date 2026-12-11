@@ -6,7 +6,7 @@
 -- that is where a sync bug hides: a row that packs and unpacks to something
 -- other than what it was leaves a client's ground quietly wrong, with nothing
 -- in the log and no crash to notice.
---!load: src/maps/CropStressValueMap.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
 
 local pack   = CropStressValueMap.packRow
 local unpack = CropStressValueMap.unpackRow
@@ -115,8 +115,8 @@ end
 --    of 1 is arithmetically identical to what shipped.
 do
   local weather = {
-    getHourlyEvapMultiplier = function() return 1.0 end,
-    getHourlyRainAmount     = function() return 0.0 end,
+    -- SCS-273: 0.2 mm of demand per real hour, x f per game hour, no rain.
+    getRainMm = function() return 0 end, getSpanReferenceEt = function(_, hours, f) return 0.2 * (f or 1) * (hours or 1) end,
   }
 
   local function runWith(hours)
@@ -139,7 +139,16 @@ do
   local lossOne    = 0.80 - oneHour
   local lossThree  = 0.80 - threeHours
   T.ok("seam.threeHoursDriesMore", lossThree > lossOne)
-  T.near("seam.threeHoursIsThreeTimes", lossThree, lossOne * 3, 1e-9)
+  -- SCS-274 (part B): soil evaporation slows as the surface dries (Kr), so three
+  -- hours are not three times one hour; they equal three one-hour ticks.
+  local sys3 = SoilMoistureSystem.new({})
+  sys3.isInitialized = true
+  sys3.fieldData[1] = {
+    fieldId = 1, moisture = 0.80, soilType = "loamy", irrigationGain = 0.0,
+    centerX = 0, centerZ = 0, cells = {}, cellSum = 0, cellCount = 0,
+  }
+  for _ = 1, 3 do sys3:hourlyUpdate(weather, 1) end
+  T.near("seam.threeHoursIsThreeOneHourTicks", threeHours, sys3.fieldData[1].moisture, 1e-6)
 
   -- A garbage elapsed count cannot run time backwards.
   T.near("seam.zeroFloorsToOne", runWith(0), oneHour, 1e-12)
