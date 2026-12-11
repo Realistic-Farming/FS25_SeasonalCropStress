@@ -38,7 +38,7 @@ MUTATIONS = [
     ('D3', 'Ky not applied', 'CSM', [(ADD, ADD.replace('ky * m * short', 'm * short'), 1)]),
     ('D4', 'seasonal Ky instead of the window Ky (potato 1.1)', 'CSM', [('span = { first = "greenMiddle", last = "greenBig" }, ky = 0.7, kyBasis = "stage" },', 'span = { first = "greenMiddle", last = "greenBig" }, ky = 1.1, kyBasis = "stage" },', 1)]),
     ('D4b', 'seasonal Ky instead of the window Ky (wheat 1.05)', 'CSM', [('wheat        = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 0.55, kyBasis = "stage" },', 'wheat        = { stages = {5,6,7},   span = CEREAL_SPAN, ky = 1.05, kyBasis = "stage" },', 1)]),
-    ('D5', 'ratio over the whole season, not the window', 'CSM', [('    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end\n    local ky', '    local ky', 1)]),
+    ('D5', 'ratio over the whole season, not the window', 'CSM', [('    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end\n', '', 1)]),
     ('D6', 'sums not reset at regrowth', 'CSM', [('        local prevStress = self.fieldStress[fieldId] or 0\n        self:clearDrought(fieldId)\n        if debug then\n            csLog(string.format(\n                "Field %d: growth restarted', '        local prevStress = self.fieldStress[fieldId] or 0\n        self.fieldStress[fieldId] = 0\n        if debug then\n            csLog(string.format(\n                "Field %d: growth restarted', 1)]),
     ('D7', 'floor 0', 'CSM', [('CropStressModifier.TP_FLOOR_MM = 100', 'CropStressModifier.TP_FLOOR_MM = 0', 1)]),
     ('D7b', 'floor 50 (before the 100 mm floor)', 'CSM', [('CropStressModifier.TP_FLOOR_MM = 100', 'CropStressModifier.TP_FLOOR_MM = 50', 1)]),
@@ -48,7 +48,7 @@ MUTATIONS = [
     ('D11', 'nutrient factor dropped', 'CSM', [('        / self:_nutrientAvailability(fieldId)\n', '\n', 1)]),
     # the wrong builds of the wrong builds
     ('W1', 'csForceStress writes fieldStress only', 'MGR', [('    if not self.stressModifier:forceStress(fieldId) then', '    self.stressModifier.fieldStress[fieldId] = 1.0\n    if false then', 1)]),
-    ('W2', 'sums cleared at the window end', 'CSM', [('    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end\n    local ky', '    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then self:clearDrought(fieldId); return end\n    local ky', 1)]),
+    ('W2', 'sums cleared at the window end', 'CSM', [('    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end\n', '    if not CropStressModifier.isInCriticalWindow(cropName, growthState) then self:clearDrought(fieldId); return end\n', 1)]),
     ('W3', 'span totals multiplied by the hours again', 'CSM', [('    local short = math.max(0, tp - math.max(0, ta))\n', '    local hrs = math.max(1, math.floor(tonumber(elapsedHours) or 1))\n    tp, ta = tp * hrs, ta * hrs\n    local short = math.max(0, tp - math.max(0, ta))\n', 1)]),
     ('W4', 'sums run while growth is disabled', 'CSM', [('    if frozen then return end\n', '', 1)]),
     ('W5', 'client recomputes on a settings sync', 'CSM', [('    if g_server == nil or not self.sumsReady then return false end', '    if not self.sumsReady then return false end', 1)]),
@@ -62,7 +62,7 @@ MUTATIONS = [
     ('P1', 'sowing does not clear the sums', 'CSM', [('        local prevStress = self.fieldStress[fieldId] or 0\n        self:clearDrought(fieldId)\n        if debug then\n            csLog(string.format(\n                "Field %d: crop changed', '        local prevStress = self.fieldStress[fieldId] or 0\n        self.fieldStress[fieldId] = 0\n        if debug then\n            csLog(string.format(\n                "Field %d: crop changed', 1)]),
     ('P2', 'no crop does not clear the sums', 'CSM', [('        if (self.fieldStress[fieldId] or 0) > 0 or self.sumTp[fieldId] ~= nil or self.forced[fieldId] then\n            self:clearDrought(fieldId)', '        if (self.fieldStress[fieldId] or 0) > 0 or self.sumTp[fieldId] ~= nil or self.forced[fieldId] then\n            self.fieldStress[fieldId] = 0', 1)]),
     ('P3', 'forced flag kept across a reset', 'CSM', [('    self.sumD[fieldId] = nil\n    self.forced[fieldId] = nil\nend', '    self.sumD[fieldId] = nil\nend', 1)]),
-    ('P4', 'rice takes a part D loss', 'CSM', [('    if ky <= 0 then return end\n', '', 1)]),
+    ('P4', 'rice takes a part D loss', 'CSM', [('    if ky <= 0 then\n        -- A crop', '    if false then\n        -- A crop', 1)]),
     ('P5', 'restore ignores the saved sums', 'SLH', [('        stressModifier.sumTp[fieldId] = (tp > 0) and tp or nil\n        stressModifier.sumD[fieldId] = (d > 0) and d or nil\n        return false', '        return false', 1)]),
     ('P6', 'no seed for a millimetre save from before part D', 'SLH', [('    if not mmSave or stress <= 0 then return false end', '    if true then return false end', 1)]),
     ('P7', 'seed with no stress dilutes the next window', 'SLH', [('    if not mmSave or stress <= 0 then return false end', '    if not mmSave then return false end', 1)]),
@@ -78,6 +78,8 @@ MUTATIONS = [
     ('R1', 'in-window alert repeats every cooldown', 'CON', [('            if rank > lastRank and not CropStressModifier.isGrowthDisabled() then', '            if rank > 0 and not CropStressModifier.isGrowthDisabled() then', 1)]),
     ('R2', 'in-window alert while growth is disabled', 'CON', [('            if rank > lastRank and not CropStressModifier.isGrowthDisabled() then', '            if rank > lastRank then', 1)]),
     ('R3', "the seed reads only the rows' surface", 'SLH', [('    local mmSave = self:getLoadedWaterModel() == SaveLoadHandler.WATER_MODEL\n', '    local mmSave = (self._staged or {})[source] ~= nil and self._staged[source].waterModel == SaveLoadHandler.WATER_MODEL\n', 1)]),
+    ('R4', 'the mower cut-off reads the stress scale (cap 0.75 moves it)', 'CSM', [('    if sm:getLoss(fieldId) <= CropStressModifier.LOSS_CUT_MIN then', '    if stress <= 0.01 then', 1)]),
+    ('R5', 'a loss seeded onto rice is kept', 'CSM', [('        if self.sumTp[fieldId] ~= nil or self.sumD[fieldId] ~= nil or (self.fieldStress[fieldId] or 0) > 0 then\n            self:clearDrought(fieldId)\n        end\n        return\n', '        return\n', 1)]),
 ]
 
 
