@@ -88,8 +88,8 @@ g_settingsHub = nil
 local mgr, soil
 local function cellsOf(id, x0, z0, x1, z1)
     local out = {}
-    for cx = x0 // CELL, x1 // CELL - 1 do
-        for cz = z0 // CELL, z1 // CELL - 1 do out[#out + 1] = { (cx + 0.5) * CELL, (cz + 0.5) * CELL } end
+    for cx = math.floor(x0 / CELL), math.floor(x1 / CELL) - 1 do
+        for cz = math.floor(z0 / CELL), math.floor(z1 / CELL) - 1 do out[#out + 1] = { (cx + 0.5) * CELL, (cz + 0.5) * CELL } end
     end
     return out
 end
@@ -564,7 +564,7 @@ end)
 -- I. Relief cells start from the field's value, and the water that follows is counted by area.
 group("I relief cells, then a pull", function()
     clean(5, 0.50)
-    getTerrainHeightAtWorldPos = function(_node, x, _y, _z) return ((x // 10) % 4 == 0) and 10 or 0 end
+    getTerrainHeightAtWorldPos = function(_node, x, _y, _z) return ((math.floor(x / 10)) % 4 == 0) and 10 or 0 end
     g_terrainNode = 1
     local d = soil.fieldData[5]
     d.reliefScan = false
