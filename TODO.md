@@ -313,3 +313,10 @@
 - [x] Bar 120, battery 23 of 23, full suite 4350 assertions green. A client does not overwrite the synced field value (code review).
 - [~] Owed: multiplayer; the 2 m map; in game, see the PR body.
 - [ ] Known and unchanged: `materialiseRelief` run after water landed overwrites existing cells and counts them twice (it runs once before any water in normal play).
+
+## 2026-12-12: the moisture HUD reads only the rows it shows
+
+- [x] `src/HUDOverlay.lua` `rebuildDisplayRows`: the total (`totalValidFields`) is the length of the list, the scroll offset is clamped first, and the loop that reads crop, stress and Soil data runs over the window only. No placeholder rows: `displayRows` is filled directly.
+- [x] Checked that nothing read the rows outside the window: `displayRows` and `totalValidFields` are used only inside HUDOverlay.lua (draw, row click, scroll, scroll indicator), and each reads the window rows or the count.
+- [~] Owed: multiplayer and other maps in game.
+- [ ] Known and unchanged: `HUDOverlay:toggle` builds up to 4 stub rows from `fieldById` when the rebuild gives none.
