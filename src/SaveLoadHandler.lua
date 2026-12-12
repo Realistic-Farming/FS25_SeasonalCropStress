@@ -282,12 +282,25 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
                 setFloat(key .. "#moisture", data.moisture)
             end
             setFloat( key .. "#stress",   self.manager.stressModifier:getStress(fieldId))
+            -- #248: written only when above zero; a missing attribute loads as 0.
+            local sm = self.manager.stressModifier
+            if type(sm.getHeatStress) == "function" and type(sm.getFrostStress) == "function" then
+                local heat, frost = sm:getHeatStress(fieldId), sm:getFrostStress(fieldId)
+                if heat  > 0 then setFloat(key .. "#heatStress",  heat)  end
+                if frost > 0 then setFloat(key .. "#frostStress", frost) end
+            end
             setString(key .. "#soilType", data.soilType or "loamy")
             -- SCS-018 3.8: packed cell leaf per field (nil when no cells exist).
             if soilSystem.packCells ~= nil then
                 local packed = soilSystem:packCells(fieldId)
                 if packed ~= nil then
                     setString(key .. "#cells", packed)
+                    -- #282: the value of the ground with no cell. A save without
+                    -- it (an older save) uses the saved field value instead.
+                    if type(soilSystem._background) == "function" then
+                        local bg = soilSystem:_background(data)
+                        if type(bg) == "number" then setFloat(key .. "#background", bg) end
+                    end
                 end
             end
             -- SCS-039 v2.1 (SDS 3.5 capture groundwork): the field-wide pending
@@ -522,8 +535,11 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
         snap.fields[fieldId] = {
             moisture   = (hasKey(key .. "#moisture") ~= false) and getFloat(key .. "#moisture", nil) or nil,
             stress     = getFloat(key .. "#stress",   0.0),
+            heatStress  = getFloat(key .. "#heatStress",  0.0),
+            frostStress = getFloat(key .. "#frostStress", 0.0),
             soilType   = getString(key .. "#soilType", nil),
             cells      = getString(key .. "#cells", nil),
+            background = (hasKey(key .. "#background") == true) and getFloat(key .. "#background", nil) or nil,
             mapPending = getFloat(key .. "#mapPending", nil),
         }
         i = i + 1
@@ -607,6 +623,13 @@ function SaveLoadHandler:buildStateTable()
                 stress   = (stressModifier ~= nil) and stressModifier:getStress(fieldId) or 0.0,
                 soilType = data.soilType or "loamy",
             }
+            -- #248: heat and frost ride the ledger mirror, only when above zero.
+            if stressModifier ~= nil and type(stressModifier.getHeatStress) == "function"
+               and type(stressModifier.getFrostStress) == "function" then
+                local heat, frost = stressModifier:getHeatStress(fieldId), stressModifier:getFrostStress(fieldId)
+                if heat  > 0 then entry.heatStress  = heat  end
+                if frost > 0 then entry.frostStress = frost end
+            end
             -- SCS-039 v2.1 (SDS 3.5): carry the field-wide pending sub-step
             -- remainder on the ledger table mirror (own-XML writes it too).
             if data.mapPending ~= nil and data.mapPending ~= 0 then
@@ -615,6 +638,11 @@ function SaveLoadHandler:buildStateTable()
             -- SCS-018 3.8: packed cell leaf rides the ledger table (nil when no cells).
             if soilSystem.packCells ~= nil then
                 entry.cells = soilSystem:packCells(fieldId)
+                -- #282: the value of the ground with no cell (the same leaf as the
+                -- own XML writes), only where cells are saved.
+                if entry.cells ~= nil and type(soilSystem._background) == "function" then
+                    entry.background = soilSystem:_background(data)
+                end
             end
             out.fields[fieldId] = entry
         end
@@ -1626,12 +1654,25 @@ function SaveLoadHandler:restoreMissionWater(ctx)
             if stressModifier ~= nil and stressModifier.fieldStress ~= nil then
                 stressModifier.fieldStress[fieldId] = clamp01(f.stress or 0.0)
             end
+            -- #248: a save from before heat and frost has no value: 0.
+            if stressModifier ~= nil and stressModifier.heatStress ~= nil then
+                local heat  = clamp01(tonumber(f.heatStress)  or 0.0)
+                local frost = clamp01(tonumber(f.frostStress) or 0.0)
+                stressModifier.heatStress[fieldId]  = heat  > 0 and heat  or nil
+                stressModifier.frostStress[fieldId] = frost > 0 and frost or nil
+            end
             if f.soilType ~= nil and SoilMoistureSystem ~= nil and SoilMoistureSystem.SOIL_PARAMS ~= nil
                and SoilMoistureSystem.SOIL_PARAMS[f.soilType] ~= nil then
                 d.soilType = f.soilType
             end
             if f.cells ~= nil and type(soil.unpackCells) == "function" then
                 soil:unpackCells(fieldId, f.cells)
+                -- #282: the saved background of the ground with no cell. A save
+                -- without one stays nil here, and the settle below gives it the
+                -- saved field value.
+                if type(f.background) == "number" and (d.cellCount or 0) > 0 then
+                    d.background = clamp01(f.background)
+                end
             end
             if f.mapPending ~= nil then d.mapPending = f.mapPending end
             result.fieldsApplied = result.fieldsApplied + 1
@@ -1763,12 +1804,26 @@ function SaveLoadHandler:restoreMissionWater(ctx)
     -- so every screen agrees with getMoisture from the first frame. Under TRUTH
     -- cells are migration evidence only and never enter the current slot.
     if not mapLive then
-        for _, d in pairs(soil.fieldData) do
+        for fieldId, d in pairs(soil.fieldData) do
             if d.cellCount ~= nil and d.cellCount > 0 and d.aggregateState ~= "UNAVAILABLE" then
+                -- #282: an older save has no background: the saved field value is
+                -- the background and the wet cells stay as they were saved. Only a
+                -- value the save really held counts; with none, the cell mean is
+                -- the background, as the field value was before.
+                if type(d.background) ~= "number" then
+                    local rec = soil._restoredMoisture ~= nil and soil._restoredMoisture[fieldId] or nil
+                    if rec ~= nil and rec.kind == "SAVED" then
+                        d.background = rec.value
+                    else
+                        d.background = d.cellSum / d.cellCount
+                    end
+                end
+                local value = type(soil._zoneAggregate) == "function"
+                    and soil:_zoneAggregate(d, d.background) or d.cellSum / d.cellCount
                 if type(soil._markAggregateCurrent) == "function" then
-                    soil:_markAggregateCurrent(d, d.cellSum / d.cellCount)
+                    soil:_markAggregateCurrent(d, value)
                 else
-                    d.moisture = d.cellSum / d.cellCount
+                    d.moisture = value
                 end
             end
         end

@@ -62,15 +62,21 @@ end
 -- moisture prefix, behind a sentinel so an older payload without it reads
 -- neutral-absent. Codes are numeric and public only (no owner or source).
 CropStressNetworkSyncBridge.IRR_MARKER = "__SCS_IRR__"
+-- #248: heat and frost rows, after the moisture prefix and before the irrigation
+-- block, behind their own sentinel. A payload without it reads as "not sent".
+CropStressNetworkSyncBridge.TEMP_MARKER = "__SCS_TEMP__"
 CropStressNetworkSyncBridge.IRR_ACTIVITY = { OFF = 0, RUNNING = 1, RAIN_PAUSED = 2 }
 CropStressNetworkSyncBridge.IRR_PAUSE    = { NONE = 0, RAIN_KEY_TRIPPED = 1, INPUT_UNAVAILABLE = 2 }
 CropStressNetworkSyncBridge.IRR_NEXT     = { NONE = 0, DRY_RESET = 1, PLAYER_ACTION = 2 }
 
 -- Flatten moisture/stress into one primitive array (the shape NetworkSync expects).
 -- arr[1] = field count, then per field: fieldId, moisture, stress.
-function CropStressNetworkSyncBridge.serializeFields(fieldData, fieldStress)
+-- #248: when heatStress or frostStress is given, a TEMP_MARKER block follows:
+-- the row count, then per field: fieldId, heat, frost (the same fields).
+function CropStressNetworkSyncBridge.serializeFields(fieldData, fieldStress, heatStress, frostStress)
     local arr = { 0 }   -- slot 1 reserved for the count
     local n = 0
+    local ids = {}
     for fieldId, entry in pairs(fieldData or {}) do
         -- RSF-F245 item 5: an unavailable field's row is left out entirely, never
         -- sent as 0.0 (client truth for it is RSF-F249's).
@@ -79,9 +85,19 @@ function CropStressNetworkSyncBridge.serializeFields(fieldData, fieldStress)
             arr[#arr + 1] = fieldId
             arr[#arr + 1] = entry.moisture
             arr[#arr + 1] = (fieldStress and fieldStress[fieldId]) or 0.0
+            ids[#ids + 1] = fieldId
         end
     end
     arr[1] = n
+    if heatStress ~= nil or frostStress ~= nil then
+        arr[#arr + 1] = CropStressNetworkSyncBridge.TEMP_MARKER
+        arr[#arr + 1] = #ids
+        for _, fieldId in ipairs(ids) do
+            arr[#arr + 1] = fieldId
+            arr[#arr + 1] = (heatStress  and heatStress[fieldId])  or 0.0
+            arr[#arr + 1] = (frostStress and frostStress[fieldId]) or 0.0
+        end
+    end
     return arr
 end
 
@@ -92,7 +108,7 @@ function CropStressNetworkSyncBridge.deserializeFields(arr)
     local fieldData   = {}
     local fieldStress = {}
     local irrigation  = nil
-    if type(arr) ~= "table" then return fieldData, fieldStress, irrigation end
+    if type(arr) ~= "table" then return fieldData, fieldStress, irrigation, nil end
 
     local i = 1
     local count = tonumber(arr[i]) or 0
@@ -105,6 +121,22 @@ function CropStressNetworkSyncBridge.deserializeFields(arr)
         local stress   = clamp01(arr[i]); i = i + 1
         fieldData[fieldId]   = { moisture = moisture }
         fieldStress[fieldId] = stress
+    end
+
+    -- #248: optional heat and frost block behind its sentinel.
+    local temperature = nil
+    if arr[i] == CropStressNetworkSyncBridge.TEMP_MARKER then
+        i = i + 1
+        local n = tonumber(arr[i]) or 0
+        i = i + 1
+        temperature = {}
+        for _ = 1, n do
+            local fieldId = arr[i]; i = i + 1
+            if fieldId == nil then break end
+            local heat  = clamp01(arr[i]); i = i + 1
+            local frost = clamp01(arr[i]); i = i + 1
+            temperature[fieldId] = { heat = heat, frost = frost }
+        end
     end
 
     -- Optional public irrigation block behind the sentinel.
@@ -129,7 +161,7 @@ function CropStressNetworkSyncBridge.deserializeFields(arr)
             }
         end
     end
-    return fieldData, fieldStress, irrigation
+    return fieldData, fieldStress, irrigation, temperature
 end
 
 -- Append the seven-field public irrigation rows to the moisture payload.
@@ -182,7 +214,9 @@ function CropStressNetworkSyncBridge._onWriteState()
     end
     local arr = CropStressNetworkSyncBridge.serializeFields(
         soilSystem and soilSystem.fieldData or {},
-        stressModifier and stressModifier.fieldStress or {}
+        stressModifier and stressModifier.fieldStress or {},
+        stressModifier and stressModifier.heatStress or {},
+        stressModifier and stressModifier.frostStress or {}
     )
     local irrBlock = CropStressNetworkSyncBridge.serializeIrrigation(mgr)
     for i = 1, #irrBlock do arr[#arr + 1] = irrBlock[i] end
@@ -204,7 +238,7 @@ function CropStressNetworkSyncBridge._onReadState(arr)
 
     -- SCS-046 A: the public irrigation animation rows update on a pure client
     -- regardless of the moisture fine-map barrier (they are not ground truth).
-    local fieldData, fieldStress, irrigation =
+    local fieldData, fieldStress, irrigation, temperature =
         CropStressNetworkSyncBridge.deserializeFields(arr)
     if mgr.irrigationManager ~= nil then
         mgr.irrigationManager._publicAnimationStates = irrigation or {}
@@ -234,6 +268,11 @@ function CropStressNetworkSyncBridge._onReadState(arr)
             mgr.soilSystem.fieldData[fieldId] = { moisture = entry.moisture }
         end
         mgr.stressModifier.fieldStress[fieldId] = fieldStress[fieldId] or 0.0
+        -- #248: the host's heat and frost, when the payload carries them.
+        local t = temperature and temperature[fieldId]
+        if t ~= nil and type(mgr.stressModifier.setSyncedTemperatureStress) == "function" then
+            mgr.stressModifier:setSyncedTemperatureStress(fieldId, t.heat, t.frost)
+        end
     end
 
     -- Rebuild field map only when fields are ready; on MP join the field manager
