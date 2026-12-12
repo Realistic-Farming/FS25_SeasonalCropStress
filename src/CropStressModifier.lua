@@ -208,12 +208,179 @@ function CropStressModifier.readFieldCrop(field)
     return state.fruitTypeIndex, state.growthState
 end
 
+-- ============================================================
+-- #248 HEAT AND FROST STRESS
+-- Two more stresses next to drought. Each builds up hourly inside its own
+-- growth-stage spans and is applied at harvest. getStress stays moisture-only.
+-- The harvest keeps yield x (1 - drought loss) x (1 - heat loss) x (1 - frost
+-- loss), never below 1 - Max Yield Loss, so the combined loss stays within that
+-- setting.
+--
+-- The spans are NOT CROP_WINDOWS. A drought window can miss the heat window (wheat
+-- drought {3,4,5} is tillering to jointing; wheat heat is greenBig2, state 7), and the
+-- frost threshold changes at each stage. Spans are state-name ranges, resolved per fruit type
+-- through GrowthStageSpans; a name the fruit type does not define gives that
+-- crop no heat or frost stress.
+--
+-- Stage names: the mapping posted in the #248 thread (a map's foliage XMLs),
+-- checked against the state names, their order and the growth tables in the
+-- base-game foliage (data/foliage/<crop>/<crop>.xml) and in one map
+-- (FS25_SalemSD_Beta3). The maintainers have not confirmed the mapping yet.
+--   wheat (base and Salem): greenSmall2/greenMiddle = tillering, greenMiddle2
+--           = jointing, greenBig = boot, greenBig2 = heading, flowering and
+--           early grain fill.
+--   barley: base game greenBig = early spring (jointing, boot), greenBig2 =
+--           mid spring (flowering, grain fill). Salem barley skips greenBig2:
+--           its greenBig runs from jointing to grain fill.
+--   maize:  greenSmall and greenMiddle = young plant (growing point near or
+--           below ground), greenBig onward = above ground, harvestReadyGreen =
+--           silking and pollination, harvestReady3 = ripe.
+-- Thresholds: heat, U of Minnesota Extension (small grains 30 C onset, 34 C
+-- severe) and Nebraska CropWatch (corn 35 C). Frost, K-State C646 Table 1
+-- (wheat by stage) and Purdue (corn -2 C, young corn recovers).
+--
+-- COARSE STATES. One FS25 state can cover several real stages. Such a state
+-- takes the MOST TOLERANT threshold, and that stage's severity, of all the
+-- stages it can cover on a known growth table. No data means no stress: a
+-- state is charged only for the damage every stage inside it would take.
+-- The same rule decides heat: a state gets flowering heat only when every
+-- stage it covers is heat-sensitive (flowering or grain fill).
+-- Crops not listed get no heat or frost stress.
+-- ============================================================
+
+-- Maximum yield loss at heatStress = 1.0 and at frostStress = 1.0. Gentle
+-- defaults, the same as the MAX_YIELD_LOSS default (0.30).
+CropStressModifier.HEAT_MAX_YIELD_LOSS  = 0.30
+CropStressModifier.FROST_MAX_YIELD_LOSS = 0.30
+-- Heat stress per hour at or above the severe temperature, on dry ground.
+-- 6 such hours in a day give 0.06 stress, 1.8% yield at the 0.30 cap.
+CropStressModifier.HEAT_STRESS_RATE = 0.01
+-- Heat rate when soil moisture is above the crop's criticalMoisture. A crop
+-- with enough water stays cooler, and pollination heat damage occurs mostly
+-- with drought (Purdue, Nebraska).
+CropStressModifier.HEAT_WET_FACTOR = 0.5
+-- Frost injures after this many hours in a row at or below the stage's
+-- threshold (K-State C646: 2 hours). The first cold hour costs nothing.
+CropStressModifier.FROST_MIN_HOURS = 2
+
+-- Heat groups. A ramp from onset (0) to severe (full rate). onset == severe is
+-- a step: full rate at or above onset.
+CropStressModifier.HEAT_GROUPS = {
+    smallGrain = { onset = 30, severe = 34 },
+    maize      = { onset = 35, severe = 35 },
+}
+
+-- Frost severity per hour once FROST_MIN_HOURS is reached, by the yield
+-- effect K-State C646 gives for the stage.
+local FROST_SLIGHT   = 0.05   -- "slight to moderate"
+local FROST_MODERATE = 0.10   -- "moderate to severe"
+local FROST_SEVERE   = 0.20   -- "severe"
+
+-- key = lowercase fruit type name. Read through getTemperatureStages, which
+-- also resolves CROP_WINDOW_ALIASES (corn, silagemaize, winterwheat, ...).
+CropStressModifier.TEMPERATURE_STAGES = {
+    wheat = {
+        heat = { first = "greenBig2", last = "greenBig2", group = "smallGrain" },
+        frost = {
+            { first = "greenSmall2",  last = "greenMiddle",  threshold = -11, ratePerHour = FROST_SLIGHT },
+            { first = "greenMiddle2", last = "greenMiddle2", threshold = -4,  ratePerHour = FROST_MODERATE },
+            { first = "greenBig",     last = "greenBig",     threshold = -2,  ratePerHour = FROST_MODERATE },
+            -- Heading and flowering (-1 C, severe) and early grain fill, milk
+            -- (-2 C, moderate to severe): the most tolerant is milk.
+            { first = "greenBig2",    last = "greenBig2",    threshold = -2,  ratePerHour = FROST_MODERATE },
+        },
+    },
+    -- Barley follows the wheat stages.
+    barley = {
+        -- Base game: greenBig2 is flowering and grain fill. Salem's greenBig also
+        -- covers jointing and boot, so it gets no flowering heat.
+        heat = { first = "greenBig2", last = "greenBig2", group = "smallGrain" },
+        frost = {
+            { first = "greenSmall2",  last = "greenMiddle",  threshold = -11, ratePerHour = FROST_SLIGHT },
+            { first = "greenMiddle2", last = "greenMiddle2", threshold = -4,  ratePerHour = FROST_MODERATE },
+            -- Base game: jointing and boot. Salem: jointing to grain fill.
+            -- The most tolerant is jointing.
+            { first = "greenBig",     last = "greenBig",     threshold = -4,  ratePerHour = FROST_MODERATE },
+            -- Flowering (-1 C) and grain fill, milk (-2 C): the most tolerant is milk.
+            { first = "greenBig2",    last = "greenBig2",    threshold = -2,  ratePerHour = FROST_MODERATE },
+        },
+    },
+    maize = {
+        heat = { first = "harvestReadyGreen", last = "harvestReadyGreen", group = "maize" },
+        frost = {
+            -- greenMiddle can still hold a plant with its growing point below
+            -- ground (the most tolerant case): frost scorches leaves, it recovers.
+            { first = "greenSmall",  last = "greenMiddle",        threshold = -2, ratePerHour = 0.02 },
+            { first = "greenBig",    last = "harvestReadyGreen2", threshold = -2, ratePerHour = FROST_SEVERE },
+        },
+    },
+}
+
+--- The heat and frost stage table for a fruit name, or nil.
+---@return table|nil
+function CropStressModifier.getTemperatureStages(name)
+    if type(name) ~= "string" then return nil end
+    local key = name:lower()
+    local stages = CropStressModifier.TEMPERATURE_STAGES
+    return stages[key] or stages[CropStressModifier.CROP_WINDOW_ALIASES[key] or ""]
+end
+
+-- Resolved spans per fruitTypeIndex: { heat = {..}|false, frost = {..}|false }.
+-- Cleared by initialize(), so a new mission resolves against its own map.
+CropStressModifier._tempSpanCache = {}
+
+--- Resolve a fruit type's heat and frost spans. Each part is a resolved list, or
+--- false when the crop has no entry or a name does not resolve.
+---@return table
+function CropStressModifier.resolveTemperatureSpans(fruitTypeIndex, fruitType)
+    local cache = CropStressModifier._tempSpanCache
+    local hit = cache[fruitTypeIndex]
+    if hit ~= nil then return hit end
+    -- No fruit type (no manager yet): answer without caching, so a later call
+    -- with a real fruit type resolves.
+    if type(fruitType) ~= "table" then return { heat = false, frost = false } end
+    local entry = { heat = false, frost = false }
+    local stages = CropStressModifier.getTemperatureStages(fruitType.name)
+    if stages ~= nil and GrowthStageSpans ~= nil then
+        if stages.heat ~= nil then
+            entry.heat = GrowthStageSpans.resolveAll(fruitType, { stages.heat }) or false
+        end
+        if stages.frost ~= nil then
+            entry.frost = GrowthStageSpans.resolveAll(fruitType, stages.frost) or false
+        end
+        if (stages.heat ~= nil and entry.heat == false) or (stages.frost ~= nil and entry.frost == false) then
+            csLog(string.format(
+                "Fruit type %s: a heat or frost stage name is not defined on this map; it takes no %s stress",
+                tostring(fruitType.name),
+                (entry.heat == false and entry.frost == false) and "heat or frost"
+                    or (entry.heat == false and "heat" or "frost")))
+        end
+    end
+    cache[fruitTypeIndex] = entry
+    return entry
+end
+
+--- Heat intensity 0..1 for a temperature and a heat group.
+---@return number
+function CropStressModifier.heatIntensity(tempC, group)
+    if type(group) ~= "table" or type(tempC) ~= "number" then return 0 end
+    if tempC < group.onset then return 0 end
+    if group.severe <= group.onset then return 1 end
+    return math.min(1, (tempC - group.onset) / (group.severe - group.onset))
+end
+
 function CropStressModifier.new(manager)
     local self = setmetatable({}, CropStressModifier)
     self.manager = manager
 
     -- Per-field accumulated stress: fieldId → float (0.0–1.0)
     self.fieldStress = {}
+
+    -- #248: per-field heat and frost stress (0.0-1.0), and the run of cold
+    -- hours in a row at or below the current frost threshold (not saved).
+    self.heatStress = {}
+    self.frostStress = {}
+    self.frostHours = {}
 
     -- Per-field last seen fruitTypeIndex: fieldId → int
     -- Used to detect when a new crop is planted after harvest so that
@@ -245,6 +412,8 @@ function CropStressModifier:initialize()
     -- installed once per game process, so without this a second savegame loaded in the
     -- same session would never print its proof line.
     CropStressModifier._loggedFirstReduction = false
+    -- #248: resolve heat and frost spans against this mission's fruit types.
+    CropStressModifier._tempSpanCache = {}
     -- The mower's own proof line (#262), re-armed the same way.
     CropStressModifier._loggedFirstMowerReduction = false
     CropStressModifier._mowerReasonLogged = {}
@@ -278,10 +447,17 @@ function CropStressModifier:hourlyUpdate(elapsedHours)
     if type(soilSystem.refreshForPublication) == "function" then
         soilSystem:refreshForPublication()
     end
+    -- #248: nil when no weather route gave a reading; then no heat or frost.
+    local weather = self.manager.weatherIntegration
+    local tempC = nil
+    if weather ~= nil and type(weather.getMeasuredTemp) == "function" then
+        tempC = weather:getMeasuredTemp()
+    end
     for fieldId, data in pairs(soilSystem.fieldData) do
         local field = fieldById[fieldId]
         if field ~= nil and data.aggregateState ~= "UNAVAILABLE" and type(data.moisture) == "number" then
             self:processFieldStress(field, fieldId, data.moisture, hours)
+            self:processFieldTemperature(field, fieldId, data.moisture, tempC, hours)
         end
         -- If field not in map this tick, skip silently — map will be rebuilt on next lateInitialize
     end
@@ -290,15 +466,17 @@ end
 ---@param elapsedHours number|nil  SCS-037: hours this accrual covers (default 1)
 function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsedHours)
     -- Mission and NPC land has no owning farm, so the player cannot irrigate it. It never
-    -- accrues drought stress, and a value it was already holding (the land was sold, or a
-    -- farm was deleted) is cleared, so the PDA, the yield getter and a later buy-back all
-    -- agree. This gate sits on the drought path only (R-87, R-99).
+    -- accrues drought stress, and a drought value it was already holding (the land was
+    -- sold, or a farm was deleted) is cleared, so the PDA, the yield getter and a later
+    -- buy-back all agree. This gate sits on the drought term only (R-87, R-99): heat and
+    -- frost still accrue there, so the crop tracking and its resets below run on all land.
+    local owned = true
     if self.manager ~= nil and self.manager.isFarmlandPlayerOwned ~= nil
        and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil then
         local farmlandId = (field.farmland and field.farmland.id) or fieldId
         if farmlandId == nil or not self.manager.isFarmlandPlayerOwned(farmlandId) then
-            if (self.fieldStress[fieldId] or 0) ~= 0 then self:resetStress(fieldId) end
-            return
+            owned = false
+            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end
         end
     end
 
@@ -315,6 +493,7 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
                 csLog(string.format("Field %d: no crop — stress reset to 0", fieldId))
             end
         end
+        self:_resetTemperatureStress(fieldId)
         -- Clear the last-seen crop and growth state so the next planting is fresh
         self.lastFruitTypeIndex[fieldId] = nil
         self.lastGrowthState[fieldId] = nil
@@ -328,6 +507,7 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     if lastIndex ~= nil and lastIndex ~= fruitTypeIndex then
         local prevStress = self.fieldStress[fieldId] or 0
         self.fieldStress[fieldId] = 0
+        self:_resetTemperatureStress(fieldId)
         if self.manager ~= nil and self.manager.debugMode then
             csLog(string.format(
                 "Field %d: crop changed (fti %d → %d) — stress reset from %.3f to 0",
@@ -371,6 +551,8 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
         and CropStressModifier.isTerminalState(fruitType, lastGrowth) then
         local prevStress = self.fieldStress[fieldId] or 0
         self.fieldStress[fieldId] = 0
+        -- Heat and frost belong to the crop that was cut, like drought: the same reset.
+        self:_resetTemperatureStress(fieldId)
         if self.manager ~= nil and self.manager.debugMode then
             csLog(string.format(
                 "Field %d: growth restarted from stage %d to %d, stress reset from %.3f to 0",
@@ -379,6 +561,9 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
         end
     end
     self.lastGrowthState[fieldId] = growthState
+
+    -- Drought accrues only on land the player can irrigate (R-87, R-99).
+    if not owned then return end
 
     -- Check if in a critical growth window
     if not CropStressModifier.isInCriticalWindow(cropName, growthState) then return end
@@ -417,6 +602,79 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
     -- stress". A standalone waterlog stress term would break that contract, so
     -- it stays a future refinement at assembly; the coupling here is the
     -- drought side, where the deficit model already runs.
+end
+
+-- #248: clear heat, frost and the cold-hour run (no crop, or a new crop).
+function CropStressModifier:_resetTemperatureStress(fieldId)
+    if self.heatStress  ~= nil then self.heatStress[fieldId]  = nil end
+    if self.frostStress ~= nil then self.frostStress[fieldId] = nil end
+    if self.frostHours  ~= nil then self.frostHours[fieldId]  = nil end
+end
+
+--- #248: heat and frost accrual for one field and one tick. Runs after
+--- processFieldStress, which already reset the values on a crop change or a restart,
+--- on every kind of land (the ownership gate there is on the drought term only).
+---
+--- tempC is the measured temperature, or nil (then nothing accrues). The tick
+--- has one temperature reading, so a catch-up tick (elapsedHours > 1) counts as
+--- one observed hour: the skipped hours have no reading and are not guessed.
+---@param tempC number|nil
+---@param elapsedHours number|nil
+function CropStressModifier:processFieldTemperature(field, fieldId, moisture, tempC, elapsedHours)
+    if type(tempC) ~= "number" or tempC ~= tempC then
+        self.frostHours[fieldId] = nil
+        return
+    end
+    -- #256: the crop and the stage on the ground now (the same read as
+    -- processFieldStress), not the stale field.fieldState. An unreadable point
+    -- changes nothing this hour.
+    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)
+    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return end
+    if type(growthState) ~= "number" or growthState == 0 then return end
+    local fruitType = nil
+    if g_fruitTypeManager ~= nil then fruitType = g_fruitTypeManager:getFruitTypeByIndex(fruitTypeIndex) end
+    if type(fruitType) ~= "table" then return end
+
+    local spans = CropStressModifier.resolveTemperatureSpans(fruitTypeIndex, fruitType)
+    local rateMultiplier = self.rateMultiplier or 1.0
+    local skipped = (tonumber(elapsedHours) or 1) > 1
+
+    -- Heat: flowering span only, scaled down on wet ground.
+    local heatSpan = spans.heat and GrowthStageSpans.find(spans.heat, growthState) or nil
+    if heatSpan ~= nil then
+        local group = CropStressModifier.HEAT_GROUPS[heatSpan.span.group]
+        local intensity = CropStressModifier.heatIntensity(tempC, group)
+        if intensity > 0 then
+            local rate = CropStressModifier.HEAT_STRESS_RATE * intensity * rateMultiplier
+            local window = CropStressModifier.getCropWindow(fruitType.name)
+            if window ~= nil and type(moisture) == "number" and moisture > window.criticalMoisture then
+                rate = rate * CropStressModifier.HEAT_WET_FACTOR
+            end
+            self.heatStress[fieldId] = math.min(1.0, (self.heatStress[fieldId] or 0) + rate)
+            if self.manager ~= nil and self.manager.debugMode then
+                csLog(string.format("Heat Field %d (%s stage %d): %.1f C, +%.4f -> %.3f",
+                    fieldId, fruitType.name, growthState, tempC, rate, self.heatStress[fieldId]))
+            end
+        end
+    end
+
+    -- Frost: the current stage's threshold, after FROST_MIN_HOURS in a row.
+    local frostSpan = spans.frost and GrowthStageSpans.find(spans.frost, growthState) or nil
+    if frostSpan == nil or tempC > frostSpan.span.threshold then
+        self.frostHours[fieldId] = nil
+        return
+    end
+    -- A catch-up tick breaks the run: the hours between have no reading.
+    local run = skipped and 1 or ((self.frostHours[fieldId] or 0) + 1)
+    self.frostHours[fieldId] = run
+    if run < CropStressModifier.FROST_MIN_HOURS then return end
+    local add = frostSpan.span.ratePerHour * rateMultiplier
+    self.frostStress[fieldId] = math.min(1.0, (self.frostStress[fieldId] or 0) + add)
+    if self.manager ~= nil and self.manager.debugMode then
+        csLog(string.format("Frost Field %d (%s stage %d): %.1f C <= %d C for %dh, +%.4f -> %.3f",
+            fieldId, fruitType.name, growthState, tempC, frostSpan.span.threshold, run, add,
+            self.frostStress[fieldId]))
+    end
 end
 
 --- [SF-73] The availability base from Soil's crop-relative FIELD_REPORT
@@ -499,18 +757,70 @@ function CropStressModifier:getStress(fieldId)
     return self.fieldStress[fieldId] or 0.0
 end
 
+-- #248: read-only. Heat and frost stress (0.0-1.0) for the HUD and other mods.
+-- getStress above stays moisture-only.
+function CropStressModifier:getHeatStress(fieldId)
+    return (self.heatStress and self.heatStress[fieldId]) or 0.0
+end
+
+function CropStressModifier:getFrostStress(fieldId)
+    return (self.frostStress and self.frostStress[fieldId]) or 0.0
+end
+
+--- The drought stress that a harvest takes: the stored value on land the player can
+--- irrigate, 0 on mission and NPC land (R-87, R-99). Heat and frost have no such gate.
+---@return number
+function CropStressModifier:getTakenDroughtStress(fieldId)
+    local mgr = self.manager
+    if mgr ~= nil and mgr.isFarmlandPlayerOwned ~= nil
+       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
+       and not mgr.isFarmlandPlayerOwned(fieldId) then
+        return 0.0
+    end
+    return self:getStress(fieldId)
+end
+
+--- #248: the share of yield the harvest keeps, 0.0-1.0. The harvest hook,
+--- the manager's getYieldKeepFactor and getYieldImpactString all read this.
+--- Each stress has its own cap, and the three keeps multiply. The player's
+--- "Max Yield Loss" setting stays the maximum of the COMBINED loss:
+---   keep = max(1 - maxYieldLoss, droughtKeep * heatKeep * frostKeep)
+---@return number
+function CropStressModifier:getYieldKeepFactor(fieldId)
+    local maxLoss = self:getMaxYieldLoss()
+    local keep = (1.0 - self:getTakenDroughtStress(fieldId) * maxLoss)
+        * (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS)
+        * (1.0 - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS)
+    keep = math.max(1.0 - maxLoss, keep)
+    if keep < 0.0 then return 0.0 end
+    if keep > 1.0 then return 1.0 end
+    return keep
+end
+
+--- #248: a client takes the host's heat and frost for one field (multiplayer
+--- sync). A value of 0 or less clears it. A nil value (not sent) changes nothing.
+function CropStressModifier:setSyncedTemperatureStress(fieldId, heat, frost)
+    if type(heat) == "number" and heat == heat and self.heatStress ~= nil then
+        self.heatStress[fieldId] = heat > 0 and math.min(1.0, heat) or nil
+    end
+    if type(frost) == "number" and frost == frost and self.frostStress ~= nil then
+        self.frostStress[fieldId] = frost > 0 and math.min(1.0, frost) or nil
+    end
+end
+
 function CropStressModifier:resetStress(fieldId)
     self.fieldStress[fieldId] = 0.0
     self.lastFruitTypeIndex[fieldId] = nil
+    self:_resetTemperatureStress(fieldId)
     if self.lastGrowthState ~= nil then self.lastGrowthState[fieldId] = nil end
 end
 
 -- Returns estimated yield impact as a display string, e.g. "-18%".
 -- Uses the instance method (not the class constant) so the player's
 -- configured max yield loss setting is reflected in dialog display.
+-- #248: includes heat and frost loss (the same keep factor the harvest uses).
 function CropStressModifier:getYieldImpactString(fieldId)
-    local stress = self:getStress(fieldId)
-    local loss = stress * self:getMaxYieldLoss() * 100
+    local loss = (1.0 - self:getYieldKeepFactor(fieldId)) * 100
     if loss < 0.5 then return "0%" end
     return string.format("-%.0f%%", loss)
 end
@@ -657,17 +967,15 @@ local function makeWrapper(chainFn)
             return lastArea, totalArea
         end
 
-        -- A mission or NPC field has no owning farm and cannot be irrigated,
-        -- so a harvest there must never take the drought yield cut (R-87).
-        if g_cropStressManager.isFarmlandPlayerOwned ~= nil
-           and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil
-           and not g_cropStressManager.isFarmlandPlayerOwned(fieldId) then
-            diag("mission or NPC land, no yield cut", fieldId, nil)
-            return lastArea, totalArea
-        end
-
-        local stress = stressModifier:getStress(fieldId)
-        if stress <= 0.01 then
+        -- A mission or NPC field has no owning farm and cannot be irrigated, so a harvest
+        -- there never takes the drought yield cut (R-87). Heat and frost still apply
+        -- (R-99): getTakenDroughtStress is 0 there, and the keep factor below is the one
+        -- the screens show.
+        local stress = stressModifier:getTakenDroughtStress(fieldId)
+        -- #248: heat and frost reduce yield too; skip only when all three are ~0.
+        local heat  = stressModifier:getHeatStress(fieldId)
+        local frost = stressModifier:getFrostStress(fieldId)
+        if stress <= 0.01 and heat <= 0.01 and frost <= 0.01 then
             -- The id-space trap: csForceStress writes whatever number was typed, while
             -- this resolves g_farmlandManager:getFarmlandAtWorldPosition(...).id. If
             -- those differ, stress reads 0 here while SoilFertilizer's panel (which
@@ -680,8 +988,7 @@ local function makeWrapper(chainFn)
         -- Scale the grain added during this pass.
         -- lastMultiplierArea was incremented by superFunc; we reduce that delta.
         if spec ~= nil and spec.workAreaParameters ~= nil then
-            local maxLoss    = stressModifier:getMaxYieldLoss()
-            local keepFactor = 1.0 - (stress * maxLoss)
+            local keepFactor = stressModifier:getYieldKeepFactor(fieldId)
             local added = spec.workAreaParameters.lastMultiplierArea - multAreaBefore
             if added > 0 then
                 spec.workAreaParameters.lastMultiplierArea = multAreaBefore + added * keepFactor
@@ -694,8 +1001,8 @@ local function makeWrapper(chainFn)
             if not CropStressModifier._loggedFirstReduction or g_cropStressManager.debugMode then
                 CropStressModifier._loggedFirstReduction = true
                 csLog(string.format(
-                    "Harvest field %d: stress=%.2f → yield reduced by %.0f%% (area %.1f → %.1f)",
-                    fieldId, stress, (1.0 - keepFactor) * 100,
+                    "Harvest field %d: stress=%.2f heat=%.2f frost=%.2f → yield reduced by %.0f%% (area %.1f → %.1f)",
+                    fieldId, stress, heat, frost, (1.0 - keepFactor) * 100,
                     added, added * keepFactor
                 ))
             end

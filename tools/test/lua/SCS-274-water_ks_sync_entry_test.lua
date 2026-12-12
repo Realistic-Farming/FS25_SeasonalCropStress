@@ -139,7 +139,7 @@ do
     local s = deliver(CropStressMoistureInitEvent,
         CropStressMoistureInitEvent.new(server.soilSystem.fieldData, server.stressModifier.fieldStress), server, client)
     T.eq("J0 [the join stream drains exactly: write order = read order]", drained(s), "true:0:0")
-    T.eq("J0b three rows of eight values (the unavailable field is left out)", #s.q, 1 + 3 * 8)
+    T.eq("J0b three rows of ten values (eight, then heat and frost; the unavailable field is left out)", #s.q, 1 + 3 * 10)
     for _, fid in ipairs({ 3, 5, 8 }) do compare("J1 after join the client's getters equal the server's:", server, client, fid) end
     T.eq("J2 a nil stress point arrives as nil (sent as -1)", client:getStressPoint(3), nil)
     T.eq("J3 a field before its first part B hour has no Ks or lower layer on the client",
@@ -422,6 +422,14 @@ do
     CropStressNetworkSyncBridge._onReadState(arr)
     T.ok("D5 after the bridge read the client's forecast equals the server's",
         sameForecast(forecast("server", wiS, 5), forecast("client", wiC, 5)))
+
+    -- #248 next to part B: the heat and frost block and the water blocks ride one payload
+    local arrT = CropStressNetworkSyncBridge.serializeFields(srvFd, {}, { [3] = 0.3, [5] = 0.1 }, { [3] = 0.6 })
+    local _fd, _fs, _ir, wT, tT = CropStressNetworkSyncBridge.deserializeFields(arrT)
+    T.eq("D6 the water block still reads with a heat and frost block in the payload",
+        tostring(wT and wT[3].evapDepl) .. ":" .. tostring(wT and wT[5].evapDepl), "12.5:7.25")
+    T.eq("D6b and the heat and frost block reads too",
+        tostring(tT and tT[3].heat) .. ":" .. tostring(tT and tT[3].frost) .. ":" .. tostring(tT and tT[5].heat), "0.3:0.6:0.1")
 end
 
-g_server, g_client, g_cropStressManager = nil, nil, nil
+g_server,g_client, g_cropStressManager = nil, nil, nil
