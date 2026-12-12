@@ -59,10 +59,13 @@ end
 
 -- fieldData   : soilSystem.fieldData   (farmlandId -> {moisture=float, ...})
 -- fieldStress : stressModifier.fieldStress (farmlandId -> float)
-function CropStressMoistureInitEvent.new(fieldData, fieldStress)
+-- heatStress, frostStress : #248, stressModifier.heatStress / frostStress (farmlandId -> float)
+function CropStressMoistureInitEvent.new(fieldData, fieldStress, heatStress, frostStress)
     local self = Event.new(CropStressMoistureInitEvent_mt)
     self.fieldData   = fieldData   or {}
     self.fieldStress = fieldStress or {}
+    self.heatStress  = heatStress  or {}
+    self.frostStress = frostStress or {}
     return self
 end
 
@@ -90,7 +93,10 @@ function CropStressMoistureInitEvent:writeStream(streamId, connection)
         streamWriteFloat32(streamId, toWire(entry.lastKs))
         streamWriteFloat32(streamId, toWire(entry.stressPoint))
         streamWriteBool(streamId, entry.rootDeep == true)
-        streamWriteFloat32(streamId, toWire(entry.evapDepl))   -- SCS-274: De, last in the row
+        streamWriteFloat32(streamId, toWire(entry.evapDepl))   -- SCS-274: De
+        -- #248: heat and frost ride the same row, last in the row.
+        streamWriteFloat32(streamId, (self.heatStress  and self.heatStress[fid])  or 0.0)
+        streamWriteFloat32(streamId, (self.frostStress and self.frostStress[fid]) or 0.0)
     end
 end
 
@@ -98,6 +104,8 @@ function CropStressMoistureInitEvent:readStream(streamId, connection)
     local count = streamReadUInt16(streamId)
     self.fieldData   = {}
     self.fieldStress = {}
+    self.heatStress  = {}
+    self.frostStress = {}
     for _ = 1, count do
         local fid      = streamReadUInt16(streamId)
         local moisture = streamReadFloat32(streamId)
@@ -107,9 +115,13 @@ function CropStressMoistureInitEvent:readStream(streamId, connection)
         local point    = fromWire(streamReadFloat32(streamId))
         local deep     = streamReadBool(streamId)
         local de       = fromWire(streamReadFloat32(streamId))
+        local heat     = streamReadFloat32(streamId)
+        local frost    = streamReadFloat32(streamId)
         self.fieldData[fid]   = { moisture = moisture, lowerMm = lowerMm, lastKs = ks,
                                   stressPoint = point, rootDeep = deep == true, evapDepl = de }
         self.fieldStress[fid] = stress
+        self.heatStress[fid]  = heat
+        self.frostStress[fid] = frost
     end
     self:run(connection)
 end
@@ -158,6 +170,11 @@ function CropStressMoistureInitEvent:run(connection)
             CropStressMoistureInitEvent.applyFieldWater(mgr.soilSystem.fieldData[fid], entry)
         end
         mgr.stressModifier.fieldStress[fid] = self.fieldStress[fid] or 0.0
+        -- #248: the host's heat and frost (0 clears the client value).
+        if type(mgr.stressModifier.setSyncedTemperatureStress) == "function" then
+            mgr.stressModifier:setSyncedTemperatureStress(fid,
+                self.heatStress and self.heatStress[fid], self.frostStress and self.frostStress[fid])
+        end
         applied = applied + 1
     end
 
