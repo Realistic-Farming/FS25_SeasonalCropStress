@@ -28,13 +28,13 @@ local function report(n, p, k, scope)
            nutrients = { N = n, P = p, K = k } }
 end
 
---- One production hour on one wheat field at stage 4, moisture 0.20 (below wheat's
+--- One production hour on one wheat field at stage 6 (heading, in its window since #251), moisture 0.20 (below wheat's
 --- critical 0.35, inside the drought extreme). Returns the stress it accrued.
 local function hour(rel, legacyStatus)
   local manager = { debugMode = false, fieldById = {} }
   local m = CropStressModifier.new(manager)
   m:initialize()
-  manager.fieldById[7] = { fieldState = { fruitTypeIndex = 1, growthState = 4 } }
+  manager.fieldById[7] = { fieldState = { fruitTypeIndex = 1, growthState = 6 } }
   manager.soilSystem = { fieldData = { [7] = { moisture = 0.20 } } }
   local soil = {
     getFieldInfo = function() return {
@@ -83,7 +83,7 @@ T.near("R12 legacy three Poor still keeps 0.70", legacyPoor / ideal, 1 / 0.70, 1
 
 -- Soil absent: neutral base
 do
-  local manager = { debugMode = false, fieldById = { [7] = { fieldState = { fruitTypeIndex = 1, growthState = 4 } } } }
+  local manager = { debugMode = false, fieldById = { [7] = { fieldState = { fruitTypeIndex = 1, growthState = 6 } } } }
   local m = CropStressModifier.new(manager)
   m:initialize()
   manager.soilSystem = { fieldData = { [7] = { moisture = 0.20 } } }
