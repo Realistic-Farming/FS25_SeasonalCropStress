@@ -768,13 +768,13 @@ group("O restart and ownership", function()
     mod = ownedMod()
     tempHour(mod, field(1, 7), 1, DRY, 36)
     T.near("O3 NAMED: NPC land at wheat flowering in 36 C takes heat", heat(mod, 1) or -1, CropStressModifier.HEAT_STRESS_RATE or 0, 1e-12)
-    -- wheat's drought window is stages 3 to 5 (stage 7 is outside it): dry ground at stage 4
+    -- wheat's drought window is stages 5 to 7 (#251): dry ground at stage 6
     mod = ownedMod()
-    tempHour(mod, field(1, 4), 1, DRY, 20)
+    tempHour(mod, field(1, 6), 1, DRY, 20)
     T.near("O3 and takes no drought stress on dry ground in the drought window", mod:getStress(1), 0, 1e-12)
     owner[1] = true
     mod = ownedMod()
-    tempHour(mod, field(1, 4), 1, DRY, 20)
+    tempHour(mod, field(1, 6), 1, DRY, 20)
     T.ok("O3 control: the same dry hour on owned land takes drought", mod:getStress(1) > 0, "drought " .. tostring(mod:getStress(1)))
 
     -- O4: land that is not owned clears a held drought value but keeps heat and frost
