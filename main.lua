@@ -64,6 +64,8 @@ source(modDir .. "src/SoilMoistureSpread.lua")
 -- RSF-F247: the parcel probe, fill, ground check and member anchor (adds methods
 -- to SoilMoistureSystem, so it loads right after it).
 source(modDir .. "src/SoilMoistureGround.lua")
+-- #248: growth-stage spans by state name (heat and frost stages read them).
+source(modDir .. "src/utils/GrowthStageSpans.lua")
 source(modDir .. "src/CropStressModifier.lua")
 source(modDir .. "src/IrrigationManager.lua")
 -- SCS-042 one-hop runoff: after IrrigationManager, before CropStressManager, which
