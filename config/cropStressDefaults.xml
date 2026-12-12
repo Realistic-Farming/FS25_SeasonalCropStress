@@ -65,26 +65,30 @@
     <!--
         Crop-specific stress windows.
         stages: growth stages where moisture deficit causes stress (comma-separated).
+        span (in src/CropStressModifier.lua, #251): for most crops the window is a range of growth-state
+            names, resolved to the numbers of the loaded fruit type; stages then holds the numbers it gives
+            on the base-game tables, and is used only when a map does not define those names.
+        This file is documentation: the mod reads CROP_WINDOWS in src/CropStressModifier.lua.
         criticalMoisture: moisture fraction below which stress accumulates.
         stressRatePerHour: stress accumulated per hour of deficit (0.0-1.0 scale).
     -->
     <cropStressWindows>
         <!-- Base game crops -->
-        <crop name="wheat"      stages="3,4,5"   criticalMoisture="0.35" stressRatePerHour="0.003"/>
-        <crop name="barley"     stages="3,4,5"   criticalMoisture="0.30" stressRatePerHour="0.003"/>
+        <crop name="wheat"      stages="5,6,7"   criticalMoisture="0.35" stressRatePerHour="0.003"/>
+        <crop name="barley"     stages="5,6,7"   criticalMoisture="0.30" stressRatePerHour="0.003"/>
         <crop name="maize"      stages="4,5"     criticalMoisture="0.40" stressRatePerHour="0.006"/>
-        <crop name="canola"     stages="2,3"     criticalMoisture="0.45" stressRatePerHour="0.005"/>
-        <crop name="sunflower"  stages="3,4,5"   criticalMoisture="0.30" stressRatePerHour="0.002"/>
-        <crop name="soybean"    stages="4,5"     criticalMoisture="0.40" stressRatePerHour="0.004"/>
+        <crop name="canola"     stages="6,7,8"   criticalMoisture="0.45" stressRatePerHour="0.005"/>
+        <crop name="sunflower"  stages="5,6,7"   criticalMoisture="0.30" stressRatePerHour="0.002"/>
+        <crop name="soybean"    stages="4,5,6"   criticalMoisture="0.40" stressRatePerHour="0.004"/>
         <crop name="sugarbeet"  stages="2,3,4"   criticalMoisture="0.50" stressRatePerHour="0.005"/>
-        <crop name="potato"     stages="2,3,4"   criticalMoisture="0.55" stressRatePerHour="0.006"/>
+        <crop name="potato"     stages="4,5"     criticalMoisture="0.55" stressRatePerHour="0.006"/>
         <!-- Small grains -->
-        <crop name="oat"        stages="3,4,5"   criticalMoisture="0.30" stressRatePerHour="0.003"/>
-        <crop name="rye"        stages="3,4,5"   criticalMoisture="0.25" stressRatePerHour="0.002"/>
-        <crop name="spelt"      stages="3,4,5"   criticalMoisture="0.35" stressRatePerHour="0.003"/>
-        <crop name="triticale"  stages="3,4,5"   criticalMoisture="0.30" stressRatePerHour="0.003"/>
+        <crop name="oat"        stages="3,4"     criticalMoisture="0.30" stressRatePerHour="0.003"/>
+        <crop name="rye"        stages="5,6,7"   criticalMoisture="0.25" stressRatePerHour="0.002"/>
+        <crop name="spelt"      stages="5,6,7"   criticalMoisture="0.35" stressRatePerHour="0.003"/>
+        <crop name="triticale"  stages="5,6,7"   criticalMoisture="0.30" stressRatePerHour="0.003"/>
         <!-- Drought-tolerant row crops -->
-        <crop name="sorghum"    stages="3,4,5"   criticalMoisture="0.25" stressRatePerHour="0.002"/>
+        <crop name="sorghum"    stages="3,4"     criticalMoisture="0.25" stressRatePerHour="0.002"/>
         <crop name="millet"     stages="3,4,5"   criticalMoisture="0.25" stressRatePerHour="0.002"/>
         <!-- High-water row crops -->
         <crop name="rice"       stages="3,4,5"   criticalMoisture="0.70" stressRatePerHour="0.008"/>
