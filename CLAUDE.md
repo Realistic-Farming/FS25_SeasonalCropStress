@@ -224,6 +224,7 @@ Hooks into FS25 lifecycle via `Utils.appendedFunction`:
 | `FSCareerMissionInfo.saveToXMLFile` | Save moisture/stress/schedule state |
 | `Mission00.onStartMission` | Load saved state |
 | `Mower.onStartWorkAreaProcessing` / `onEndWorkAreaProcessing`, `FSDensityMapUtil.updateMowerArea`, `g_currentMission.getHarvestScaleMultiplier` | Drought loss on mowed grass (#262): installed at every `Mission00.onStartMission`, see `CropStressModifier.installMowerHook` |
+| `FSDensityMapUtil.updateMulcherArea` | Marks mulched grass cells for a field mowed in parts (#262, `ForageLedger`), marking only |
 | `FSBaseMission.sendInitialClientState` | Multiplayer initial sync |
 | `Cutter.processCutterArea` (class, vehicle types, instances, and the stored `workArea.processingFunction` of each cutter work area) | Scale the grain of each cut pass by the stress keep factor (`installHarvestHook`, at `Mission00.onStartMission`) |
 
