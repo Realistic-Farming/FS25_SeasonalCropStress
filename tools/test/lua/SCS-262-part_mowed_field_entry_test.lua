@@ -198,6 +198,8 @@ end
 -- ---- main.lua's entry ---------------------------------------------------------------
 local mission = setmetatable(g_currentMission, MissionClass)
 mission.environment.currentHour = 8
+-- SCS-T2: the rows pin per-hour numbers; at the anchor month length the season scale is 1.
+mission.environment.daysPerPeriod = CropStressModifier.DROUGHT_ANCHOR_DAYS
 mission.settingsHub = { registerModule = function() return true end }
 mission.missionDynamicInfo = mission.missionDynamicInfo or { isMultiplayer = false }
 g_settingsHub = nil
