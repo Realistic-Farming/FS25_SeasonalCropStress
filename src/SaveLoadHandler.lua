@@ -326,6 +326,14 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
             setFloat(key .. "#tp", tp)
             setFloat(key .. "#d", d)
             if forced then setBool(key .. "#forced", true) end
+
+            -- #248: written only when above zero; a missing attribute loads as 0.
+            local sm = self.manager.stressModifier
+            if type(sm.getHeatStress) == "function" and type(sm.getFrostStress) == "function" then
+                local heat, frost = sm:getHeatStress(fieldId), sm:getFrostStress(fieldId)
+                if heat  > 0 then setFloat(key .. "#heatStress",  heat)  end
+                if frost > 0 then setFloat(key .. "#frostStress", frost) end
+            end
             setString(key .. "#soilType", data.soilType or "loamy")
             -- SCS-018 3.8: packed cell leaf per field (nil when no cells exist).
             if soilSystem.packCells ~= nil then
@@ -589,6 +597,8 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
             tp         = (hasKey(key .. "#tp") ~= false) and getFloat(key .. "#tp", nil) or nil,   -- part D
             d          = (hasKey(key .. "#d") ~= false) and getFloat(key .. "#d", nil) or nil,
             forced     = getBool(key .. "#forced", false) == true or nil,
+            heatStress  = getFloat(key .. "#heatStress",  0.0),
+            frostStress = getFloat(key .. "#frostStress", 0.0),
             soilType   = getString(key .. "#soilType", nil),
             cells      = getString(key .. "#cells", nil),
             background = (hasKey(key .. "#background") == true) and getFloat(key .. "#background", nil) or nil,
@@ -731,6 +741,13 @@ function SaveLoadHandler:buildStateTable()
                 local forced
                 entry.tp, entry.d, forced = SaveLoadHandler.droughtRow(stressModifier, fieldId)
                 if forced then entry.forced = true end
+            end
+            -- #248: heat and frost ride the ledger mirror, only when above zero.
+            if stressModifier ~= nil and type(stressModifier.getHeatStress) == "function"
+               and type(stressModifier.getFrostStress) == "function" then
+                local heat, frost = stressModifier:getHeatStress(fieldId), stressModifier:getFrostStress(fieldId)
+                if heat  > 0 then entry.heatStress  = heat  end
+                if frost > 0 then entry.frostStress = frost end
             end
             -- SCS-039 v2.1 (SDS 3.5): carry the field-wide pending sub-step
             -- remainder on the ledger table mirror (own-XML writes it too).
@@ -1775,6 +1792,13 @@ function SaveLoadHandler:restoreMissionWater(ctx)
                 if SaveLoadHandler.restoreDroughtRow(stressModifier, fieldId, f, mmSave) then
                     result.droughtSeeded = (result.droughtSeeded or 0) + 1
                 end
+            end
+            -- #248: a save from before heat and frost has no value: 0.
+            if stressModifier ~= nil and stressModifier.heatStress ~= nil then
+                local heat  = clamp01(tonumber(f.heatStress)  or 0.0)
+                local frost = clamp01(tonumber(f.frostStress) or 0.0)
+                stressModifier.heatStress[fieldId]  = heat  > 0 and heat  or nil
+                stressModifier.frostStress[fieldId] = frost > 0 and frost or nil
             end
             if f.soilType ~= nil and SoilMoistureSystem ~= nil and SoilMoistureSystem.SOIL_PARAMS ~= nil
                and SoilMoistureSystem.SOIL_PARAMS[f.soilType] ~= nil then
