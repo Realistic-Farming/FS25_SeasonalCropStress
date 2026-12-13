@@ -67,6 +67,7 @@ source(modDir .. "src/SoilMoistureGround.lua")
 -- #248 and #251: growth-stage spans by state name (heat and frost stages and the drought windows read them).
 source(modDir .. "src/utils/GrowthStageSpans.lua")
 source(modDir .. "src/CropStressModifier.lua")
+source(modDir .. "src/ForageLedger.lua")        -- #262: a forage field mowed in parts
 source(modDir .. "src/IrrigationManager.lua")
 -- SCS-042 one-hop runoff: after IrrigationManager, before CropStressManager, which
 -- constructs it beside the moisture owner.
