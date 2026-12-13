@@ -51,7 +51,7 @@ FILES = {
 # (id, what it does, file key, [(needle, replacement, exact count), ...])
 MUTATIONS = [
     ('M1', 'the scale is not applied', 'CSM',
-     [('        stressIncrease = stressIncrease * seasonScale\n', '', 1)]),
+     [('    stressIncrease = stressIncrease * self:getSeasonScale()\n', '', 1)]),
     ('M2', 'the scale is inverted (dpp / anchor)', 'CSM',
      [('    return CropStressModifier.DROUGHT_ANCHOR_DAYS * 24 / periodHours\n', '    return periodHours / (CropStressModifier.DROUGHT_ANCHOR_DAYS * 24)\n', 1)]),
     ('M3', 'anchor 10', 'CSM',
@@ -69,11 +69,12 @@ MUTATIONS = [
     ('M9', 'a failing getGrowthMode counts as paused', 'CSM',
      [('            if ok and mode == GrowthMode.DISABLED then return 0.0 end\n', '            if not ok or mode == GrowthMode.DISABLED then return 0.0 end\n', 1)]),
     ('M10', 'a catch-up tick is not capped at one period', 'CSM',
-     [('        if periodHours ~= nil then hours = math.min(hours, periodHours) end\n', '', 1)]),
+     [('        if periodHours ~= nil then hours = math.min(hours, periodHours) end\n', '', 1),
+      ('    -- SCS-T2: at most one period of hours in one catch-up tick.\n    local periodHours = CropStressModifier.getPeriodHours()\n    if periodHours ~= nil then hours = math.min(hours, periodHours) end\n', '', 1)]),
     ('M11', 'paused growth wipes the stress already built', 'CSM',
-     [('        stressIncrease = stressIncrease * seasonScale\n', '        stressIncrease = stressIncrease * seasonScale\n        if seasonScale == 0 then self.fieldStress[fieldId] = 0 end\n', 1)]),
+     [('    stressIncrease = stressIncrease * self:getSeasonScale()\n', '    local sc = self:getSeasonScale()\n    stressIncrease = stressIncrease * sc\n    if sc == 0 then self.fieldStress[fieldId] = 0 end\n', 1)]),
     ('M12', 'no scale below 30% moisture', 'CSM',
-     [('        stressIncrease = stressIncrease * seasonScale\n', '        if moisture >= CropStressModifier.EXTREME_DROUGHT then stressIncrease = stressIncrease * seasonScale end\n', 1)]),
+     [('    stressIncrease = stressIncrease * self:getSeasonScale()\n', '    if moisture >= CropStressModifier.EXTREME_DROUGHT then stressIncrease = stressIncrease * self:getSeasonScale() end\n', 1)]),
 ]
 
 
