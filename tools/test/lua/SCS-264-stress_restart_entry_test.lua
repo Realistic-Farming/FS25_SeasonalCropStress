@@ -307,10 +307,10 @@ group("G withered then sown", function()
     T.eq("G maize sown again at 1 after the withered state: stress 0", S(m), 0)
 
     local w = fresh()
-    sow(WHEAT, 3); hours(w, 10, LOW)
-    sow(WHEAT, 4); hours(w, 10, LOW)
+    sow(WHEAT, 5); hours(w, 10, LOW)
+    sow(WHEAT, 6); hours(w, 10, LOW)
     local ws = S(w)
-    T.ok("G wheat stress built (window 3 to 5)", ws > 0.03, tostring(ws))
+    T.ok("G wheat stress built (window 5 to 7, #251)", ws > 0.03, tostring(ws))
     sow(WHEAT, 9); hour(w, LOW)
     T.eq("G the wheat dies (witheredState 9): stress kept", S(w), ws)
     sow(WHEAT, 1); hour(w, LOW)
@@ -348,15 +348,15 @@ group("I crop change", function()
     T.ok("I the stubble keeps it", S(m) > 0.05, tostring(S(m)))
     sow(WHEAT, 1); hour(m, LOW)
     T.eq("I1 wheat sown on the maize stubble: stress 0", S(m), 0)
-    -- wheat window 3 to 5: 0.003 * (0.35 - 0.15) / 0.35, over 0.75, = 0.0022857 an hour
+    -- wheat window 5 to 7 (#251): 0.003 * (0.35 - 0.15) / 0.35, over 0.75, = 0.0022857 an hour
     local per = 0.003 * (0.20 / 0.35) / 0.75
-    sow(WHEAT, 3)
+    sow(WHEAT, 5)
     local last = 0
     for i = 1, 6 do
         hour(m, LOW)
         T.ok("I1 wheat hour " .. i .. ": stress grows, no second reset", S(m) > last, tostring(S(m)))
         last = S(m)
-        if i == 3 then sow(WHEAT, 4) end
+        if i == 3 then sow(WHEAT, 6) end
     end
     T.near("I1 six dry wheat hours add exactly six hours of accrual", S(m), 6 * per, 1e-9)
 

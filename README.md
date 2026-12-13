@@ -45,20 +45,31 @@ Every field independently tracks its moisture level (0–100%) driven by real in
 
 ### 🌾 Crop Stress & Yield
 
-Eight crops have critical growth windows where water is essential. Let them dry out and pay at harvest.
+Each crop in the table has a critical growth window where water is essential. For most crops it runs from stem extension (or bud, or tuber start) to the end of grain, seed or tuber fill. Let them dry out and pay at harvest.
 
-| Crop | Critical Window | Moisture Threshold |
+| Crop | Critical Window (growth stages) | Moisture Threshold |
 |---|---|---|
-| 🌾 Wheat | Heading (Stage 3–4) | 35% |
-| 🌾 Barley | Heading (Stage 3–4) | 30% |
-| 🌽 Corn | Pollination (Stage 4–5) | 40% |
-| 🌼 Canola | Flowering (Stage 2–3) | 45% |
-| 🌻 Sunflower | Head fill (Stage 3–4) | 30% |
-| 🫘 Soybeans | Pod fill (Stage 3–4) | 40% |
-| 🟣 Sugar Beet | Bulking (Stage 2–4) | 50% |
-| 🥔 Potato | Tuber fill (Stage 2–4) | 55% |
+| 🌾 Wheat | Stem extension to grain fill (green middle 2 to green big 2) | 35% |
+| 🌾 Barley | Stem extension to grain fill (green middle 2 to green big 2) | 30% |
+| 🌽 Maize | Tasselling and silking (green big to harvest-ready green) | 40% |
+| 🌼 Canola | Bolting to flowering and pod fill (green middle 2 to green big 2) | 45% |
+| 🌻 Sunflower | Bud to seed fill (green middle 2 to green big 2) | 30% |
+| 🫘 Soybean | Flowering to seed fill (green middle 2 to green big 2) | 40% |
+| 🟣 Sugar Beet | Early growth (stages 2 to 4) | 50% |
+| 🥔 Potato | Tuber start and bulking (green middle to green big) | 55% |
 
-Stress accumulates each in-game hour when moisture is below the threshold during a critical window. At harvest, yield is reduced proportionally — up to **60% loss** at maximum stress. Fields with no stress harvest at full yield.
+For the crops above, a crop in its winter state or its ripe (harvest-ready) state takes no drought stress. Maize can be chopped for silage at harvest-ready green, which is still inside its window (silking). Stress accumulates each in-game hour when moisture is below the threshold during a critical window. At harvest, yield is reduced proportionally: by default up to **30% loss** at maximum stress (the Max Yield Loss setting goes up to 75%). Fields with no stress harvest at full yield.
+
+### 🌡️ Heat and Frost
+
+Wheat, barley and maize also take heat and frost stress, next to drought:
+
+- **Heat** builds up at flowering in hot hours. For wheat and barley it starts above 30 °C and gets to the full rate at 34 °C. For maize it starts at 35 °C, at the full rate. When the soil moisture is above the moisture threshold of the crop in the table above, heat builds up at half rate.
+- **Frost** builds up when the temperature stays at or below the frost threshold of the current growth stage for 2 hours in a row. The first cold hour costs nothing. The thresholds go from -11 °C (wheat and barley at tillering) to -2 °C (the later stages of wheat and barley, and all of the maize stages that take frost). The other stages take no frost stress.
+- When the game gives no temperature reading, no heat or frost stress builds up. A tick that covers more than one game hour (a time skip) counts as one observed hour, and sleeping still ticks hour by hour, so heat and frost build up during sleep.
+- Each of heat and frost costs at most 30% of the yield. At harvest, the three stresses multiply, and **Max Yield Loss** caps the combined loss.
+
+Other crops take no heat or frost stress. On a map that gives a crop other growth-stage names, that crop can take less heat or frost stress, or none.
 
 ### 💦 Irrigation Infrastructure
 
@@ -107,7 +118,7 @@ Open via **ESC → Settings → Game Settings → Seasonal Crop Stress**.
 | **Enable mod** | On / Off | Stops simulation and hides HUD when disabled |
 | **Difficulty** | Easy / Normal / Hard | Scales stress rate and evaporation speed |
 | **Evaporation Rate** | Slow / Normal / Fast | Fine-tune independently of difficulty |
-| **Max Yield Loss** | 30% / 45% / 60% / 75% | Cap how much drought can hurt your harvest |
+| **Max Yield Loss** | 30% / 45% / 60% / 75% | Cap the combined harvest loss from drought, heat and frost |
 | **Critical Threshold** | 15% / 25% / 35% | Moisture level that triggers stress accumulation |
 | **Irrigation Costs** | On / Off | Enable or disable hourly running costs |
 | **Crop Alerts** | On / Off | Toggle the alert system entirely |
@@ -191,7 +202,7 @@ Open the developer console with the **`~`** key:
 | `csStatus` | — | System overview: fields, moisture, stress totals |
 | `csSetMoisture` | `<fieldId> <0-1>` | Manually set a field's moisture level |
 | `csForceStress` | `<fieldId>` | Force maximum stress on a field |
-| `csSimulateHeat` | `[days]` | Simulate N days of extreme heat (no rain) |
+| `csSimulateHeat` | `[days]` | Simulate N days of extreme heat (38 °C, no rain). It also builds heat stress on wheat, barley and maize at flowering, if the game has a real temperature reading |
 | `csDebugLog` | — | Toggle verbose debug logging to `log.txt` |
 
 ---
