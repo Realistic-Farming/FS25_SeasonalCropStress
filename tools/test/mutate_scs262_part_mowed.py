@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """#262 part-mowed field: each part keeps its own drought stress: does the bar catch the wrong fixes?
 
-34 mutants, each a plausible wrong version, and each must send SCS-262-part_mowed_field_entry_test.lua RED:
+35 mutants, each a plausible wrong version, and each must send SCS-262-part_mowed_field_entry_test.lua RED:
 
   M1  no ledger (the mower hook alone)                            order (ii), whole-field display, regrowth charges
   M2  charge the centre cell's own cohort always (no prior)       PM16, PM22
@@ -138,6 +138,8 @@ MUTATIONS = [
      [('    if mgr.isFarmlandPlayerOwned ~= nil\n       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil\n       and not mgr.isFarmlandPlayerOwned(fieldId) then\n        return 1, "mission or NPC land, no loss", fieldId\n', '    if false then\n        return 1, "mission or NPC land, no loss", fieldId\n', 1)]),
     ('M33', "a part's heat and frost are lost on its cut (drought only)", 'CSM',
      [('        * (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS)', '        * (droughtStress ~= nil and 1.0 or (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS))', 1)]),
+    ('M35', "merged parts keep the newer standing part's sums, not the older part's", 'FL',
+     [('                        cKeep.tp, cKeep.d, cKeep.forced = a.tp, a.d, forced\n', '                        cKeep.tp, cKeep.d, cKeep.forced = cKeep.tp, cKeep.d, forced\n', 1)]),
 ]
 
 

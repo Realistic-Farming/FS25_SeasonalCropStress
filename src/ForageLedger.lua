@@ -649,6 +649,14 @@ function ForageLedger.processHour(sm, field, fieldId, hours)
                 if a ~= nil and b ~= nil and a.lgs ~= nil and a.lgs == b.lgs and math.abs(stressOf(sm, a) - stressOf(sm, b)) <= ForageLedger.MERGE_EPS then
                     local keep, drop = L.order[i], L.order[j]
                     if drop == L.s0 then keep, drop = drop, keep end
+                    -- The merged part keeps the OLDER part's sums (a, order i), also when the
+                    -- standing part S0, which stays the identity of the merged part, is the
+                    -- newer one. A forced flag of either part stays.
+                    local cKeep = L.cohorts[keep]
+                    do
+                        local forced = a.forced or b.forced
+                        cKeep.tp, cKeep.d, cKeep.forced = a.tp, a.d, forced
+                    end
                     foldInto(L, drop, keep)
                     merged = true
                     break

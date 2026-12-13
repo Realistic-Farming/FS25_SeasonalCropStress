@@ -642,6 +642,35 @@ group("PM27 a part cut by a machine the ledger does not see regrows and starts i
     T.near("PM27 and the field shows 0", sm:getStress(7), 0, 1e-9)
 end)
 
+group("PM28 parts that merge keep the older part's sums, also when the standing part is the newer one", function()
+    freshField(0.6)
+    drive(0, 30, 0, 40)                -- C1 in step p
+    growthStep(); hour(0.50, 1)        -- C1 at 2
+    drive(30, 60, 0, 40)               -- C2 in step p+1
+    growthStep(); hour(0.50, 1)
+    growthStep(); hour(0.50, 1)
+    growthStep(); hour(0.50, 1)        -- C1 and C2 merged: S0 and one regrown part, both at 4
+    local L = ForageLedger.get(sm, 7)
+    T.eq("PM28 two parts", #L.order, 2)
+    -- Put S0 second in the order and give both parts one stress (0.2) with different water
+    -- totals: the older part tp 100, the standing part tp 200.
+    local older = L.order[1] == L.s0 and L.order[2] or L.order[1]
+    L.order = { older, L.s0 }
+    local cs, co = L.cohorts[L.s0], L.cohorts[older]
+    co.tp, co.d, co.forced = 100, 6, nil
+    cs.tp, cs.d, cs.forced = 200, 12, nil
+    hour(0.50, 1)                      -- one wet hour (state 4 is outside the window: no addition)
+    L = ForageLedger.get(sm, 7)
+    local tp
+    if L == nil then
+        tp = sm.sumTp[7]
+    else
+        T.eq("PM28 one part is left", #L.order, 1)
+        tp = L.cohorts[L.order[1]].tp
+    end
+    T.near("PM28 the merged part has the older part's total (100), not the standing part's (200)", tp, 100, 1.5)
+end)
+
 group("LG4 the parts' sums are kept when the land has no owner and comes back (part D)", function()
     -- Part D keeps the sums of land with no owning farm running (a field sold in a drought and
     -- bought back carries its loss). A field mowed in parts that loses its owner drops its
