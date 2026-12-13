@@ -323,3 +323,9 @@
 - [x] Bar 120, battery 23 of 23, full suite 4350 assertions green. A client does not overwrite the synced field value (code review).
 - [~] Owed: multiplayer; the 2 m map; in game, see the PR body.
 - [ ] Known and unchanged: `materialiseRelief` run after water landed overwrites existing cells and counts them twice (it runs once before any water in normal play).
+
+## 2026-12-12: one crop read per field per hour (perf)
+
+- [x] `CropStressModifier.beginCropReadScope`, `endCropReadScope`; `readFieldCrop` keeps a successful read per field while a scope of the same engine frame is open.
+- [x] Bar `SCS-perf-hourly_crop_read_entry_test.lua` (20 fields through the manager's hourly tick: engine reads counted, 60 on development, 20 here); battery `mutate_scs_perf_hourly_crop_read.py`. `SCS-191-heat_admin_request_spec_test.lua` loads the real modifier class.
+- [~] Owed: multiplayer; other maps.

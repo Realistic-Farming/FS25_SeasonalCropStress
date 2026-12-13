@@ -325,3 +325,8 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-282-field_background_entry_test.lua`, 120 assertions (on development it fails 55 rows, and all six cases of the issue table); battery `tools/test/mutate_scs282_field_background.py`, 23 of 23 killed; full suite 4350 assertions, 0 failed, 97 files.
 - [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
 - [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
+
+## 2026-12-12: one crop read per field per hour (perf)
+
+- [x] The hourly tick read each field's crop from the ground up to three times in the same frame (soil moisture, drought stress, heat and frost). `CropStressManager:onHourlyTick` now opens a read scope around the two hours and each field is read once; outside the tick every read goes to the ground as before. A scope left open by an error ends with its frame.
+- [~] Not covered: multiplayer, other maps.
