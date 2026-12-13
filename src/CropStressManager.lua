@@ -1296,7 +1296,10 @@ end
 -- folds drought, heat and frost (CropStressModifier:getYieldKeepFactor).
 -- This is the single number a cross-mod consumer needs to reason about SCS's share
 -- of the final yield, and it is derived from the same stress + maxYieldLoss the
--- CropStressModifier harvest hook uses, so the two can never disagree.
+-- CropStressModifier harvest hook uses. Exception (#262): on a forage field mowed in parts,
+-- fieldStress is the shown value of the parts that are ready to cut, while each cut is
+-- charged the stress of the part it cuts (ForageLedger.beforeCut). So a cut there can
+-- differ from this factor.
 --
 -- Promoted deliberately rather than leaving consumers to compute stress*maxLoss
 -- themselves: that formula (and the RW stand-down below) must live in ONE place,
@@ -2101,6 +2104,8 @@ function CropStressManager:consoleForceStress(fieldIdStr)
         print("Usage: csForceStress <fieldId>")
         return
     end
+    -- #262: a forced value is the whole field's: a field mowed in parts is one part again.
+    if ForageLedger ~= nil then ForageLedger.clear(self.stressModifier, fieldId) end
     self.stressModifier.fieldStress[fieldId] = 1.0
     print(string.format("Field %d stress forced to maximum (1.0)", fieldId))
 end
