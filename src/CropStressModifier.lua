@@ -271,7 +271,9 @@ function CropStressModifier.readFieldCrop(field)
     local held = scope.reads[field]
     if held ~= nil then return held[1], held[2] end
     local fti, growthState = CropStressModifier._readFieldCropNow(field)
-    if fti ~= nil then scope.reads[field] = { fti, growthState } end   -- an unread point is tried again
+    -- An unread point (nil) is kept too: on a field the engine does not read, every caller of
+    -- the tick would otherwise read it again (36 of 91 fields on the base map).
+    scope.reads[field] = { fti, growthState }
     return fti, growthState
 end
 

@@ -328,5 +328,5 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 
 ## 2026-12-12: one crop read per field per hour (perf)
 
-- [x] The hourly tick read each field's crop from the ground up to three times in the same frame (soil moisture, drought stress, heat and frost). `CropStressManager:onHourlyTick` now opens a read scope around the two hours and each field is read once; outside the tick every read goes to the ground as before. A scope left open by an error ends with its frame.
+- [x] The hourly tick read each field's crop from the ground up to three times in the same frame (soil moisture, drought stress, heat and frost). `CropStressManager:onHourlyTick` now opens a read scope around the two hours and each field is read once, a point the engine cannot read included; outside the tick every read goes to the ground as before. A scope left open by an error ends with its frame.
 - [~] Not covered: multiplayer, other maps.

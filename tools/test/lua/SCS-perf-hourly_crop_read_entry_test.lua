@@ -105,6 +105,13 @@ group("A one read per field per hour", function()
     T.eq("A4 the scope is closed after the tick", CropStressModifier._cropReadScope, nil)
 end)
 
+group("A2 unread fields are read once too", function()
+    for id = 18, 20 do GROUND[key(FIELDS[id].posX, FIELDS[id].posZ)] = nil end   -- the engine cannot read these points
+    local n = tickAll(0.15)
+    T.ok("A2a three unreadable fields: still at most one engine read per field", n <= NFIELDS, tostring(n))
+    for id = 18, 20 do setCrop(FIELDS[id], MAIZE, 4) end
+end)
+
 group("B results are the same as per-read results", function()
     -- The oracle: the two hours the tick runs, called by hand with no scope (every read goes to
     -- the ground), from the same starting moisture and stress.
@@ -162,7 +169,7 @@ group("D the scope", function()
     T.eq("D5 a scope left open does not hold into the next frame", (CropStressModifier.readFieldCrop(f)), MAIZE)
     T.eq("D6 and it is dropped", CropStressModifier._cropReadScope, nil)
     mission.time = nil
-    -- An unread point is not cached.
+    -- An unread point is kept as unread for the scope.
     local bad = { posX = 1e6, posZ = 1e6 }
     CropStressModifier.beginCropReadScope()
     local r1 = CropStressModifier.readFieldCrop(bad)
@@ -170,7 +177,16 @@ group("D the scope", function()
     local r2 = CropStressModifier.readFieldCrop(bad)
     CropStressModifier.endCropReadScope()
     T.eq("D7 a point that could not be read is nil", r1, nil)
-    T.eq("D8 and is tried again inside the scope: the retry sees the ground", r2, SOY)
+    T.eq("D8 and inside the scope it stays unread (kept, not read again)", r2, nil)
+    T.eq("D8b after the scope the ground is read again", (CropStressModifier.readFieldCrop(bad)), SOY)
+    T.eq("D8c an unread point costs one engine read per scope", (function()
+        GROUND[key(1e6, 1e6)] = nil
+        UPDATES = 0
+        CropStressModifier.beginCropReadScope()
+        CropStressModifier.readFieldCrop(bad); CropStressModifier.readFieldCrop(bad); CropStressModifier.readFieldCrop(bad)
+        CropStressModifier.endCropReadScope()
+        return UPDATES
+    end)(), 1)
     -- A scope opened again without an end starts clean.
     setCrop(f, MAIZE, 4)
     CropStressModifier.beginCropReadScope()
