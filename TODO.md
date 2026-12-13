@@ -323,3 +323,8 @@
 - [x] Bar 120, battery 23 of 23, full suite 4350 assertions green. A client does not overwrite the synced field value (code review).
 - [~] Owed: multiplayer; the 2 m map; in game, see the PR body.
 - [ ] Known and unchanged: `materialiseRelief` run after water landed overwrites existing cells and counts them twice (it runs once before any water in normal play).
+
+## 2026-12-12: config/cropStressDefaults.xml marked as documentation
+
+- [x] Header of `config/cropStressDefaults.xml` corrected: documentation only, not loaded.
+- [ ] Refresh or delete the file once #293 has merged (it edits the crop-window table in the same file).
