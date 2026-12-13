@@ -323,3 +323,11 @@
 - [x] Bar 120, battery 23 of 23, full suite 4350 assertions green. A client does not overwrite the synced field value (code review).
 - [~] Owed: multiplayer; the 2 m map; in game, see the PR body.
 - [ ] Known and unchanged: `materialiseRelief` run after water landed overwrites existing cells and counts them twice (it runs once before any water in normal play).
+
+## 2026-12-13: irrigation dialog Performance labels
+
+- [x] `gui/IrrigationScheduleDialog.xml`: the label cells of flow rate, efficiency and cost removed; the value cells at 0 px (380 px wide) and 390 px (370 px wide).
+- [x] `tools/test/irrigation-performance-labels.mjs` (new, in `npm run all`), 203 of 203; battery 15 of 15 killed.
+- [~] Owed: read the Performance block on a screen, on a real drip and a real pivot system (TESTING row in the PR). The automated in-game A/B reads the cells, not the picture.
+- [ ] The cost text has a fixed "$" in most languages (`cs_irr_cost_value`); it should use the game's money format. Its own item.
+- [ ] The keys `cs_irr_flow_rate`, `cs_irr_efficiency` and `cs_irr_cost` are no longer read; they stay in the translation files.

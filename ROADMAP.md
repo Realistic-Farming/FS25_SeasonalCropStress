@@ -325,3 +325,11 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-282-field_background_entry_test.lua`, 120 assertions (on development it fails 55 rows, and all six cases of the issue table); battery `tools/test/mutate_scs282_field_background.py`, 23 of 23 killed; full suite 4350 assertions, 0 failed, 97 files.
 - [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
 - [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
+
+## 2026-12-13: the irrigation dialog names each Performance figure one time
+
+- [x] The Performance block of the irrigation schedule dialog read "Flow Rate  Flow Rate: 0.040/hr", "Efficiency  Efficiency: 80%" and "Est. Cost  Est. Cost: $12/hr": a label cell stood before each value cell, and the value text carries its own label in all 26 languages. The three label cells are gone; each value cell takes its label's column and the column's width, so long translations (Danish "Estimerede omkostninger: ...") fit (estimate).
+- [x] No translation changed. The hidden wear row is unchanged.
+- [x] Tests: new bar `tools/test/irrigation-performance-labels.mjs` (it runs the real dialog code through onOpen against the real XML and translation files), 203 of 203 (development fails 83 rows, 78 of them a figure named twice: 26 languages x 3 figures); battery `tools/test/mutate_scs_irrigation_labels.py`, 15 of 15 killed; full suite 4614 assertions, 0 failed, 100 files.
+- [x] In game: an automated A/B opens the dialog through the mod's own entry on a test system and reads the cells the engine built from the XML (result in the PR).
+- [~] Not proved: the layout seen on a screen; the text widths are an estimate, not a font measurement.
