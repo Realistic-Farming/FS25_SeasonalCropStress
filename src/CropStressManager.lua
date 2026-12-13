@@ -1319,7 +1319,10 @@ end
 -- folds drought, heat and frost (CropStressModifier:getYieldKeepFactor).
 -- This is the single number a cross-mod consumer needs to reason about SCS's share
 -- of the final yield, and it is derived from the same stress + maxYieldLoss the
--- CropStressModifier harvest hook uses, so the two can never disagree.
+-- CropStressModifier harvest hook uses. Exception (#262): on a forage field mowed in parts,
+-- fieldStress is the shown value of the parts that are ready to cut, while each cut is
+-- charged the stress of the part it cuts (ForageLedger.beforeCut). So a cut there can
+-- differ from this factor.
 --
 -- Promoted deliberately rather than leaving consumers to compute stress*maxLoss
 -- themselves: that formula (and the RW stand-down below) must live in ONE place,
@@ -1328,13 +1331,15 @@ end
 -- Returns 1.0 (neutral) when there is no stressModifier, or when RW mode is active
 -- -- in RW mode our Cutter.processCutterArea reduction steps aside entirely and
 -- FS25_RealisticWeather owns the yield penalty, so SCS contributes nothing to fold.
-function CropStressManager:getYieldKeepFactor(fieldId)
+--- `droughtStress` (optional, 0..1): the stress of the part of a forage field mowed in parts
+--- that a mower cut takes (#262); consumers pass the field only.
+function CropStressManager:getYieldKeepFactor(fieldId, droughtStress)
     if self:isSwitchedOff() then return nil end   -- [MAINTENANCE row 269]
     local sm = self.stressModifier
     if sm == nil then return 1.0 end
     if sm.rwModeActive then return 1.0 end
     -- #248: drought x heat x frost, the same factor the harvest hook applies.
-    return sm:getYieldKeepFactor(fieldId)
+    return sm:getYieldKeepFactor(fieldId, droughtStress)
 end
 
 -- The drilling-window outlook over the next N in-game days. A THIN published

@@ -335,6 +335,11 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
                 if frost > 0 then setFloat(key .. "#frostStress", frost) end
             end
             setString(key .. "#soilType", data.soilType or "loamy")
+            -- #262: a forage field mowed in parts saves its parts.
+            if ForageLedger ~= nil then
+                local packedLedger = ForageLedger.pack(self.manager.stressModifier, fieldId)
+                if packedLedger ~= nil then setString(key .. "#forageLedger", packedLedger) end
+            end
             -- SCS-018 3.8: packed cell leaf per field (nil when no cells exist).
             if soilSystem.packCells ~= nil then
                 local packed = soilSystem:packCells(fieldId)
@@ -606,6 +611,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
             lowerMm    = getFloat(key .. "#lowerMm", nil),        -- SCS-274
             evapDepl   = getFloat(key .. "#evapDepl", nil),
             bandPending = getString(key .. "#bandPending", nil),
+            forageLedger = getString(key .. "#forageLedger", nil),   -- #262
         }
         i = i + 1
     end
@@ -748,6 +754,10 @@ function SaveLoadHandler:buildStateTable()
                 local heat, frost = stressModifier:getHeatStress(fieldId), stressModifier:getFrostStress(fieldId)
                 if heat  > 0 then entry.heatStress  = heat  end
                 if frost > 0 then entry.frostStress = frost end
+            end
+            -- #262: the parts of a forage field mowed in parts ride the ledger table too.
+            if ForageLedger ~= nil and stressModifier ~= nil then
+                entry.forageLedger = ForageLedger.pack(stressModifier, fieldId)
             end
             -- SCS-039 v2.1 (SDS 3.5): carry the field-wide pending sub-step
             -- remainder on the ledger table mirror (own-XML writes it too).
@@ -1791,6 +1801,15 @@ function SaveLoadHandler:restoreMissionWater(ctx)
                 stressModifier.fieldStress[fieldId] = clamp01(f.stress or 0.0)
                 if SaveLoadHandler.restoreDroughtRow(stressModifier, fieldId, f, mmSave) then
                     result.droughtSeeded = (result.droughtSeeded or 0) + 1
+                end
+                -- #262: the parts of a forage field come from the same selected source as
+                -- its stress. A row with no ledger loads as one part.
+                if ForageLedger ~= nil then
+                    local fieldObj = self.manager.fieldById ~= nil and self.manager.fieldById[fieldId] or nil
+                    ForageLedger.clear(stressModifier, fieldId)
+                    if f.forageLedger ~= nil then
+                        ForageLedger.unpack(stressModifier, fieldId, f.forageLedger, fieldObj)
+                    end
                 end
             end
             -- #248: a save from before heat and frost has no value: 0.
