@@ -324,7 +324,10 @@
 - [~] Owed: multiplayer; the 2 m map; in game, see the PR body.
 - [ ] Known and unchanged: `materialiseRelief` run after water landed overwrites existing cells and counts them twice (it runs once before any water in normal play).
 
-## 2026-12-12: missing translation keys
+## 2026-12-12: config/cropStressDefaults.xml marked as documentation
 
+- [x] Header of `config/cropStressDefaults.xml` corrected: documentation only, not loaded.
+- [ ] Refresh or delete the file once #293 has merged (it edits the crop-window table in the same file).
+## 2026-12-12: missing translation keys
 - [x] Translations: `cs_irr_no_water_source`, `sf_pda_col_weeds`, `sf_pda_col_pests`, `sf_pda_col_disease` added to English; 36 keys (17 files) and 3 keys (8 files) added with the English text. `tools/test/l10n-check.mjs` added to `npm run all`.
 - [ ] Translate the English blocks (marked `English text, not yet translated` at the end of each file).
