@@ -1,4 +1,4 @@
---!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/events/CropStressMoistureInitEvent.lua, src/CropStressManager.lua, src/settings/CropStressSettingsPanel.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/CropStressModifier.lua, src/events/CropStressMoistureInitEvent.lua, src/CropStressManager.lua, src/settings/CropStressSettingsPanel.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua
 -- SCS #191 follow-up (Design d3c0626, Bob intake 82af751): a client admin's Simulate
 -- Heat Wave sends CropStressHeatRequestEvent; the server re-checks master-user rights
 -- itself, validates days, runs the host simulation, pushes the result to clients and

@@ -42,6 +42,7 @@
     <text name="cs_irr_wear"           text="Wear Level"/>
     <text name="cs_irr_covered_fields" text="Covered Fields"/>
     <text name="cs_irr_irrigate_now"   text="Irrigate Now"/>
+    <text name="cs_irr_no_water_source" text="No water source connected."/>
     <text name="cs_irr_save_schedule"  text="Save Schedule"/>
     <text name="cs_irr_pivot"          text="Center Pivot"/>
     <text name="cs_irr_drip"           text="Drip Line"/>
@@ -346,6 +347,9 @@
     <text name="rf_pda_col_area" text="Area"/>
     <text name="sf_pda_col_status" text="Status"/>
     <text name="rf_pda_col_fert" text="Fertilizer"/>
+    <text name="sf_pda_col_weeds" text="Weeds"/>
+    <text name="sf_pda_col_pests" text="Pests"/>
+    <text name="sf_pda_col_disease" text="Disease"/>
     <text name="sf_pda_no_fields" text="No field data recorded yet."/>
     <text name="rf_pda_section_treatment" text="Treatment"/>
     <text name="rf_pda_treat_products" text="Products"/>
