@@ -326,8 +326,11 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
 - [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
 
-## 2026-12-12: config/cropStressDefaults.xml marked as documentation
+## 2026-12-12: one crop read per field per hour (perf)
 
+- [x] The hourly tick read each field's crop from the ground up to three times in the same frame (soil moisture, drought stress, heat and frost). `CropStressManager:onHourlyTick` now opens a read scope around the two hours and each field is read once, a point the engine cannot read included; outside the tick every read goes to the ground as before. A scope left open by an error ends with its frame.
+- [~] Not covered: multiplayer, other maps.
+## 2026-12-12: config/cropStressDefaults.xml marked as documentation
 - [x] `config/cropStressDefaults.xml` is not loaded by anything (no script, modDesc.xml entry or build step reads it; `git grep cropStressDefaults` finds only comments). Its header said it was the mod's read-only default configuration and that player preferences are saved to `cropStressConfig.xml`, which no code writes (the mod saves to `cropStressData.xml`). The header now says it is documentation only and names the files that hold the running values. The file is kept, not deleted: `CropStressModifier.lua`, `TODO.md` and the SCS-T1 mutation script refer to it as the documentation table, and the open water-model PR #293 edits it.
 - [~] No code runs differently (comment-only change in an XML file); not tested in game.
 - [ ] The simulation, HUD, difficulty, alerts, soil type and season sections of the file are older than the constants in `src/`; refreshing or removing them is a separate item.

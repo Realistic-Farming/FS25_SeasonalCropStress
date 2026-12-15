@@ -324,8 +324,12 @@
 - [~] Owed: multiplayer; the 2 m map; in game, see the PR body.
 - [ ] Known and unchanged: `materialiseRelief` run after water landed overwrites existing cells and counts them twice (it runs once before any water in normal play).
 
-## 2026-12-12: config/cropStressDefaults.xml marked as documentation
+## 2026-12-12: one crop read per field per hour (perf)
 
+- [x] `CropStressModifier.beginCropReadScope`, `endCropReadScope`; `readFieldCrop` keeps a successful read per field while a scope of the same engine frame is open.
+- [x] Bar `SCS-perf-hourly_crop_read_entry_test.lua` (20 fields through the manager's hourly tick: engine reads counted, 60 on development, 20 here); battery `mutate_scs_perf_hourly_crop_read.py`. `SCS-191-heat_admin_request_spec_test.lua` loads the real modifier class.
+- [~] Owed: multiplayer; other maps.
+## 2026-12-12: config/cropStressDefaults.xml marked as documentation
 - [x] Header of `config/cropStressDefaults.xml` corrected: documentation only, not loaded.
 - [ ] Refresh or delete the file once #293 has merged (it edits the crop-window table in the same file).
 ## 2026-12-12: missing translation keys
