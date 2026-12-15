@@ -8,7 +8,8 @@
     "syntax": "node syntax-check.mjs",
     "test": "node run-tests.mjs",
     "labels": "node irrigation-performance-labels.mjs",
-    "all": "node syntax-check.mjs && node run-tests.mjs && node irrigation-performance-labels.mjs"
+    "l10n": "node l10n-check.mjs",
+    "all": "node syntax-check.mjs && node l10n-check.mjs && node run-tests.mjs && node irrigation-performance-labels.mjs"
   },
   "devDependencies": {
     "fengari": "^0.1.4",
