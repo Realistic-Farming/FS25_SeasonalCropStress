@@ -473,5 +473,46 @@
     <text name="rf_live_key_unbound" text="未綁定"/>
     <text name="rf_live_key_keyboard_unbound" text="鍵盤未綁定"/>
     <text name="rf_live_key_unavailable" text="無法使用"/>
+    <!-- English text, not yet translated -->
+    <text name="cs_irr_no_water_source" text="No water source connected."/>
+    <text name="rf_pda_side_info_soil" text="Soil Fertilizer&#10;&#10;This table lists every field you own. One row = one field.&#10;&#10;Columns: Field #, Area, N/P/K (% of a healthy target), Status (Good / Fair / Poor), Fertilizer need (short cue for what still looks short).&#10;&#10;Click a row. Treatment (below) is the plan for that field:&#10;- PRODUCT = what to buy (first is preferred; &quot;or ...&quot; is an alternate)&#10;- RATE = amount per area / TOTAL = amount for this field&#10;- Selected names the field; Next (under it) says what to do first&#10;&#10;How to apply: dry goods (urea, MAP, potash, lime) go through a fertilizer spreader; liquids go in a sprayer tank. If pH and nutrients both show, fix lime or gypsum first so nutrients can work. Weed, pest, or disease lines mean spray (or weed mechanically) before you expect a full crop.&#10;&#10;Start with the weakest Status, open Treatment, follow Next, then the rest of the list."/>
+    <text name="sf_pda_col_field" text="Field"/>
+    <text name="rf_pda_col_area" text="Area"/>
+    <text name="sf_pda_col_status" text="Status"/>
+    <text name="rf_pda_col_fert" text="Fertilizer"/>
+    <text name="sf_pda_col_weeds" text="Weeds"/>
+    <text name="sf_pda_col_pests" text="Pests"/>
+    <text name="sf_pda_col_disease" text="Disease"/>
+    <text name="sf_pda_no_fields" text="No field data recorded yet."/>
+    <text name="rf_pda_section_treatment" text="Treatment"/>
+    <text name="rf_pda_treat_products" text="Products"/>
+    <text name="rf_pda_sample_hint" text="Soil sample dates appear here when available."/>
+    <text name="Motorpump" text="Motor pump"/>
+    <text name="warning_RAINSTAR_HOSE_EXTENDED" text="Move the sprinkler cart back to the reel before switching to transport mode."/>
+    <text name="autoReel" text="Automatic reel"/>
+    <text name="rwsm_hoseExtended" text="Hose extended"/>
+    <text name="rwsm_hoseOnDrum" text="Hose on reel"/>
+    <text name="input_RWSM53_REEL_TOGGLE" text="Toggle automatic hose retraction"/>
+    <text name="action_RAINSTAR_REEL_START" text="Start automatic hose retraction"/>
+    <text name="action_RAINSTAR_REEL_STOP" text="Stop automatic hose retraction"/>
+    <text name="rwsm_hoseAlmostEmpty" text="Warning: very little hose remains on the reel."/>
+    <text name="status_RAINSTAR_REEL_ACTIVE" text="active"/>
+    <text name="status_RAINSTAR_REEL_COMPLETE_SHUTDOWN" text="Hose fully reeled in - cart locked and motor pump switched off."/>
+    <text name="status_RAINSTAR_REEL_READY" text="ready"/>
+    <text name="warning_RAINSTAR_CART_ATTACHED" text="Detach the tractor from the sprinkler cart before starting retraction."/>
+    <text name="warning_RAINSTAR_HOSE_10M" text="Warning: only 10 m of hose remain on the reel."/>
+    <text name="warning_RAINSTAR_HOSE_30M" text="Warning: only 30 m of hose remain on the reel."/>
+    <text name="warning_RAINSTAR_HOSE_MAX" text="Maximum hose length of 220 m reached."/>
+    <text name="warning_RAINSTAR_HOSE_NOT_EXTENDED" text="The sprinkler cart is already at the reel."/>
+    <text name="warning_RAINSTAR_PUMP_NOT_CONNECTED" text="Connect the motor pump to the Rainstar first."/>
+    <text name="warning_RAINSTAR_PUMP_NOT_RUNNING" text="Start the motor pump before retracting the hose."/>
+    <text name="warning_RAINSTAR_SELECT_WORKMODE" text="Select work mode before starting hose retraction."/>
+    <text name="action_SCS_CONNECT_HOSE" text="Connect hose"/>
+    <text name="action_SCS_DISCONNECT_HOSE" text="Disconnect hose"/>
+    <text name="action_SCS_START_PUMP" text="Start pump"/>
+    <text name="action_SCS_STOP_PUMP" text="Stop pump"/>
+    <text name="scs_playkit_day_teach" text="Tow the reel out on the pull bar, park the cart at the far end, then walk to the pump and start it. Connect the hose at the pump, switch the reel on, and the gun waters as it reels back in. Stop the pump and hitch the bar again to pack up."/>
+    <text name="cs_rainstar_needs_pump" text="Connect the supply hose from the pump and start the pump. This reel runs on pump pressure, not a tractor."/>
+    <text name="cs_playkit_pump_power_teach" text="The pump is the power. Hitch the reel only to tow it: to spray, run the hose from the pump, start the pump, then switch the reel on. Stop the pump or pull the hose and the spray stops."/>
 </texts>
 </l10n>

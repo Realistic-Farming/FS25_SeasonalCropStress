@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     cropStressDefaults.xml
-    Default configuration for FS25_SeasonalCropStress.
-    This file ships with the mod and is read-only.
-    Player preferences are saved to: {savegameDirectory}/cropStressConfig.xml
+    DOCUMENTATION ONLY. The mod does not load this file: no script, modDesc.xml entry or
+    build step reads it, so editing a value here changes nothing in the game. The values
+    that run are the constants in src/ (CropStressModifier.lua CROP_WINDOWS for the crop
+    stress windows, SoilMoistureSystem.lua for the soil moisture model) and the saved
+    settings; some sections below are older than those constants and are kept as a
+    reference table only. The mod saves its settings and state in the
+    savegame's cropStressData.xml (SaveLoadHandler.OWN_FILE), not in a cropStressConfig.xml.
 -->
 <cropStressConfig version="1">
 
