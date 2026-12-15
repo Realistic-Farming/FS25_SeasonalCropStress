@@ -22,6 +22,52 @@ Utils.appendedFunction = Utils.appendedFunction or function(orig, fn)
     end
 end
 
+-- The engine's text cut, copied line for line from dataS utils/Utils.lua:16-33
+-- (engine decompile 2026-12-10). It is Lua in the game, so the copy is the real
+-- logic. Under it are the C functions it calls, which have no Lua source: models.
+--   utf8Strlen(s): the number of UTF-8 characters (LUADOC engine/String).
+--   utf8Substr(s, startIndex, length): startIndex counts from 0, as every base game
+--   caller writes it (Utils.lua:27, PlaceableObjectStorage.lua:799); a nil length
+--   runs to the end.
+--   getTextLineLength(size, s, maxWidth): how many characters from the start fit
+--   in maxWidth, measured with whatever getTextWidth the test defines (the real one
+--   measures the font; a test's getTextWidth is a stated approximation).
+Utils.limitTextToWidth = Utils.limitTextToWidth or function(text, textSize, width, trimFront, trimReplaceText)
+    local replaceTextWidth = getTextWidth(textSize, trimReplaceText)
+    local indexOfFirstCharacter = 1
+    local indexOfLastCharacter = utf8Strlen(text)
+    if 0 <= width then
+        local totalWidth = getTextWidth(textSize, text)
+        if width < totalWidth then
+            if trimFront then
+                indexOfFirstCharacter = getTextLineLength(textSize, text, totalWidth - width + replaceTextWidth)
+                text = trimReplaceText .. utf8Substr(text, indexOfFirstCharacter)
+            else
+                indexOfLastCharacter = getTextLineLength(textSize, text, width - replaceTextWidth)
+                text = utf8Substr(text, 0, indexOfLastCharacter) .. trimReplaceText
+            end
+        end
+    end
+    return text, indexOfFirstCharacter, indexOfLastCharacter
+end
+local function utf8Chars(s)
+    local out = {}
+    for ch in tostring(s or ""):gmatch("[\1-\127\194-\244][\128-\191]*") do out[#out + 1] = ch end
+    return out
+end
+utf8Strlen = utf8Strlen or function(s) return #utf8Chars(s) end
+utf8Substr = utf8Substr or function(s, startIndex, length)
+    local chars = utf8Chars(s)
+    local first = (startIndex or 0) + 1
+    local last = (length ~= nil) and (first + length - 1) or #chars
+    return table.concat(chars, "", first, math.min(last, #chars))
+end
+getTextLineLength = getTextLineLength or function(textSize, s, maxWidth)
+    local chars, n = utf8Chars(s), 0
+    while n < #chars and getTextWidth(textSize, table.concat(chars, "", 1, n + 1)) <= maxWidth do n = n + 1 end
+    return n
+end
+
 Mission00 = Mission00 or {}
 FSBaseMission = FSBaseMission or {}
 FSCareerMissionInfo = FSCareerMissionInfo or {}

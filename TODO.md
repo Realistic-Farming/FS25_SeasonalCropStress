@@ -324,8 +324,14 @@
 - [~] Owed: multiplayer; the 2 m map; in game, see the PR body.
 - [ ] Known and unchanged: `materialiseRelief` run after water landed overwrites existing cells and counts them twice (it runs once before any water in normal play).
 
-## 2026-12-12: one crop read per field per hour (perf)
+## 2026-12-13: moisture list crop names and footer band
 
+- [x] `src/HUDOverlay.lua`: `drawFieldRow` cuts the label with `Utils.limitTextToWidth` to the gap before the bar, less the width of " !"; `FOOTER_H` added to `calcPanelHeight`; the empty state text moves up by the band.
+- [x] `tools/test/lua/maint165_main_world.lua`: the engine's `Utils.limitTextToWidth` copied from dataS, with models of `utf8Strlen`, `utf8Substr` and `getTextLineLength`.
+- [x] Bar 35 of 35 (development fails 15), battery 15 of 15, full suite 4649 assertions green.
+- [~] Owed: in game, read a long crop name and the footer at scale 1 and at the largest scale.
+- [ ] Not in this change: the light blue scroll bar and the two minute pop up of a hidden HUD; the edit hint is wider than the panel; the Soil letters W P D F draw at the label's x in the same row.
+## 2026-12-12: one crop read per field per hour (perf)
 - [x] `CropStressModifier.beginCropReadScope`, `endCropReadScope`; `readFieldCrop` keeps a successful read per field while a scope of the same engine frame is open.
 - [x] Bar `SCS-perf-hourly_crop_read_entry_test.lua` (20 fields through the manager's hourly tick: engine reads counted, 60 on development, 20 here); battery `mutate_scs_perf_hourly_crop_read.py`. `SCS-191-heat_admin_request_spec_test.lua` loads the real modifier class.
 - [~] Owed: multiplayer; other maps.
