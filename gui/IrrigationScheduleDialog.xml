@@ -146,18 +146,18 @@
             <Text profile="csSectionHeader" position="0px -196px"
                   text="$l10n_cs_irr_performance" />
 
-            <!-- Row 1: Flow Rate | Efficiency -->
+            <!-- Row 1: Flow Rate | Efficiency
+                 The value texts carry their own label (cs_irr_flow_rate_value is
+                 "Flow Rate: %.3f/hr"), so each figure is one cell as wide as its
+                 column: no separate label cell, which showed the name twice. -->
             <GuiElement profile="csRowContainer" position="0px -218px">
-                <Text profile="csRowLabel"              position="0px 0px"   text="$l10n_cs_irr_flow_rate" />
-                <Text profile="csRowValue" id="flowRate"    position="190px 0px" text="---" />
-                <Text profile="csRowLabel"              position="390px 0px" text="$l10n_cs_irr_efficiency" />
-                <Text profile="csRowValue" id="efficiency"  position="580px 0px" text="---" />
+                <Text profile="csRowValue" id="flowRate"    position="0px 0px"   size="380px 22px" text="---" />
+                <Text profile="csRowValue" id="efficiency"  position="390px 0px" size="370px 22px" text="---" />
             </GuiElement>
 
-            <!-- Row 2: Cost | Wear -->
+            <!-- Row 2: Cost | Wear (the wear row is hidden by updatePerformance) -->
             <GuiElement profile="csRowContainer" position="0px -242px">
-                <Text profile="csRowLabel"          position="0px 0px"   text="$l10n_cs_irr_cost" />
-                <Text profile="csRowValue" id="cost"    position="190px 0px" text="---" />
+                <Text profile="csRowValue" id="cost"    position="0px 0px"   size="380px 22px" text="---" />
                 <Text profile="csRowLabel" id="wearLabel" position="390px 0px" text="$l10n_cs_irr_wear" />
                 <Text profile="csRowValue" id="wear"    position="580px 0px" text="---" />
             </GuiElement>

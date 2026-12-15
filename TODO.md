@@ -336,6 +336,12 @@
 - [ ] `SoilMoistureSystem.lua`, `IrrigationManager.lua` and `CropStressManager.lua` were over the 1,500 line rule before this change and grow by it; splitting them is its own item.
 - [ ] Real pivot and drip capacity and price: its own proposal after this one.
 - [~] Owed: Soil Fertilizer threshold check (their side); multiplayer.
+## 2026-12-13: irrigation dialog Performance labels
+- [x] `gui/IrrigationScheduleDialog.xml`: the label cells of flow rate, efficiency and cost removed; the value cells at 0 px (380 px wide) and 390 px (370 px wide).
+- [x] `tools/test/irrigation-performance-labels.mjs` (new, in `npm run all`), 203 of 203; battery 15 of 15 killed.
+- [~] Owed: read the Performance block on a screen, on a real drip and a real pivot system (TESTING row in the PR). The automated in-game A/B reads the cells, not the picture.
+- [ ] The cost text has a fixed "$" in most languages (`cs_irr_cost_value`); it should use the game's money format. Its own item.
+- [ ] The keys `cs_irr_flow_rate`, `cs_irr_efficiency` and `cs_irr_cost` are no longer read; they stay in the translation files.
 ## 2026-12-13: moisture list crop names and footer band
 - [x] `src/HUDOverlay.lua`: `drawFieldRow` cuts the label with `Utils.limitTextToWidth` to the gap before the bar, less the width of " !"; `FOOTER_H` added to `calcPanelHeight`; the empty state text moves up by the band.
 - [x] `tools/test/lua/maint165_main_world.lua`: the engine's `Utils.limitTextToWidth` copied from dataS, with models of `utf8Strlen`, `utf8Substr` and `getTextLineLength`.
