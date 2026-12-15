@@ -813,6 +813,8 @@ function CropStressManager:onHourlyTick(elapsedHours)
         -- SCS-037 round 2: when SoilFertilizer's Water Record is reachable, the
         -- rain switch is reconstructed per skipped day rather than held at the
         -- last-known sky. nil (the case today) means round-1 behaviour exactly.
+        -- One crop read per field for this tick (soil moisture and stress both read it).
+        CropStressModifier.beginCropReadScope()
         self.soilSystem:hourlyUpdate(self.weatherIntegration, hours,
             self:getSkipRainHours(hours), false, fieldSuppression)
 
@@ -824,6 +826,7 @@ function CropStressManager:onHourlyTick(elapsedHours)
 
         -- 4. Accumulate crop stress where moisture is critical
         self.stressModifier:hourlyUpdate(hours)
+        CropStressModifier.endCropReadScope()
 
         -- SCS-023 v2.3 (SDS 5.3/7): when the finite plan is present, finance
         -- debits its FROZEN financeRows exactly once; a nil plan (non-finite
