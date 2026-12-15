@@ -333,11 +333,48 @@ function CropStressModifier.isTerminalState(fruitType, growthState)
     return false
 end
 
+--- One crop read per field per hourly tick. The soil moisture hour (CropCoefficient.forField)
+--- and the stress hour (drought and temperature) all read each field's crop from the ground in
+--- the same frame; the ground cannot change between them. CropStressManager:onHourlyTick opens
+--- a scope around that work and closes it, and a read inside it is kept per field. Outside a
+--- scope every read goes to the ground as before. A scope left open (an error between begin
+--- and end) ends by itself: it only counts for the engine frame that opened it.
+CropStressModifier._cropReadScope = nil
+
+local function currentFrameTime()
+    local mission = g_currentMission
+    return mission ~= nil and mission.time or nil
+end
+
+function CropStressModifier.beginCropReadScope()
+    CropStressModifier._cropReadScope = { time = currentFrameTime(), reads = {} }
+end
+
+function CropStressModifier.endCropReadScope()
+    CropStressModifier._cropReadScope = nil
+end
+
 --- The crop and the growth stage on the field now.
 --- Returns fruitTypeIndex (0 = no crop), growthState; or nil when the point cannot be
 --- read this time (the caller then changes nothing).
 ---@return number|nil, number|nil
 function CropStressModifier.readFieldCrop(field)
+    local scope = CropStressModifier._cropReadScope
+    if scope == nil or type(field) ~= "table" then return CropStressModifier._readFieldCropNow(field) end
+    if scope.time ~= currentFrameTime() then
+        CropStressModifier._cropReadScope = nil     -- a scope from an earlier frame: not valid
+        return CropStressModifier._readFieldCropNow(field)
+    end
+    local held = scope.reads[field]
+    if held ~= nil then return held[1], held[2] end
+    local fti, growthState = CropStressModifier._readFieldCropNow(field)
+    -- An unread point (nil) is kept too: on a field the engine does not read, every caller of
+    -- the tick would otherwise read it again (36 of 91 fields on the base map).
+    scope.reads[field] = { fti, growthState }
+    return fti, growthState
+end
+
+function CropStressModifier._readFieldCropNow(field)
     if type(field) ~= "table" then return nil end
     if FieldState == nil or type(FieldState.new) ~= "function"
         or type(field.posX) ~= "number" or type(field.posZ) ~= "number" then
