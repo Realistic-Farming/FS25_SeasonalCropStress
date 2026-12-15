@@ -1,4 +1,4 @@
---!load: src/WaterBalance.lua, src/CropCoefficient.lua, src/WeatherIntegration.lua, src/CropConsultant.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressFieldWaterEvent.lua, src/CropStressManager.lua
+--!load: src/WaterBalance.lua, src/CropCoefficient.lua, src/WeatherIntegration.lua, src/CropConsultant.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressFieldWaterEvent.lua, src/CropStressModifier.lua, src/CropStressManager.lua
 -- SCS-274 (spec part B) criterion 22: after join and after an hourly push, a
 -- client's getFieldWater, getKs and getStressPoint equal the server's, with
 -- NetworkSync (the bridge) and without it (CropStressFieldWaterEvent); a client
