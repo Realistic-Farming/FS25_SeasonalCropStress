@@ -325,3 +325,10 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-282-field_background_entry_test.lua`, 120 assertions (on development it fails 55 rows, and all six cases of the issue table); battery `tools/test/mutate_scs282_field_background.py`, 23 of 23 killed; full suite 4350 assertions, 0 failed, 97 files.
 - [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
 - [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
+
+## 2026-12-12: missing translation keys
+
+- [x] `cs_irr_no_water_source` was defined in no translation file, so Irrigate Now on a pivot with no water source showed `Missing 'cs_irr_no_water_source'`. The Soil table headers `sf_pda_col_weeds`, `sf_pda_col_pests` and `sf_pda_col_disease` (XML and `RfPdaMenuPage.lua`) were missing the same way. All four are now in `translation_en.xml` and every other file. 17 translation files missed 36 keys and 8 missed 3 keys that English defined; each now has the English lines in a marked block at the end (no language is translated by this change).
+- [x] New `tools/test/l10n-check.mjs` (run by `npm run all`): every literal key used in code or XML is defined in English (base-game `button_`, `configuration_` and `unit_` keys excepted), every file has every English key, no key in a file that English lacks, no duplicate names. On development it reports 29 problems; on this branch 0. Keys passed through a variable are not checked.
+- [~] Not proved: in game (translations only, the harness cannot read a file's text).
+- [ ] The other languages still show English for these keys until they are translated.

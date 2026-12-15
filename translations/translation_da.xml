@@ -497,5 +497,13 @@
     <text name="rf_live_key_unbound" text="Ikke bundet"/>
     <text name="rf_live_key_keyboard_unbound" text="Tastatur ikke bundet"/>
     <text name="rf_live_key_unavailable" text="utilgængelig"/>
+    <!-- English text, not yet translated -->
+    <text name="cs_irr_no_water_source" text="No water source connected."/>
+    <text name="sf_pda_col_weeds" text="Weeds"/>
+    <text name="sf_pda_col_pests" text="Pests"/>
+    <text name="sf_pda_col_disease" text="Disease"/>
+    <text name="action_SCS_START_PUMP" text="Start pump"/>
+    <text name="action_SCS_STOP_PUMP" text="Stop pump"/>
+    <text name="scs_playkit_day_teach" text="Tow the reel out on the pull bar, park the cart at the far end, then walk to the pump and start it. Connect the hose at the pump, switch the reel on, and the gun waters as it reels back in. Stop the pump and hitch the bar again to pack up."/>
 </texts>
 </l10n>
