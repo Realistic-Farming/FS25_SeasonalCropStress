@@ -331,3 +331,13 @@
 - [x] Bar 35 of 35 (development fails 15), battery 15 of 15, full suite 4649 assertions green.
 - [~] Owed: in game, read a long crop name and the footer at scale 1 and at the largest scale.
 - [ ] Not in this change: the light blue scroll bar and the two minute pop up of a hidden HUD; the edit hint is wider than the panel; the Soil letters W P D F draw at the label's x in the same row.
+## 2026-12-12: one crop read per field per hour (perf)
+- [x] `CropStressModifier.beginCropReadScope`, `endCropReadScope`; `readFieldCrop` keeps a successful read per field while a scope of the same engine frame is open.
+- [x] Bar `SCS-perf-hourly_crop_read_entry_test.lua` (20 fields through the manager's hourly tick: engine reads counted, 60 on development, 20 here); battery `mutate_scs_perf_hourly_crop_read.py`. `SCS-191-heat_admin_request_spec_test.lua` loads the real modifier class.
+- [~] Owed: multiplayer; other maps.
+## 2026-12-12: config/cropStressDefaults.xml marked as documentation
+- [x] Header of `config/cropStressDefaults.xml` corrected: documentation only, not loaded.
+- [ ] Refresh or delete the file once #293 has merged (it edits the crop-window table in the same file).
+## 2026-12-12: missing translation keys
+- [x] Translations: `cs_irr_no_water_source`, `sf_pda_col_weeds`, `sf_pda_col_pests`, `sf_pda_col_disease` added to English; 36 keys (17 files) and 3 keys (8 files) added with the English text. `tools/test/l10n-check.mjs` added to `npm run all`.
+- [ ] Translate the English blocks (marked `English text, not yet translated` at the end of each file).
