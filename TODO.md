@@ -336,6 +336,21 @@
 - [ ] `SoilMoistureSystem.lua`, `IrrigationManager.lua` and `CropStressManager.lua` were over the 1,500 line rule before this change and grow by it; splitting them is its own item.
 - [ ] Real pivot and drip capacity and price: its own proposal after this one.
 - [~] Owed: Soil Fertilizer threshold check (their side); multiplayer.
+
+## 2026-12-10: FAO-56 Ks and Kr, two layers (#274, part B of #261)
+
+- [x] `src/WaterBalance.lua`: `potentials`, `dualCoefficients` (eq. 72, 75, 76), `adjustedP`, the 24 game hour ETc ring, `transpireIntegrated`, `evaporateIntegrated`, `rootZoneLimit`, `stressValue`, `stepColumn`, `fillLower`; `cropDemandMm` removed. Surface layer REW and TEW per soil (Table 19 midpoints).
+- [x] `src/CropCoefficient.lua`: `h`, `deep`, `p` per crop (Tables 12 and 22), rows for grass, alfalfa and clover, `inputsForState` and `inputsForField`; a mown forage crop in its cut state gives Kcb ini. A crop with no row logs one line and uses Kcb 1.0, h 1.0, p 0.55, 1.0 m.
+- [x] `src/SoilMoistureSystem.lua`: `TRANSPIRATION_SHARE` removed; the scalar, cell and value-map paths step a column; the ground with no cell (#282) steps with its own Ks; `lowerMm`, `evapDepl`, `etcRing`, `lastTp`, `lastTa`, `lastKs`, `stressPoint` per field; `csSetLowerWater` console command.
+- [x] Soil Fertilizer's organic matter modifier (`getFieldEvapMod`) now scales soil evaporation only; before it scaled the whole demand. The growth feedback of SCS-020 scales transpiration only, as before.
+- [x] Saved in the own file and the ledger (`lowerMm`, `evapDepl`); an old part A save starts the lower layer at the same share of its capacity as the top layer (at its first part B hour).
+- [x] `CropStressFieldWaterEvent` (new), `CropStressMoistureInitEvent` and the NetworkSync bridge carry the new values; HUD, PDA and consultant show them.
+- [x] Tests: bar 310 assertions in 5 files, battery 43 of 43, full suite 4875 assertions.
+- [x] De (`evapDepl`) is the last value of each row of the join event and the hourly event, and a block of its own (`__SCS_DE__`) in the NetworkSync payload; `getMoistureForecast` runs on a client when it has De for the field.
+- [~] Owed: multiplayer; a southern map; the 2 m map at scale.
+- [ ] Known: part C (snow water) and part D (drought loss from the shortfall) are separate PRs; until D, yield loss still comes from the moisture thresholds.
+- [ ] Known: wind and humidity do not enter Kc max yet (eq. 72 is taken at its standard climate).
+
 ## 2026-12-13: irrigation dialog Performance labels
 - [x] `gui/IrrigationScheduleDialog.xml`: the label cells of flow rate, efficiency and cost removed; the value cells at 0 px (380 px wide) and 390 px (370 px wide).
 - [x] `tools/test/irrigation-performance-labels.mjs` (new, in `npm run all`), 203 of 203; battery 15 of 15 killed.

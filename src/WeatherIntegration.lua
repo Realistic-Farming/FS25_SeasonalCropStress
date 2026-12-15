@@ -803,6 +803,18 @@ end
 function WeatherIntegration:getMoistureForecast(fieldId, days)
     days = days or 5
 
+    -- SCS-274 (part B, section 6): the forecast reads the field's surface-layer
+    -- depletion De (evapDepl). The server has it; a pure client gets the
+    -- server's value in the join event, the hourly event and the NetworkSync
+    -- block. A client with no De for the field projects nothing (nil), never
+    -- from a made-up 0. The callers (HUD, PDA, consultant) show no projection
+    -- for nil.
+    if g_server == nil and g_client ~= nil then
+        local sys = self.manager and self.manager.soilSystem
+        local fd = sys ~= nil and sys.fieldData ~= nil and sys.fieldData[fieldId] or nil
+        if fd == nil or type(fd.evapDepl) ~= "number" then return nil end
+    end
+
     local soilSystem = self.manager and self.manager.soilSystem
     if soilSystem == nil then
         local t = {}
@@ -858,15 +870,28 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
         irrigMmPerGameHour = (self.manager.irrigationManager:getIrrigationRateForField(fieldId) or 0)
             * IrrigationManager.MM_PER_STORE_UNIT
     end
+    -- Drip water does not wet the surface layer, as in the hourly path.
+    local dripMmPerGameHour = 0.0
+    local soilSystem = self.manager ~= nil and self.manager.soilSystem or nil
+    local gain = soilSystem ~= nil and soilSystem.irrigationGains ~= nil and soilSystem.irrigationGains[fieldId] or 0
+    if gain > 0 and soilSystem.irrigationGainsDrip ~= nil then
+        dripMmPerGameHour = irrigMmPerGameHour * math.min(1, (soilSystem.irrigationGainsDrip[fieldId] or 0) / gain)
+    end
 
     -- Demand: the same referenceEt the hourly path uses, on the season's mean
-    -- window over a whole day, and the same crop split (SCS-249).
-    local demandPerRealDay = self:getReferenceEtDayMm(win[1], win[2])
-    if CropCoefficient ~= nil then
-        local kcb = CropCoefficient.forField(self.manager and self.manager.fieldById, fieldId)
-        demandPerRealDay = WaterBalance.cropDemandMm(demandPerRealDay, kcb, 1.0,
-            SoilMoistureSystem.TRANSPIRATION_SHARE or 0.5)
+    -- window over a whole day, and the same crop water use as the hourly path
+    -- (SCS-274: FAO-56 dual form, Ks on the root zone, Kr on the surface layer,
+    -- the field's lower layer and De; today's crop and stage, as #252).
+    local et0PerRealDay = self:getReferenceEtDayMm(win[1], win[2])
+    local crop = (CropCoefficient ~= nil)
+        and CropCoefficient.inputsForField(self.manager and self.manager.fieldById, fieldId)
+        or { kcb = 1.0, h = 1.0, deep = false, p = 0.55 }
+    local fieldData = soilSystem.fieldData ~= nil and soilSystem.fieldData[fieldId] or nil
+    local lowerMm = fieldData ~= nil and tonumber(fieldData.lowerMm) or nil
+    if lowerMm == nil then
+        lowerMm = math.min(1, WaterBalance.valueToMm(current, soil) / soil.tawMm) * WaterBalance.lowerTawMm(soil)
     end
+    local de = fieldData ~= nil and tonumber(fieldData.evapDepl) or 0
 
     -- ── Rain duration heuristic for near-term signal (day 1-2).
     -- If it has been raining for a while AND cloud coverage is high, persistence
@@ -906,9 +931,19 @@ function WeatherIntegration:getMoistureForecast(fieldId, days)
             rainPerHour = seasonRainMm
         end
 
-        -- One game day is 24 x f real hours of rain, irrigation, demand and drainage.
-        water = WaterBalance.stepMm(water, rainPerHour * 24 * f + irrigMmPerGameHour * 24,
-            demandPerRealDay * f, soil, 24 * f)
+        -- One game day is 24 x f real hours of rain, irrigation, water use and
+        -- drainage, in the hourly path's order (WaterBalance.stepColumn).
+        local inMm = rainPerHour * 24 * f + irrigMmPerGameHour * 24
+        local tp, ep, few = WaterBalance.potentials(et0PerRealDay * f, crop.kcb, crop.h, 1.0, 1.0, false, false)
+        local p = WaterBalance.adjustedP(crop.p, (tp + ep) / f)
+        de = math.max(0, de - (inMm - dripMmPerGameHour * 24))
+        local e
+        e, de = WaterBalance.evaporateIntegrated(ep, de, soil.rewMm, soil.tewMm, few)
+        local limit = WaterBalance.rootZoneLimit(soil, p, crop.deep)
+        local parts
+        water, parts = WaterBalance.stepColumn(water, { inMm = inMm, e = e, tp = tp, limit = limit, lower = lowerMm,
+            deep = crop.deep, soil = soil, realHours = 24 * f })
+        lowerMm = WaterBalance.fillLower(lowerMm, parts.lowerDraw, parts.drain, soil)
         projections[day] = WaterBalance.mmToValue(water, soil)
     end
 

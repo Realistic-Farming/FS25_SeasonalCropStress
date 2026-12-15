@@ -600,7 +600,7 @@ group("P multiplayer", function()
     -- The NetworkSync payload.
     local B = CropStressNetworkSyncBridge
     local arr = B.serializeFields(fieldData, host.fieldStress, host.heatStress, host.frostStress)
-    local _fd, _fs, _irr, temp = B.deserializeFields(arr)
+    local _fd, _fs, _irr, _w, temp = B.deserializeFields(arr)
     T.ok("P5 the payload carries a heat and frost block", type(temp) == "table" and temp[1] ~= nil)
     client = newModifier()
     client.heatStress[2] = 0.9
@@ -628,7 +628,7 @@ group("P multiplayer", function()
     -- The three server send sites pass the host's heat and frost.
     local soil = { fieldData = fieldData, refreshForPublication = function() end }
     g_cropStressManager = { soilSystem = soil, stressModifier = host }
-    local _d, _s, _i, sent = B.deserializeFields(B._onWriteState())
+    local _d, _s, _i, _w2, sent = B.deserializeFields(B._onWriteState())
     T.near("P10 the NetworkSync write sends the host's heat", sent and sent[1] and sent[1].heat or -1, 0.3, 1e-12)
 
     local m = setmetatable({ isInitialized = true, soilSystem = soil, stressModifier = host }, CropStressManager)

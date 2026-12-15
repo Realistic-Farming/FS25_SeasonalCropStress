@@ -2,10 +2,12 @@
 -- SCS-249 CROP WATER USE (FAO-56 basal crop coefficient, Kcb).
 --
 -- Before SCS-249 the transpiration share of each hour's water loss was a fixed
--- half (TRANSPIRATION_SHARE) with no crop or stage term. So a fallow field and a
--- field of maize at full cover lost the same water. Now the transpiration share
--- is multiplied by Kcb(crop, growth state); the soil-evaporation share is never
--- scaled (the SCS-020 pinned rule).
+-- half with no crop or stage term. So a fallow field and a field of maize at full
+-- cover lost the same water. SCS-249 multiplied the transpiration share by
+-- Kcb(crop, growth state). Part B of the water model (#274) replaced the split
+-- with FAO-56's dual form: transpiration Tp = Kcb x ET0 (published per field as
+-- lastTp), soil evaporation Ke x ET0 with Kr. The rows below check Kcb through
+-- Tp; soil evaporation is never scaled by the crop's condition (SCS-020).
 --
 -- The fruit descriptions below copy the foliage-state order of the FS25 foliage
 -- XML files (data/foliage/<crop>/<crop>.xml) and the fields that
@@ -45,7 +47,9 @@ local RICE    = { name = "RICE", minHarvestingGrowthState = 5, maxHarvestingGrow
 local GRASS  = { name = "GRASS",  minHarvestingGrowthState = 4, maxHarvestingGrowthState = 5,
                  minPreparingGrowthState = -1, maxPreparingGrowthState = -1 }
 
-local FRUITS = { [1] = MAIZE, [2] = WHEAT, [3] = BARLEY, [4] = POTATO, [5] = GRASS }
+local POPLAR = { name = "POPLAR", minHarvestingGrowthState = 5, maxHarvestingGrowthState = 5,
+                 minPreparingGrowthState = -1, maxPreparingGrowthState = -1 }
+local FRUITS = { [1] = MAIZE, [2] = WHEAT, [3] = BARLEY, [4] = POTATO, [5] = GRASS, [6] = POPLAR }
 
 -- Engine contract: getFruitTypeByIndex returns nil for an index it does not know.
 g_fruitTypeManager = {
@@ -79,7 +83,6 @@ end
 
 local BASE  = 0.8 / WaterBalance.SOILS.loamy.tawMm
 local LOAM  = 1.0
-local SHARE = SoilMoistureSystem.TRANSPIRATION_SHARE
 
 -- One hour of drying for each field. Returns fieldId -> water lost.
 local function oneHour(fieldStates, evapMult)
@@ -90,41 +93,43 @@ local function oneHour(fieldStates, evapMult)
         s.fieldData[id] = { fieldId = id, moisture = 0.6, soilType = "loamy" }
     end
     s:hourlyUpdate(weather(evapMult or 1.0))
-    local lost = {}
-    for id in pairs(fieldStates) do lost[id] = 0.6 - s.fieldData[id].moisture end
-    return lost, s
+    local lost, tp = {}, {}
+    for id in pairs(fieldStates) do
+        lost[id] = 0.6 - s.fieldData[id].moisture
+        tp[id] = s.fieldData[id].lastTp
+    end
+    return lost, s, tp
 end
 
 do
-    local lost = oneHour({
+    local lost, s, tp = oneHour({
         [1] = { fruitTypeIndex = 0, growthState = 0 },   -- fallow (FruitType.UNKNOWN)
         [2] = { fruitTypeIndex = 1, growthState = 5 },   -- maize at silking, full cover
     })
-    T.ok("bug.fallowAndMaizeDiffer: full-cover maize dries faster than fallow",
-         lost[2] > lost[1] + 1e-9,
-         string.format("fallow lost %.6f, maize lost %.6f", lost[1], lost[2]))
-    T.near("bug.fallowLosesSoilShareOnly", lost[1], BASE * LOAM * (1 - SHARE), 1e-12)
-    T.near("bug.maizeMidUsesKcb1.15", lost[2],
-           BASE * LOAM * (1 - SHARE) + BASE * LOAM * SHARE * 1.15, 1e-12)
+    T.ok("bug.fallowAndMaizeDiffer: full-cover maize transpires, fallow does not",
+         tp[2] > tp[1] + 1e-9, string.format("fallow Tp %.6f, maize Tp %.6f", tp[1], tp[2]))
+    T.near("bug.fallowTranspiresNothing", tp[1], 0, 1e-12)
+    T.near("bug.fallowWetSurfaceEvaporatesKcMax", lost[1], BASE * LOAM * 1.2, 1e-12)
+    T.near("bug.maizeMidUsesKcb1.15", tp[2], 1.15, 1e-12)
 end
 
 -- Freshly sown maize (state 1) uses far less water than maize at full cover.
 do
-    local lost = oneHour({
+    local _, _, tp = oneHour({
         [1] = { fruitTypeIndex = 1, growthState = 1 },
         [2] = { fruitTypeIndex = 1, growthState = 4 },
     })
-    T.near("bug.sownMaizeKcbIni", lost[1], BASE * LOAM * ((1 - SHARE) + SHARE * 0.15), 1e-12)
-    T.ok("bug.sownLessThanFullCover", lost[1] < lost[2])
+    T.near("bug.sownMaizeKcbIni", tp[1], 0.15, 1e-12)
+    T.ok("bug.sownLessThanFullCover", tp[1] < tp[2])
 end
 
 -- =========================================================
--- 2. THE OLD BEHAVIOUR IS KEPT where there is no Kcb.
+-- 2. NO Kcb: factor 1.0 (Tp = ET0), as before.
 -- =========================================================
 do
-    local old = BASE * LOAM   -- the loss before SCS-249: both shares at factor 1
-    local lost = oneHour({
-        [1] = { fruitTypeIndex = 5, growthState = 3 },     -- grass: not in the table
+    local old = 1.0   -- Tp at Kcb 1.0 for an ET0 of 1 mm
+    local _, _, lost = oneHour({
+        [1] = { fruitTypeIndex = 6, growthState = 3 },     -- a fruit the table does not list
         [2] = { fruitTypeIndex = 99, growthState = 3 },    -- index the engine does not know
         [3] = { fruitTypeIndex = nil, growthState = 3 },   -- unreadable index
         [4] = { fruitTypeIndex = 1, growthState = 0 },     -- crop with no growth state
@@ -140,12 +145,12 @@ do
     local s = newSoil(nil)
     s.fieldData[1] = { fieldId = 1, moisture = 0.6, soilType = "loamy" }
     s:hourlyUpdate(weather(1.0))
-    T.near("keep.noFieldMap", 0.6 - s.fieldData[1].moisture, BASE * LOAM, 1e-12)
+    T.near("keep.noFieldMap", s.fieldData[1].lastTp, 1.0, 1e-12)
 
     s = newSoil({ [2] = { fieldState = { fruitTypeIndex = 0 } } })
     s.fieldData[1] = { fieldId = 1, moisture = 0.6, soilType = "loamy" }
     s:hourlyUpdate(weather(1.0))
-    T.near("keep.fieldNotInMap", 0.6 - s.fieldData[1].moisture, BASE * LOAM, 1e-12)
+    T.near("keep.fieldNotInMap", s.fieldData[1].lastTp, 1.0, 1e-12)
 
     T.eq("keep.noFieldState", CropCoefficient.forField({ [1] = {} }, 1), 1.0)
     -- FieldState.new() starts with isValid = false and fruitTypeIndex = 0
@@ -182,25 +187,25 @@ do
 end
 
 -- =========================================================
--- 3. THE SOIL-EVAPORATION SHARE IS NEVER SCALED, and SCS-020 stays on top.
+-- 3. SOIL EVAPORATION IS NEVER SCALED BY THE CROP, and SCS-020 stays on top.
 -- =========================================================
 do
-    -- Harvested maize stubble (state 10): Kcb 0. Only soil evaporation remains,
-    -- and it is the full soil share.
-    local lost = oneHour({ [1] = { fruitTypeIndex = 1, growthState = 10 } }, 1.3)
-    T.near("soil.stubbleKeepsFullSoilShare", lost[1], BASE * 1.3 * LOAM * (1 - SHARE), 1e-12)
+    -- Harvested maize stubble (state 10): Kcb 0. Only soil evaporation remains:
+    -- on a wet surface Kc max x ET0 (FAO-56 eq. 71, 72).
+    local lost, _, tp = oneHour({ [1] = { fruitTypeIndex = 1, growthState = 10 } }, 1.3)
+    T.near("soil.stubbleTranspiresNothing", tp[1], 0, 1e-12)
+    T.near("soil.stubbleWetSurfaceEvaporates", lost[1], BASE * 1.3 * LOAM * 1.2, 1e-12)
 end
 
 do
-    -- SCS-020 growth feedback multiplies the Kcb-scaled transpiration share.
+    -- SCS-020 growth feedback multiplies the transpiration Kcb x ET0.
     local fieldById = { [1] = { fieldState = { fruitTypeIndex = 1, growthState = 5 } } }
     local s = newSoil(fieldById)
     s._growthSummary = function() return { blockedFrac = 0.5, excellentFrac = 0 } end
     s.fieldData[1] = { fieldId = 1, moisture = 0.6, soilType = "loamy" }
     s:hourlyUpdate(weather(1.0))
     local growth = 1 - SoilMoistureSystem.BLOCKED_WEIGHT * 0.5
-    T.near("soil.growthFeedbackOnTop", 0.6 - s.fieldData[1].moisture,
-           BASE * LOAM * ((1 - SHARE) + SHARE * 1.15 * growth), 1e-12)
+    T.near("soil.growthFeedbackOnTop", s.fieldData[1].lastTp, 1.15 * growth, 1e-12)
 end
 
 -- =========================================================
@@ -290,7 +295,7 @@ do
     T.eq("names.silagemaize", kcb("SILAGEMAIZE", MAIZE, 4), 1.15)
     T.eq("names.winterWheat", kcb("winterWheat", WHEAT, 6), 1.10)
     T.eq("names.winterBarley", kcb("winterBarley", BARLEY, 8), 0.15)
-    T.eq("names.grassNotInTable", kcb("GRASS", GRASS, 3), 1.0)
+    T.near("names.grassHasForageRow", kcb("GRASS", GRASS, 3), 0.90, 1e-12)   -- part B: Table 17 pasture
 end
 
 do
@@ -300,12 +305,15 @@ do
         T.ok("table.aliasTargetExists." .. alias,
              CropCoefficient.TABLE[CropCoefficient.ALIASES[alias]] ~= nil)
     end
-    -- Every row stays inside the span of the Table 17 values used here.
+    -- Every row stays inside the span of the Table 17 values used here. The
+    -- forage rows of part B (#274) regrow after each cut and end high (Table 17
+    -- hay rows: finish 1.05-1.10); they are checked in the part B tests.
+    local FORAGE = { grass = true, alfalfa = true, clover = true }
     for name, row in pairs(CropCoefficient.TABLE) do
-        T.ok("table.inRange." .. name,
+        if not FORAGE[name] then T.ok("table.inRange." .. name,
              row.ini >= 0.15 and row.ini <= 1.00 and row.mid >= 0.90 and row.mid <= 1.20
              and row.finish >= 0.15 and row.finish <= 0.85,
-             string.format("%s ini %.2f mid %.2f finish %.2f", name, row.ini, row.mid, row.finish))
+             string.format("%s ini %.2f mid %.2f finish %.2f", name, row.ini, row.mid, row.finish)) end
     end
 end
 
@@ -329,31 +337,32 @@ do
         g_currentMission = { environment = {} }
         return proj[1]
     end
-    -- The rain term is the same in each run, so only the evaporation term changes.
-    local old    = forecastFor(nil)
+    -- Day 1 with no rain and a clear sky has no rain term (nearRainProb = 0).
+    -- SCS-273: the reference evapotranspiration of 15 June on the summer mean
+    -- window (17.0 / 26.1 C, no weather objects to read), x f for one game day at
+    -- 30 days per period. Part B (#274): the day runs the hourly path's water use
+    -- (FAO-56 dual form, the lower layer for maize), computed here the same way.
+    local noMap  = forecastFor(nil)
     local fallow = forecastFor({ [1] = { fieldState = { isValid = true, fruitTypeIndex = 0, growthState = 0 } } })
     local maize  = forecastFor({ [1] = { fieldState = { isValid = true, fruitTypeIndex = 1, growthState = 5 } } })
-    local grass  = forecastFor({ [1] = { fieldState = { isValid = true, fruitTypeIndex = 5, growthState = 3 } } })
-    T.ok("forecast.fallowWetterThanOld", fallow > old, string.format("fallow %.4f old %.4f", fallow, old))
-    T.ok("forecast.maizeDrierThanOld", maize < old, string.format("maize %.4f old %.4f", maize, old))
-    T.eq("forecast.noKcbKeepsOld", grass, old)
-    -- The day's evaporation E scales by (1 - SHARE) + SHARE * Kcb, as in
-    -- hourlyUpdate. Fallow (Kcb 0) saves SHARE * E, so E = (fallow - old) / SHARE.
-    -- Maize at Kcb 1.15 loses SHARE * 0.15 * E more than the old forecast.
-    local oldEvap = (fallow - old) / SHARE
-    T.near("forecast.maizeFactor", old - maize, oldEvap * SHARE * 0.15, 1e-9)
-
-    -- The soil-evaporation share is never scaled, in the forecast too. Day 1 with
-    -- no rain and a clear sky has no rain term (nearRainProb = 0), so the day's
-    -- loss is computed here: SCS-273, the reference evapotranspiration of 15 June
-    -- on the summer mean window (17.0 / 26.1 C, no weather objects to read), x f
-    -- for one game day at 30 days per period, in store units below field capacity.
-    local doy = WaterBalance.dayOfYear(4, 15, 30, 12, 40.6)
-    local E = WaterBalance.hargreaves(17.0, 26.1, WaterBalance.raDayMm(40.6, doy))
-              * WaterBalance.timeFactor(30) * BASE
-    T.near("forecast.oldIsFullLoss", old, 0.6 - E, 1e-9)
-    T.near("forecast.fallowIsSoilShareOnly", fallow, 0.6 - (1 - SHARE) * E, 1e-9)
-    T.near("forecast.maizeIsKcbSplit", maize, 0.6 - ((1 - SHARE) + SHARE * 1.15) * E, 1e-9)
+    local unknown = forecastFor({ [1] = { fieldState = { isValid = true, fruitTypeIndex = 6, growthState = 3 } } })
+    T.eq("forecast.noKcbKeepsDefault", unknown, noMap)
+    local W = WaterBalance
+    local soil = W.SOILS.loamy
+    local f = W.timeFactor(30)
+    local doy = W.dayOfYear(4, 15, 30, 12, 40.6)
+    local et0 = W.hargreaves(17.0, 26.1, W.raDayMm(40.6, doy)) * f
+    local function day(kcb, h, p, deep)
+        local tp, ep, few = W.potentials(et0, kcb, h, 1, 1, false, false)
+        local e = W.evaporateIntegrated(ep, 0, soil.rewMm, soil.tewMm, few)
+        local limit = W.rootZoneLimit(soil, W.adjustedP(p, (tp + ep) / f), deep)
+        local top0 = W.valueToMm(0.6, soil)
+        local w = W.stepColumn(top0, { inMm = 0, e = e, tp = tp, limit = limit, lower = 0.75 * W.lowerTawMm(soil),
+            deep = deep, soil = soil, realHours = 24 * f })
+        return W.mmToValue(w, soil)
+    end
+    T.near("forecast.fallowEvaporatesOnly", fallow, day(0, 0, 0.55, false), 1e-9)
+    T.near("forecast.maizeIsDualForm", maize, day(1.15, 2.0, 0.55, true), 1e-9)
 end
 
 -- =========================================================
@@ -403,9 +412,8 @@ do
     s.fieldData[1] = { fieldId = 1, moisture = 0.6, soilType = "loamy" }
     s.fieldData[2] = { fieldId = 2, moisture = 0.6, soilType = "loamy" }
     s:hourlyUpdate(weather(1.0))
-    T.near("live.hourGroundMaize", 0.6 - s.fieldData[1].moisture,
-           BASE * LOAM * (1 - SHARE) + BASE * LOAM * SHARE * 1.15, 1e-12)
-    T.near("live.hourGroundFallow", 0.6 - s.fieldData[2].moisture, BASE * LOAM * (1 - SHARE), 1e-12)
+    T.near("live.hourGroundMaize", s.fieldData[1].lastTp, 1.15, 1e-12)
+    T.near("live.hourGroundFallow", s.fieldData[2].lastTp, 0, 1e-12)
     T.ok("live.noHeldReads", heldReads == 0, heldReads .. " reads of the held field.fieldState")
     FieldState = savedFS
 end

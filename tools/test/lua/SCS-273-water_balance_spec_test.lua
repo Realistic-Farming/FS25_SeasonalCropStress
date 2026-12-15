@@ -38,12 +38,18 @@ group("C1 one day of demand", function()
     local f = W.timeFactor(30)
     local span = W.spanReferenceEt({ tMin = 17, tMax = 26, latitude = 40.6, period = 4,
         dayInPeriod = 16, daysPerPeriod = 30, hour = 0, hours = 24, f = f })
-    local demand = W.cropDemandMm(span, 1.15, 1.0, 0.5)
+    -- Part B (#274, spec B criterion 5) restates this row: the demand is the
+    -- FAO-56 dual form, Tp = Kcb x ET0 plus Ke x ET0 (wet surface, maize h 2.0:
+    -- Ke 0.05), so maize at full cover on a wet surface takes 1.20 x ET0.
+    local tp, ep = W.potentials(span, 1.15, 2.0, 1.0, 1.0, false, false)
+    local demand = tp + ep
     -- A game day at 30 days per period stands for f = 30.44 / 30 real days.
-    T.ok("C1 maize at Kcb 1.15 takes 4.63 x 1.075 x f mm in one game day at 30 days per period (within 1%)",
-        rel(demand, 4.63 * 1.075 * f) < 0.01, string.format("%.4f vs %.4f", demand, 4.63 * 1.075 * f))
-    T.near("C1 the #252 split: 0.5 + 0.5 x Kcb", W.cropDemandMm(1, 1.15, 1.0, 0.5), 1.075, 1e-12)
-    T.near("C1 the growth feedback scales only the transpiration half", W.cropDemandMm(1, 1.0, 0.5, 0.5), 0.75, 1e-12)
+    T.ok("C1 maize at Kcb 1.15 takes 4.63 x 1.20 x f mm in one game day at 30 days per period (within 1%)",
+        rel(demand, 4.63 * 1.20 * f) < 0.01, string.format("%.4f vs %.4f", demand, 4.63 * 1.20 * f))
+    local tp1, ep1 = W.potentials(1, 1.15, 2.0, 1.0, 1.0, false, false)
+    T.near("C1 the dual form: Kcb + Ke = 1.20", tp1 + ep1, 1.20, 1e-12)
+    local tpG = W.potentials(1, 1.0, 1.0, 0.5, 1.0, false, false)
+    T.near("C1 the growth feedback scales only transpiration", tpG, 0.5, 1e-12)
 end)
 
 group("C2 the month length", function()

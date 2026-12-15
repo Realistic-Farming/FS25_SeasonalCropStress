@@ -9,9 +9,10 @@
 --   1.0 = saturation (TAW plus the water above field capacity)
 -- Between the points the value is linear in millimetres of water.
 --
--- Rain, irrigation and crop demand are millimetres of water. Crop demand is
--- FAO-56 reference evapotranspiration (Hargreaves, eq. 52, from the day's
--- temperature window) times the crop coefficient split of #252. Every flow of
+-- Rain, irrigation and crop water use are millimetres of water. Crop water use
+-- is FAO-56 reference evapotranspiration (Hargreaves, eq. 52, from the day's
+-- temperature window) times the dual crop coefficient (part B, #274: Kcb with
+-- Ks for transpiration, Ke with Kr for soil evaporation). Every flow of
 -- the hourly path is multiplied by f = (365.25 / 12) / daysPerPeriod, so one
 -- game month moves one real month of water at every month length.
 --
@@ -25,6 +26,8 @@
 -- texture (0.437 loamy sand, 0.463 loam, 0.475 clay): Rawls et al. as listed in
 -- the TxDOT Hydraulic Design Manual table 4-27 (a secondary source that cites
 -- Rawls et al. 1993); the Rawls 1982 paper itself was not read.
+-- Part B (#274): eq. 69-77 (dual Kc, Kr), eq. 82-84 and Table 22 (Ks, p), read
+-- in the FAO-56 chapters 7 and 8 (see the notes at each constant).
 -- ============================================================
 
 WaterBalance = WaterBalance or {}
@@ -71,11 +74,29 @@ WaterBalance.ROOT_ZONE_M = 1.0
 --                  Loam 15 and clay 3 are the range midpoints; loamy sand 25
 --                  is a choice inside the sand to sandy loam ranges (absorption cap
 --                  of controlled irrigation water)
+--   rewMm, tewMm   readily and totally evaporable water of the 0.10 m surface
+--                  layer (part B), FAO-56 Table 19 midpoints (loamy sand 4-8 /
+--                  9-14, loam 8-10 / 16-22, clay 8-12 / 22-29 mm)
 WaterBalance.SOILS = {
-    sandy = { tawMm =  90, aboveFcMm = 287, drainTauHours =  6, infiltrationMmPerHour = 25 },
-    loamy = { tawMm = 155, aboveFcMm = 213, drainTauHours = 12, infiltrationMmPerHour = 15 },
-    clay  = { tawMm = 160, aboveFcMm = 115, drainTauHours = 24, infiltrationMmPerHour =  3 },
+    sandy = { tawMm =  90, aboveFcMm = 287, drainTauHours =  6, infiltrationMmPerHour = 25, rewMm =  6, tewMm = 11.5 },
+    loamy = { tawMm = 155, aboveFcMm = 213, drainTauHours = 12, infiltrationMmPerHour = 15, rewMm =  9, tewMm = 19.0 },
+    clay  = { tawMm = 160, aboveFcMm = 115, drainTauHours = 24, infiltrationMmPerHour =  3, rewMm = 10, tewMm = 25.5 },
 }
+
+-- Part B (#274): the lower layer under the top 1.0 m, in metres. Its
+-- plant-available water is the soil's TAW per metre x this depth. Only the
+-- crops whose FAO-56 Table 22 root depth reaches 1.3 m or more draw from it.
+WaterBalance.LOWER_LAYER_M = 0.5
+
+-- FAO-56 eq. 72 and 76: Kc max at the standard climate (u2 2 m/s, RHmin 45 %),
+-- Kc min of a dry bare soil, and the wetted share fw (Table 20: rain and
+-- sprinklers wet the whole surface).
+WaterBalance.KC_MAX_BASE = 1.2
+WaterBalance.KC_MIN = 0.15
+WaterBalance.FW = 1.0
+
+-- FAO-56 Table 22 note: p is given for ETc 5 mm per day.
+WaterBalance.P_REFERENCE_ETC = 5.0
 
 -- getEvaporativeDemand's 1.0 (CropStressManager): reference evapotranspiration
 -- of a clear midsummer day on the base maps (15 June, 17/26 C, 40.6 N: 4.63 mm).
@@ -365,11 +386,201 @@ function WaterBalance.stepValue(value, inMm, demandMm, soil, realHours)
     return WaterBalance.mmToValue(w, soil), parts, w
 end
 
---- Crop demand: ET0 x the soil-evaporation share plus ET0 x the transpiration
---- share x Kcb x the SCS-020 growth feedback (the #252 split).
-function WaterBalance.cropDemandMm(et0Mm, kcb, growthEvapMod, transpirationShare)
-    local share = transpirationShare or 0.5
-    return et0Mm * ((1 - share) + share * (kcb or 1.0) * (growthEvapMod or 1.0))
+-- ============================================================
+-- CROP WATER USE (part B, #274): FAO-56 dual crop coefficient with Ks and Kr
+-- Transpiration Tp = Kcb x ET0 (x the SCS-020 growth feedback), reduced by Ks
+-- (eq. 84) on the crop's root zone; soil evaporation Ep = Ke x ET0 (eq. 71),
+-- reduced by Kr (eq. 74) from the 0.10 m surface layer. Both reductions are
+-- integrated over the tick, so a long tick takes the same water as many short
+-- ones when no water arrives.
+-- ============================================================
+
+--- Plant-available water of the lower layer for a soil, mm.
+function WaterBalance.lowerTawMm(soil)
+    soil = soil or WaterBalance.SOILS.loamy
+    return soil.tawMm * WaterBalance.LOWER_LAYER_M / WaterBalance.ROOT_ZONE_M
+end
+
+--- FAO-56 eq. 72 (Kc max), eq. 76 (fc, cover) and few = min(1 - fc, fw).
+--- `inputs` is the referenceEt input table; wind and humidity are not read yet,
+--- so Kc max is eq. 72 at the standard climate: max(1.2, Kcb + 0.05).
+--- Kcb at or below Kc min (bare, sown, harvested, dead) has no cover: fc 0.
+---@return number kcMax, number fc, number few
+function WaterBalance.dualCoefficients(kcb, h, inputs)
+    kcb = (type(kcb) == "number" and kcb == kcb) and math.max(0, kcb) or 0
+    h = (type(h) == "number" and h == h) and math.max(0, h) or 0
+    local kcMax = math.max(WaterBalance.KC_MAX_BASE, kcb + 0.05)
+    local kcMin = WaterBalance.KC_MIN
+    local fc = 0.0
+    if kcb > kcMin then
+        fc = ((kcb - kcMin) / (kcMax - kcMin)) ^ (1 + 0.5 * h)
+        if fc > 0.99 then fc = 0.99 end
+    end
+    local few = math.min(1 - fc, WaterBalance.FW)
+    return kcMax, fc, few
+end
+
+--- The tick's potential transpiration and soil evaporation, mm.
+--- growth = the SCS-020 feedback (scales Tp only); evapMod = Soil Fertilizer's
+--- organic-matter modifier (scales Ep only). Snow cover or frozen ground: 0, 0.
+---@return number tp, number ep, number few
+function WaterBalance.potentials(et0Mm, kcb, h, growth, evapMod, covered, frozen, inputs)
+    local kcMax, _, few = WaterBalance.dualCoefficients(kcb, h, inputs)
+    if covered or frozen then return 0.0, 0.0, few end
+    local et0 = math.max(0, et0Mm or 0)
+    local k = (type(kcb) == "number" and kcb == kcb) and math.max(0, kcb) or 0
+    local tp = et0 * k * (growth or 1.0)
+    local ep = et0 * math.min(kcMax - k, few * kcMax) * (evapMod or 1.0)
+    return math.max(0, tp), math.max(0, ep), few
+end
+
+--- FAO-56 Table 22 note: p = p(table) + 0.04 (5 - ETc), ETc in mm per day,
+--- limited to 0.1-0.8.
+function WaterBalance.adjustedP(pTable, etcDay)
+    local p = (pTable or 0.55) + 0.04 * (WaterBalance.P_REFERENCE_ETC - (etcDay or WaterBalance.P_REFERENCE_ETC))
+    if p < 0.1 then p = 0.1 elseif p > 0.8 then p = 0.8 end
+    return p
+end
+
+--- The daily ETc ring: the last 24 game hours of potential water use, each
+--- game hour's mm divided by f. One game hour stands for f real hours of that
+--- hour of the day, so the 24 values sum to one real day at every month length.
+function WaterBalance.newEtcRing()
+    return { v = {}, i = 0, n = 0 }
+end
+
+--- Push a tick's potential (Tp + Ep, mm over the tick) spread over its game hours.
+function WaterBalance.pushEtc(ring, potentialMm, f, gameHours)
+    local hours = math.max(1, math.floor(gameHours or 1))
+    local per = math.max(0, potentialMm or 0) / hours / math.max(1e-9, f or 1)
+    for _ = 1, math.min(24, hours) do
+        ring.i = ring.i % 24 + 1
+        ring.v[ring.i] = per
+        if ring.n < 24 then ring.n = ring.n + 1 end
+    end
+end
+
+--- ETc per real day from the ring: the sum of the last 24 game hours. Before
+--- 24 hours are known (after a load or for a new field), the hours seen so far
+--- plus Table 22's reference rate (5 mm per day) for each hour not seen yet, so
+--- with none it is 5 mm (p as in Table 22) and a first noon hour does not count
+--- as a whole day.
+function WaterBalance.dailyEtc(ring)
+    local n = (ring ~= nil) and (ring.n or 0) or 0
+    local s = 0
+    for k = 1, n do s = s + (ring.v[k] or 0) end
+    return s + (24 - n) * WaterBalance.P_REFERENCE_ETC / 24
+end
+
+--- FAO-56 eq. 84: Ks = AW / L below L = (1 - p) TAW, else 1.
+function WaterBalance.ks(aw, limit)
+    if limit == nil or limit <= 0 then return 1.0 end
+    return math.max(0, math.min(1, (aw or 0) / limit))
+end
+
+--- Transpiration over a tick with Ks integrated: Ks 1 while the available
+--- water AW is above L; below it dAW = -AW / L x dTp, so AW falls
+--- exponentially with the tick's potential. Returns Ta (mm).
+function WaterBalance.transpireIntegrated(aw, limit, tp)
+    tp = tp or 0
+    aw = math.max(0, aw or 0)
+    if tp <= 0 then return 0.0 end
+    if aw - tp >= limit then return tp end
+    local t1 = math.min(tp, math.max(0, aw - limit))
+    local a = aw - t1
+    local rest = tp - t1
+    local a2 = (limit > 0) and a * math.exp(-rest / limit) or 0
+    return t1 + (a - a2)
+end
+
+--- Soil evaporation over a tick with Kr integrated (eq. 74, 77): stage 1 at
+--- Kr 1 until De reaches REW (De moves by E / few), then TEW - De falls
+--- exponentially with the rest of the potential. Returns E and the new De.
+function WaterBalance.evaporateIntegrated(ep, de, rew, tew, few)
+    few = math.max(0.01, few or 1)
+    de = math.max(0, de or 0)
+    ep = math.max(0, ep or 0)
+    local e1 = math.min(ep, math.max(0, rew - de) * few)
+    de = de + e1 / few
+    local rest = ep - e1
+    if rest <= 0 or tew <= rew then return e1, de end
+    local x = math.max(0, tew - de)
+    local x2 = x * math.exp(-rest / (few * (tew - rew)))
+    return e1 + few * (x - x2), tew - x2
+end
+
+--- Root-zone limit L = (1 - p) x TAW of the crop's root zone (top, plus the
+--- lower layer for a deep-rooted crop).
+function WaterBalance.rootZoneLimit(soil, p, deep)
+    local taw = soil.tawMm + (deep and WaterBalance.lowerTawMm(soil) or 0)
+    return (1 - p) * taw, taw
+end
+
+--- The stress point on the published 0..1 scale: the top-layer value below
+--- which Ks falls under 1, given the field's lower-layer water. nil when the
+--- lower layer alone holds more than L (no top value stresses the crop).
+function WaterBalance.stressValue(limit, awLow, soil)
+    local need = limit - (awLow or 0)
+    if need <= 0 then return nil end
+    return math.min(WaterBalance.FC_VALUE, WaterBalance.FC_VALUE * need / soil.tawMm)
+end
+
+--- One tick of one column of soil (a field, a cell or a band's middle value),
+--- in the order of spec B section 2: water in, evaporation e (the field's,
+--- already Kr-integrated), transpiration with Ks over the root zone (water
+--- above field capacity first, then the top and lower layers in proportion to
+--- their available water), drainage above field capacity, runoff above
+--- saturation. The lower layer is read, not written: the caller moves it by the
+--- field mean of `lowerDraw` and `drain`.
+---@param top number water above wilting point in the top layer, mm (0..TAW+aboveFC)
+---@param a table { inMm, e, tp, limit, lower, deep, soil, realHours, frozen }
+---@return number newTop, table parts { e, ta, lowerDraw, drain, runoff }
+function WaterBalance.stepColumn(top, a)
+    local soil = a.soil or WaterBalance.SOILS.loamy
+    local taw = soil.tawMm
+    local cap = taw + soil.aboveFcMm
+    local w = math.max(0, top or 0)
+    local runoff = 0.0
+    local inMm = math.max(0, a.inMm or 0)
+    if a.frozen then
+        runoff = runoff + inMm
+    else
+        w = w + inMm
+    end
+    local e = math.min(w, math.max(0, a.e or 0))
+    w = w - e
+    local lower = (a.deep and math.max(0, a.lower or 0)) or 0
+    local ta = WaterBalance.transpireIntegrated(w + lower, a.limit or 0, a.tp or 0)
+    ta = math.min(ta, w + lower)
+    local fromAbove = math.min(ta, math.max(0, w - taw))
+    local rest = ta - fromAbove
+    local lowerDraw = 0.0
+    if rest > 0 and lower > 0 then
+        local at = math.min(w, taw)
+        lowerDraw = math.min(lower, rest * lower / (at + lower))
+    end
+    w = math.max(0, w - (ta - lowerDraw))
+    local drain = 0.0
+    if not a.frozen and w > taw then
+        drain = (w - taw) * WaterBalance.drainFraction(soil, a.realHours)
+        w = w - drain
+    end
+    if w > cap then
+        runoff = runoff + (w - cap)
+        w = cap
+    end
+    return w, { e = e, ta = ta, lowerDraw = lowerDraw, drain = drain, runoff = runoff }
+end
+
+--- The field's lower layer after a tick: it loses the field-mean draw of the
+--- deep-rooted crop, then drainage from the top fills it to field capacity; the
+--- rest of the drainage leaves the root zone. Returns the new lower water and
+--- the drainage that left.
+function WaterBalance.fillLower(lowerMm, drawMm, drainMm, soil)
+    local cap = WaterBalance.lowerTawMm(soil)
+    local l = math.max(0, math.min(cap, (lowerMm or 0) - (drawMm or 0)))
+    local fill = math.min(cap - l, math.max(0, drainMm or 0))
+    return l + fill, math.max(0, (drainMm or 0) - fill)
 end
 
 -- ============================================================

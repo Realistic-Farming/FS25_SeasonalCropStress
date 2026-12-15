@@ -36,12 +36,13 @@ do
   T.eq('formula.clampCeiling', factorOf(0, 3), SoilMoistureSystem.GROWTH_EVAP_MAX)
 end
 
--- The share split: only the transpiration share is scaled.
+-- The split (part B, #274: FAO-56 dual form): only transpiration is scaled,
+-- never soil evaporation.
 do
-  local soilShare = 100 * (1 - SoilMoistureSystem.TRANSPIRATION_SHARE)
-  local transpScale = soilShare + 100 * SoilMoistureSystem.TRANSPIRATION_SHARE * 0.5
-  T.eq('split.soilShareNeverScaled', soilShare, 50)
-  T.eq('split.transpShareScaled', transpScale, 50 + 25)
+  local tp1, ep1 = WaterBalance.potentials(100, 0.6, 1.0, 1.0, 1.0, false, false)
+  local tp2, ep2 = WaterBalance.potentials(100, 0.6, 1.0, 0.5, 1.0, false, false)
+  T.near('split.soilEvaporationNeverScaled', ep2, ep1, 1e-12)
+  T.near('split.transpirationScaled', tp2, tp1 * 0.5, 1e-12)
 end
 
 -- The read: SF absent -> nil -> the factor stays 1.0 (neutral).
