@@ -1,4 +1,4 @@
---!load: src/CropCoefficient.lua, src/SoilMoistureSystem.lua, src/WeatherIntegration.lua, src/CropStressModifier.lua
+--!load: src/WaterBalance.lua, src/CropCoefficient.lua, src/SoilMoistureSystem.lua, src/WeatherIntegration.lua, src/CropStressModifier.lua
 -- SCS-249 CROP WATER USE (FAO-56 basal crop coefficient, Kcb).
 --
 -- Before SCS-249 the transpiration share of each hour's water loss was a fixed
@@ -67,15 +67,18 @@ local function newSoil(fieldById)
     return s
 end
 
+-- SCS-273: the weather hands the hour its reference evapotranspiration in mm
+-- (evapMult mm here) and its rain in mm. A loss below field capacity on loam
+-- is 0.8 / 155 of the store per mm (BASE); demand has no soil multiplier.
 local function weather(evapMult)
     return {
-        getHourlyEvapMultiplier = function() return evapMult end,
-        getHourlyRainAmount     = function() return 0 end,
+        getSpanReferenceEt = function() return evapMult end,
+        getRainMm          = function() return 0 end,
     }
 end
 
-local BASE  = SoilMoistureSystem.BASE_EVAP_RATE
-local LOAM  = SoilMoistureSystem.SOIL_PARAMS.loamy.evapMod
+local BASE  = 0.8 / WaterBalance.SOILS.loamy.tawMm
+local LOAM  = 1.0
 local SHARE = SoilMoistureSystem.TRANSPIRATION_SHARE
 
 -- One hour of drying for each field. Returns fieldId -> water lost.
@@ -311,7 +314,8 @@ end
 -- =========================================================
 do
     local function forecastFor(fieldById)
-        g_currentMission = { environment = { cloudUpdater = { getCloudCoverage = function() return 0.0 end } } }
+        g_currentMission = { environment = { cloudUpdater = { getCloudCoverage = function() return 0.0 end },
+            currentPeriod = 4, currentDayInPeriod = 15, daysPerPeriod = 30, daylight = { latitude = 40.6 } } }
         local wi = setmetatable({}, { __index = WeatherIntegration })
         wi.manager = {
             soilSystem = { getMoisture = function() return 0.6 end,
@@ -320,7 +324,7 @@ do
         }
         wi.currentSeason = 1
         wi.isRaining = false
-        wi.hourlyRainAmount = 0.0
+        wi.rainMmPerRealHour = 0.0
         local proj = wi:getMoistureForecast(1, 1)
         g_currentMission = { environment = {} }
         return proj[1]
@@ -341,11 +345,12 @@ do
 
     -- The soil-evaporation share is never scaled, in the forecast too. Day 1 with
     -- no rain and a clear sky has no rain term (nearRainProb = 0), so the day's
-    -- loss is computed here from the constants alone: summer mean 22 C gives the
-    -- temperature term 1 + (22 - 15) * 0.03, the summer season term is 1.40,
-    -- loamy soil 1.0, 24 hours.
-    local E = SoilMoistureSystem.BASE_EVAP_RATE * (1 + (22 - 15) * 0.03) * 1.40
-              * SoilMoistureSystem.SOIL_PARAMS.loamy.evapMod * 24
+    -- loss is computed here: SCS-273, the reference evapotranspiration of 15 June
+    -- on the summer mean window (17.0 / 26.1 C, no weather objects to read), x f
+    -- for one game day at 30 days per period, in store units below field capacity.
+    local doy = WaterBalance.dayOfYear(4, 15, 30, 12, 40.6)
+    local E = WaterBalance.hargreaves(17.0, 26.1, WaterBalance.raDayMm(40.6, doy))
+              * WaterBalance.timeFactor(30) * BASE
     T.near("forecast.oldIsFullLoss", old, 0.6 - E, 1e-9)
     T.near("forecast.fallowIsSoilShareOnly", fallow, 0.6 - (1 - SHARE) * E, 1e-9)
     T.near("forecast.maizeIsKcbSplit", maize, 0.6 - ((1 - SHARE) + SHARE * 1.15) * E, 1e-9)

@@ -9,7 +9,7 @@
 -- Group J models the same contract. The runtime mapping of plan operations to
 -- per-field redistribution work and the Time Guard subscribeTick registration
 -- are the follow-on wiring slices.
---!load: src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua
 
 local OPS = SoilMoistureSystem.DAILY_OPS_PER_FRAME
 

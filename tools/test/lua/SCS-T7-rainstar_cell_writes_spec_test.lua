@@ -4,18 +4,18 @@
 -- Each tick the Rainstar throws FLOW_LPS x seconds x timeScale litres evenly over
 -- its 200 degree, 28 m sector. Each moisture cell (10 m or 20 m zone cell, or 2 m
 -- pixel on the value map) must get the litres that land on the field part of its
--- ground, divided by the cell area, times 0.0024 per mm, in one write per tick.
+-- ground, divided by the cell area, as mm (1 L per m2 = 1 mm, SCS-273), in one write per tick.
 -- The old sampler wrote the full sector depth at each of 24 points, so a cell
 -- with several points got the depth several times (x1.75 on 10 m cells, x7 on
 -- 20 m cells, 7 % of the water on the 2 m map).
 --
 -- The test drives the real IrrigatorSectorIntegration tick with stub vehicles and
 -- the real SoilMoistureSystem write door, and records every accepted write at
--- applyWaterAtCell. It converts written moisture back to litres with 0.0024 written
+-- applyWaterAtCell. It converts written mm back to litres with 1 mm per L per m2 written
 -- here, not read from the mod, so a changed factor fails.
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureSpread.lua, src/SprayerIntegration.lua, src/IrrigatorSectorIntegration.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureSpread.lua, src/SprayerIntegration.lua, src/IrrigatorSectorIntegration.lua
 
-local PER_L  = 0.0024     -- moisture fraction per litre per square metre (1 L/m2 = 1 mm)
+local PER_L  = 1.0        -- mm per litre per square metre (1 L/m2 = 1 mm, SCS-273)
 local R      = 28.0       -- throw radius the test expects
 local HALF   = math.rad(100.0)
 local LITRES = 10.0       -- 20 L/s x 0.5 s x timeScale 1

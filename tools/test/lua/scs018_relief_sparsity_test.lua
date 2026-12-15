@@ -6,7 +6,7 @@
 --   * the backstop cap bounds materialised cells per field.
 -- No engine: we stub a field polygon + terrain heights and drive the real
 -- SoilMoistureSystem:materialiseRelief directly.
---!load: src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua
 
 -- Terrain heights by (worldX, worldZ); flat by default.
 local function makeTerrain(heightFn)

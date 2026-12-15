@@ -1,4 +1,4 @@
---!load: src/SoilMoistureSystem.lua, src/events/CropStressMoistureInitEvent.lua, src/CropStressManager.lua, src/settings/CropStressSettingsPanel.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/events/CropStressMoistureInitEvent.lua, src/CropStressManager.lua, src/settings/CropStressSettingsPanel.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua
 -- SCS #191: csSimulateHeat and the settings panel's Simulate Heat Wave button never
 -- run the hourly moisture and stress simulation on a pure multiplayer client. The
 -- engine creates g_server only for singleplayer and a hosted game
@@ -28,9 +28,11 @@ local function heatManager()
     mgr.soilSystem = soil
     mgr.stressModifier = { hourlyUpdate = function() counts.stress = counts.stress + 1 end }
     mgr.weatherIntegration = {
-        currentTemp = 20.0, hourlyRainAmount = 0.2,
-        getHourlyEvapMultiplier = function(self) return self.currentTemp > 30 and 2.0 or 1.0 end,
-        getHourlyRainAmount = function(self) return self.hourlyRainAmount end,
+        -- SCS-273: the weather hands the soil its span's rain and demand in mm.
+        currentTemp = 20.0, isRaining = true, rainScale = 0.2, rainMmPerRealHour = 0.46,
+        tempWindowMin = 12.0, tempWindowMax = 20.0, tempWindowSource = "WINDOW",
+        getRainMm = function(self, wetHours) return self.isRaining and self.rainMmPerRealHour * (wetHours or 1) or 0 end,
+        getSpanReferenceEt = function(self, hours) return ((self.tempWindowMax or 0) > 30 and 2.0 or 1.0) * (hours or 1) end,
     }
     return mgr, soil, counts
 end
@@ -67,7 +69,8 @@ group("H host", function()
     T.eq("H1b one day is 24 soil hourly updates", counts.soil, 24)
     T.eq("H1c and 24 stress hourly updates", counts.stress, 24)
     T.ok("H1d the host's field dried", soil.fieldData[1].moisture < 0.6)
-    T.eq("H1e the weather is restored", tostring(mgr.weatherIntegration.currentTemp) .. ":" .. tostring(mgr.weatherIntegration.hourlyRainAmount), "20.0:0.2")
+    T.eq("H1e the weather is restored", tostring(mgr.weatherIntegration.currentTemp) .. ":" .. tostring(mgr.weatherIntegration.rainMmPerRealHour)
+        .. ":" .. tostring(mgr.weatherIntegration.tempWindowMax), "20.0:0.46:20.0")
 
     counts.soil, counts.stress = 0, 0
     local panel, popups = panelFor(mgr)

@@ -4,7 +4,7 @@
 -- travels) or at each admitted hour; deactivateSystem settles first so a trip
 -- or Stop never strands water and cost, and the legacy whole-hour path never
 -- runs for a fitted row.
---!load: src/IrrigationManager.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua
 
 local function riggedManager()
   local mgr = IrrigationManager.new({ settings = { enabled = true } })
@@ -38,8 +38,8 @@ do
   local mgr = riggedManager()
   mgr:deactivateSystem(1, "RAIN_KEY_TRIPPED")
   T.eq('deact.settledWater', mgr._water.calls, 1)
-  T.near('deact.settledGain', mgr._water.gain, 0.036, 1e-6)
-  T.near('deact.settledCost', mgr._charged.amount, 30, 1e-6)
+  T.near('deact.settledGain', mgr._water.gain, 0.036 * (155 / 0.8) * WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod), 1e-6)
+  T.near('deact.settledCost', mgr._charged.amount, 30 * WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod), 1e-6)
   T.eq('deact.chargedFarm', mgr._charged.farmId, 2)
   T.eq('deact.hoursCleared', mgr.systems[1].activeGameHoursSinceSettle, 0)
   T.eq('deact.inactive', mgr.systems[1].isActive, false)
@@ -60,8 +60,8 @@ do
   local mgr = riggedManager()
   mgr:settleFittedSystem(mgr.systems[1], "HOURLY")
   T.eq('hourly.settledWater', mgr._water.calls, 1)
-  T.near('hourly.settledGain', mgr._water.gain, 0.036, 1e-6)
-  T.near('hourly.settledCost', mgr._charged.amount, 30, 1e-6)
+  T.near('hourly.settledGain', mgr._water.gain, 0.036 * (155 / 0.8) * WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod), 1e-6)
+  T.near('hourly.settledCost', mgr._charged.amount, 30 * WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod), 1e-6)
   T.eq('hourly.hoursCleared', mgr.systems[1].activeGameHoursSinceSettle, 0)
 end
 

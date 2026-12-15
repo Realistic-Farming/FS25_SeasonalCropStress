@@ -425,10 +425,6 @@ FUNKTIONER:
                     <title text="$l10n_helpLine_cs_s1_gen_title" />
                     <text  text="$l10n_helpLine_cs_s1_gen_text"  />
                 </paragraph>
-                <paragraph>
-                    <title text="$l10n_helpLine_cs_s1_evap_title" />
-                    <text  text="$l10n_helpLine_cs_s1_evap_text"  />
-                </paragraph>
             </page>
 
             <page title="$l10n_helpLine_cs_s2_title" iconSliceId="icon_crops">

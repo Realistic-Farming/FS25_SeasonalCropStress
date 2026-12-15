@@ -7,10 +7,9 @@
 SprayerIntegration = SprayerIntegration or {}
 SprayerIntegration.__index = SprayerIntegration
 
--- Scaling factor: how much 1 liter of water adds to 1 sqm of moisture fraction.
--- 1mm of water = 1 liter/sqm.
--- If 1mm = 0.0024 moisture fraction (from rain balance), then:
-SprayerIntegration.MOISTURE_PER_LITER_PER_SQM = 0.0024
+-- SCS-273: the water door takes mm, and 1 litre per m2 is 1 mm of water. This
+-- is the one conversion every vehicle water path uses (the Rainstar too).
+SprayerIntegration.MM_PER_LITRE_PER_M2 = 1.0
 
 function SprayerIntegration.new(manager)
     local self = setmetatable({}, SprayerIntegration)
@@ -112,15 +111,11 @@ function SprayerIntegration.overwrittenProcessSprayerArea(self, superFunc, workA
                 local fieldId = farmland.id
                 local soilSystem = g_cropStressManager and g_cropStressManager.soilSystem
                 if soilSystem ~= nil then
-                    -- How much moisture to add?
-                    -- 1 liter over 'totalArea' sqm.
-                    -- Gain = (usage / totalArea) * MOISTURE_PER_LITER_PER_SQM
-                    -- But wait, changedArea is better for actual application.
+                    -- How much water to add: `usage` litres over 'totalArea', in mm
+                    -- (SCS-273: 1 L per m2 = 1 mm, no bonus factor). Which litres
+                    -- and which area are the SCS-T6 fix's to correct.
                     local area = math.max(1.0, totalArea) -- avoid div by zero
-                    local gain = (usage / area) * SprayerIntegration.MOISTURE_PER_LITER_PER_SQM
-
-                    -- Scale it up to make it a viable alternative (e.g. 5x more effective for gameplay)
-                    gain = gain * 5.0
+                    local gain = (usage / area) * SprayerIntegration.MM_PER_LITRE_PER_M2
 
                     local current = soilSystem:getMoisture(fieldId)
                     if current ~= nil then
@@ -131,7 +126,7 @@ function SprayerIntegration.overwrittenProcessSprayerArea(self, superFunc, workA
                         soilSystem:applyWaterAtCell(fieldId, sx, sz, gain)
 
                         if g_cropStressManager.debugMode then
-                            print(string.format("[CropStress] Sprayer water applied to Field %d @(%.1f,%.1f): +%.4f moisture (usage=%.2f area=%.1f)", fieldId, sx, sz, gain, usage, area))
+                            print(string.format("[CropStress] Sprayer water applied to Field %d @(%.1f,%.1f): +%.3f mm (usage=%.2f area=%.1f)", fieldId, sx, sz, gain, usage, area))
                         end
                     end
                 end

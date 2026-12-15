@@ -3,7 +3,7 @@
 -- sky-reading: cloud coverage + current rain + rain duration for days 1-2,
 -- season priors beyond. ALWAYS approximate - every consumer must hedge.
 --
---!load: src/WeatherIntegration.lua
+--!load: src/WaterBalance.lua, src/WeatherIntegration.lua
 
 -- Mock: WeatherIntegration.new(manager) + the fields getRainOutlook reads.
 local function wi(over)

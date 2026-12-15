@@ -1,4 +1,4 @@
---!load: src/WeatherIntegration.lua, src/utils/GrowthStageSpans.lua, src/CropStressModifier.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua, src/events/CropStressMoistureInitEvent.lua, src/integrations/CropStressNetworkSyncBridge.lua
+--!load: src/WaterBalance.lua, src/WeatherIntegration.lua, src/utils/GrowthStageSpans.lua, src/CropStressModifier.lua, src/SaveLoadHandler.lua, src/CropStressManager.lua, src/events/CropStressMoistureInitEvent.lua, src/integrations/CropStressNetworkSyncBridge.lua
 -- #248 HEAT AND FROST STRESS. Before this change temperature never cost a crop any
 -- yield: a heatwave at wheat flowering or a hard frost on heading wheat left the
 -- harvest as it was. This bar pins:

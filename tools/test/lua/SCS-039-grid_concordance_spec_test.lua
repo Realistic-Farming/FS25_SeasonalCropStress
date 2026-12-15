@@ -12,7 +12,7 @@
 -- All decimal values, field IDs, pixel keys, row counts and work budgets below
 -- are synthetic branch-distinguishing probes, not production constants. The
 -- governing invariants are cited to the SDS beside each group.
---!load: src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua
 
 local function currentStubMap(grain)
     local m = {
@@ -199,7 +199,8 @@ do
     writeSys.providerMode = "TRUTH"
     writeSys.valueMap.writeValueAtWorld = function() return false, "PROVIDER_REFUSAL" end
     local a16revBefore = writeSys.moistureRevision
-    local a16accepted = writeSys:applyWaterAtCell(1, 10, 10, 0.02)
+    -- SCS-273: the door takes mm; 3.875 mm (0.02 of a loam store) is whole raw steps.
+    local a16accepted = writeSys:applyWaterAtCell(1, 10, 10, 3.875)
     T.eq("A16 BUILT: a native region-write refusal fails the provider closed",
         writeSys.providerMode, "UNAVAILABLE_PENDING_RELOAD")
     T.eq("A16b BUILT: the write failed-closed provider is no longer current",
@@ -209,7 +210,7 @@ do
     T.eq("A16d BUILT: water whose destination write refused is still accepted",
         a16accepted, true)
     T.near("A16e BUILT: the refused spend conserves the full pre-spend amount",
-        writeSys._mapWaterPending[1][4097], 0.02, 1e-12)
+        writeSys._mapWaterPending[1][4097], 3.875, 1e-12)
 end
 
 local Ref = {}

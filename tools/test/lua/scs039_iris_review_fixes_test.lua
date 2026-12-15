@@ -6,7 +6,7 @@
 -- report nil grain on absent zone cells, readable hourly mutations advance the
 -- provider revision, the compact digest binds full leaf identity, save capture
 -- refreshes dirty aggregates, and PENDING_ONLY binds the retained COMPLETE base.
---!load: src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua, src/maps/CropStressValueMap.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/IrrigationManager.lua, src/SaveLoadHandler.lua, src/maps/CropStressValueMap.lua
 
 local UPR = 1 / CropStressValueMap.RAW_SPAN
 
@@ -85,17 +85,17 @@ end
 do
   local function fakeWeather(irrigate)
     return {
-      getHourlyEvapMultiplier = function() return 0 end,
-      getHourlyRainAmount = function() return 0 end,
+      getRainMm = function() return 0 end, getSpanReferenceEt = function() return 0 end,
     }
   end
   local read = SoilMoistureSystem.new({})
   read.isInitialized = true
   read.fieldData[1] = { fieldId = 1, moisture = 0.5, soilType = "loamy" }
-  read.irrigationGains[1] = 0.1
+  read.irrigationGains[1] = 0.001   -- SCS-273: store per real hour, x f per game hour
   local revBefore = read.moistureRevision
   read:hourlyUpdate(fakeWeather(), 1, 0, false, nil)
-  T.near('fix4.readableMoistureMoved', read.fieldData[1].moisture, 0.6, 1e-9)
+  T.near('fix4.readableMoistureMoved', read.fieldData[1].moisture,
+    WaterBalance.addMm(0.5, IrrigationManager.applicationMm(0.001, 1, WaterBalance.timeFactor(1)), WaterBalance.SOILS.loamy), 1e-9)
   T.eq('fix4.revisionAdvancedOnce', read.moistureRevision, revBefore + 1)
 
   local sub = SoilMoistureSystem.new({})
@@ -104,7 +104,7 @@ do
   sub._mapSeeded[1] = true
   sub._fieldVerts[1] = { vx = { 0, 100, 100, 0 }, vz = { 0, 0, 100, 100 }, n = 4 }
   sub.providerMode = "TRUTH"
-  sub.valueMap = { available = true }
+  sub.valueMap = { available = true, countRawInPolygons = function() return 0 end }
   local revBefore2 = sub.moistureRevision
   sub:hourlyUpdate(fakeWeather(), 1, 0, false, nil)
   T.eq('fix4.subStepNoRevision', sub.moistureRevision, revBefore2)

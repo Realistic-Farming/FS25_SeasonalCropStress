@@ -4,7 +4,7 @@
 -- activityStateCode, pauseReasonCode, nextWakeKindCode, stateRevision. No owner,
 -- source, schedule, coverage, rate, cost or rain total enters the public row.
 -- An older payload without the block reads as neutral absent.
---!load: src/SoilMoistureSystem.lua, src/integrations/CropStressNetworkSyncBridge.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/integrations/CropStressNetworkSyncBridge.lua
 
 local function managerWithSystems()
   local irr = { systems = {

@@ -4,7 +4,7 @@
 -- edge and never on repeated false or false-to-true. One authoritative
 -- settings owner routes panel, sync-event and SettingsHub writes through apply,
 -- validate, subsystem re-apply and the mode edge.
---!load: src/IrrigationManager.lua, src/CropStressManager.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/CropStressManager.lua
 
 -- 1. FILL-ONCE EDGE on the irrigation manager.
 do

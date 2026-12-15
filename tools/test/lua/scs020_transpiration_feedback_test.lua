@@ -4,7 +4,7 @@
 -- A blocked cell stays wetter; an excellent-credit cell dries faster; SF absent
 -- or neutral is bit-identical to today (factor 1.0). Firewall: read-only.
 --
---!load: src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua
 
 g_currentMission = { _isServer = true, environment = {} }
 function g_currentMission:getIsServer() return self._isServer end

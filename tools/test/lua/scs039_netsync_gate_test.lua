@@ -2,7 +2,7 @@
 -- SCS-039 / GRID-1 (SDS 3.8): the NetworkSync aggregate mirror is active only
 -- when registerModule returns EXACTLY true, and its read callback updates
 -- legacy aggregates only while the SCS fine map is not the current authority.
---!load: src/SoilMoistureSystem.lua, src/integrations/CropStressNetworkSyncBridge.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/integrations/CropStressNetworkSyncBridge.lua
 
 local function soilWithField(providerMode, withMap)
   local s = SoilMoistureSystem.new({})

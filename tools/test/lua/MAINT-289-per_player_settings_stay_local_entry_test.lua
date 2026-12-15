@@ -1,4 +1,4 @@
---!load: src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, tools/test/lua/maint165_main_world.lua, main.lua
+--!load: src/WaterBalance.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, tools/test/lua/maint165_main_world.lua, main.lua
 -- MAINTENANCE row 289: SCS's per-player settings stay per player (Tyson, 2026-10-08: hudVisible, alertsEnabled and
 -- alertCooldown are each player's own; debugMode stays a server setting, as SCS's panel has it).
 --
@@ -119,8 +119,10 @@ group("J", function()
         if e.t == "str" then carried[e.v] = true end
         if i == 2 then count = e.v end
     end
-    T.ok("J0 the bulk event the host writes carries none of the three per-player keys, and 9 settings",
-        not carried.hudVisible and not carried.alertsEnabled and not carried.alertCooldown and count == 9 and carried.difficulty == true,
+    -- SCS-273 (decision A-3): 8 settings, the evapotranspiration setting is gone.
+    T.ok("J0 the bulk event the host writes carries none of the three per-player keys, and 8 settings",
+        not carried.hudVisible and not carried.alertsEnabled and not carried.alertCooldown and count == 8 and carried.difficulty == true
+            and not carried.evapotranspiration,
         "count " .. tostring(count))
     -- The client: its own choices, and a stale difficulty; the event read where a client reads it.
     g_server, g_client = nil, {}

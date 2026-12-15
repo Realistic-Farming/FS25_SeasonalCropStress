@@ -10,7 +10,7 @@
 -- The map-present half is driven through a stub value map: the engine calls
 -- themselves are not testable off a running game, but the DELEGATION (what gets
 -- called, with what, and what is skipped) is, and that is where the bugs live.
---!load: src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua
 
 -- A stub standing in for the engine-backed map. Records what it was asked to do.
 local function stubMap(grain)
@@ -101,9 +101,11 @@ end
 
 -- 2. ENGINE-ABSENT CELL BEHAVIOUR IS UNCHANGED: applyWaterAtCell still
 --    materialises a cell and still moves the aggregate, exactly as SCS-018.
+-- SCS-273: the door takes mm; 38.75 mm is 0.20 of a loam store below field capacity.
+local GAIN_MM = 0.20 * WaterBalance.SOILS.loamy.tawMm / 0.8
 do
   local sys = newSystem()
-  sys:applyWaterAtCell(1, 10, 10, 0.20)
+  sys:applyWaterAtCell(1, 10, 10, GAIN_MM)
   local d = sys.fieldData[1]
   T.eq("absent.cellMaterialised", d.cellCount, 1)
   T.ok("absent.cellHoldsWater", d.cellSum > 0.5)
@@ -117,7 +119,7 @@ do
   sys.valueMap = stubMap(2)
   T.eq("present.mapActive", sys:mapActive(), true)
 
-  sys:applyWaterAtCell(1, 10, 10, 0.20)
+  sys:applyWaterAtCell(1, 10, 10, GAIN_MM)
   local d = sys.fieldData[1]
   -- The cell store must NOT be touched once the map carries the truth,
   -- or two stores drift apart and nobody knows which one is the ground.
@@ -126,8 +128,7 @@ do
 
   local v, grain = sys:getMoisture(1, 10, 10)
   -- SCS-039 quantisation law: a positional write lands on whole raw steps, so the
-  -- read-back is the semantic amount floored to the nearest raw step (a 0.20 gain
-  -- becomes 50 of the 254 steps), always within one raw step of 0.70.
+  -- read-back is within one raw step of 0.70 (38.75 mm is about 51 steps below FC).
   T.near("present.readsMapValue", v, 0.70, 1 / CropStressValueMap.RAW_SPAN)
   T.eq("present.reportsMapGrain", grain, 2)
 end

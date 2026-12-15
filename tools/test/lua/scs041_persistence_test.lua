@@ -5,7 +5,7 @@
 -- pruneAbsorptionMissingFields). Only the one carried current-hour window is
 -- persisted; old windows expire, corrupt/foreign leaves stand down, markers
 -- persist and normalize, and reload replaces rather than adds.
---!load: src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/SoilMoistureSystem.lua
 
 local acceptAll = function(_span, total) return total end
 
@@ -22,7 +22,7 @@ end
 local function normalArgs(over)
   local a = {
     requestPerWindow = 0.015, windowEnd = 50, windowCount = 1,
-    soilFactor = 1.0, fieldId = 1,
+    soilFactor = 1.0, baseMm = 0.018, fieldId = 1,
     providerMode = "TRUTH", providerGrain = 2,
     cellKey = "TRUTH:2:10:20",
     providerCenterX = -2101, providerCenterZ = -2087,

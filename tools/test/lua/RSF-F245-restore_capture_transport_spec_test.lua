@@ -1,4 +1,4 @@
---!load: src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/SaveLoadHandler.lua, src/events/CropStressMoistureInitEvent.lua, src/integrations/CropStressNetworkSyncBridge.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/SaveLoadHandler.lua, src/events/CropStressMoistureInitEvent.lua, src/integrations/CropStressNetworkSyncBridge.lua
 -- RSF-F245 v0.7 item 5 and RSF-F247 v0.5 items 3 and 6 through the REAL
 -- SaveLoadHandler restore barrier, XML reader and writers, and both transport
 -- paths. Groups: X row installs and the per-load record, Y envelope and carrier

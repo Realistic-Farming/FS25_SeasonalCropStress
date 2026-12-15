@@ -8,7 +8,7 @@
 --
 -- This is the engine-free core the file layer will drive (Group D and Group K
 -- model the same contract).
---!load: src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, src/SaveLoadHandler.lua
 
 local function soilAt(revision, cursor)
   local soil = SoilMoistureSystem.new({})

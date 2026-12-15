@@ -326,8 +326,18 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
 - [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
 
-## 2026-12-13: the irrigation dialog names each Performance figure one time
+## 2026-12-10: field water in millimetres with real daily demand (#273, part A of #261)
 
+- [x] The field moisture value now holds plant-available water: 0% is the wilting point, 80% is field capacity and 100% is saturation, linear in millimetres by the soil (loamy sand 90 mm, loam 155 mm, clay 160 mm at field capacity for the top 1.0 m, FAO-56 Table 19). Water above field capacity drains in one to three real days.
+- [x] Rain is 2.3 mm an hour at full rain scale (none in hail or snow hours). Crops take FAO-56 reference evapotranspiration (Hargreaves, from the day's temperature window and the sun at the map's latitude) times the crop split of #249: almost nothing at night or in winter, about 5 mm a day for maize at full cover in midsummer. Peoria, Illinois is the reference climate.
+- [x] One game month moves one real month of water at every days-per-month setting: rain, demand, drainage, placed irrigation and its cost, finite source water and its refill, Irrigate Now, and the daily settle. Vehicles carry real litres (1 L per m2 = 1 mm); the sprayer's x5 is gone.
+- [x] Irrigate Now is drawn and charged like one running game hour. The evapotranspiration setting and the difficulty's evaporation factor are gone; difficulty keeps its stress multiplier.
+- [x] A save from before this change resets each field's water once to the season start, and its saved crop stress to 0. The ground with no cell (#282) is reset with the cells.
+- [x] No release gate: the water model is live when it merges, part by part. Part A alone makes maize, soybean, sunflower and potato lose 26 to 29 percent in a normal year (offline simulation, see the PR); the maintainers know.
+- [x] Tests: new bar `SCS-273-*` (6 files, 227 assertions); the #281 and #282 bars moved to mm; whole game year against the reference simulation within 0.02 of each monthly mean; batteries `tools/test/mutate_scs273_*.py`; full suite 4567 assertions, 0 failed, 103 files.
+- [~] Soil Fertilizer: its establishment-failure threshold must stay above field capacity (0.8) and its leaching changes with wetter soil. That check is on the Soil Fertilizer side, not in this change.
+- [~] Not proved: multiplayer, a southern map, the HUD and PDA showing mm.
+## 2026-12-13: the irrigation dialog names each Performance figure one time
 - [x] The Performance block of the irrigation schedule dialog read "Flow Rate  Flow Rate: 0.040/hr", "Efficiency  Efficiency: 80%" and "Est. Cost  Est. Cost: $12/hr": a label cell stood before each value cell, and the value text carries its own label in all 26 languages. The three label cells are gone; each value cell takes its label's column and the column's width, so long translations (Danish "Estimerede omkostninger: ...") fit (estimate).
 - [x] No translation changed. The hidden wear row is unchanged.
 - [x] Tests: new bar `tools/test/irrigation-performance-labels.mjs` (it runs the real dialog code through onOpen against the real XML and translation files), 203 of 203 (development fails 83 rows, 78 of them a figure named twice: 26 languages x 3 figures); battery `tools/test/mutate_scs_irrigation_labels.py`, 15 of 15 killed; full suite 4614 assertions, 0 failed, 100 files.

@@ -324,8 +324,19 @@
 - [~] Owed: multiplayer; the 2 m map; in game, see the PR body.
 - [ ] Known and unchanged: `materialiseRelief` run after water landed overwrites existing cells and counts them twice (it runs once before any water in normal play).
 
-## 2026-12-13: irrigation dialog Performance labels
+## 2026-12-10: field water in millimetres (#273, part A of #261)
 
+- [x] `src/WaterBalance.lua` (new, sourced before `WeatherIntegration.lua`): soil water, value and mm, f = (365.25 / 12) / daysPerPeriod, day of year by hemisphere, FAO-56 eq. 21 and 28 radiation over a tick's span, `referenceEt` (Hargreaves; hourly Penman-Monteith when humidity and wind are given), rain, drainage, the value map bands.
+- [x] `SoilMoistureSystem:hourlyUpdate` in mm (scalar, cells, the #282 background, map bands with the floor at raw 1); `applyWaterAtCell` takes mm; `settleDaily` per real day in mm; the absorption cap in mm per real hour x f.
+- [x] `WeatherIntegration`: rain in mm, the day window with its fallbacks, `getSpanReferenceEt`, the forecast on the season's weather objects; `getHourlyEvapMultiplier` and the VPD term removed.
+- [x] `IrrigationManager:getApplicationMm` at every read site; cost, finite draw and refill x f; Irrigate Now charged; the PDA shows the rate in mm per real hour; `CropStressManager:getFieldWater`; the `waterModel="mm1"` save attribute and the one reset (repainted each hour until a map outline is complete).
+- [x] The evapotranspiration setting removed (panel, SettingsHub, sync event 9 -> 8 values, saved settings, help); help texts for the mm model.
+- [ ] The HUD and PDA still show the published percentage only; showing mm on them is not done (layout and wording to decide).
+- [ ] The rain key counts its own modelled mm (5 per game hour at full scale), not the soil's rain mm.
+- [ ] `SoilMoistureSystem.lua`, `IrrigationManager.lua` and `CropStressManager.lua` were over the 1,500 line rule before this change and grow by it; splitting them is its own item.
+- [ ] Real pivot and drip capacity and price: its own proposal after this one.
+- [~] Owed: Soil Fertilizer threshold check (their side); multiplayer.
+## 2026-12-13: irrigation dialog Performance labels
 - [x] `gui/IrrigationScheduleDialog.xml`: the label cells of flow rate, efficiency and cost removed; the value cells at 0 px (380 px wide) and 390 px (370 px wide).
 - [x] `tools/test/irrigation-performance-labels.mjs` (new, in `npm run all`), 203 of 203; battery 15 of 15 killed.
 - [~] Owed: read the Performance block on a screen, on a real drip and a real pivot system (TESTING row in the PR). The automated in-game A/B reads the cells, not the picture.
