@@ -353,6 +353,13 @@ function CropConsultantDialog:buildRecommendation()
     else
         table.insert(lines, t("cs_rec_ok"))
     end
+    -- SCS-274: the line above judges the top layer; a deep-rooted crop at Ks 1
+    -- is still supplied from the subsoil.
+    local subsoil = CropConsultant ~= nil and CropConsultant.subsoilSupplyingText ~= nil
+        and CropConsultant.subsoilSupplyingText(g_cropStressManager, worst.fieldId, worst.moisture) or nil
+    if subsoil ~= nil then
+        table.insert(lines, subsoil)
+    end
 
     if weatherInteg ~= nil then
         local proj = weatherInteg:getMoistureForecast(worst.fieldId, 3)

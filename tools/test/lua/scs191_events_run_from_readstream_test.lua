@@ -18,7 +18,7 @@
 -- The refusal rows carry a witness for the same reason in the other direction:
 -- "nothing happened" is also what a dead event looks like, so each refusal is
 -- preceded by an owned delivery on the SAME fixture that must visibly apply.
---!load: src/IrrigationManager.lua, src/events/CropStressIrrigateNowEvent.lua, src/events/CropStressIrrigateNowResultEvent.lua, src/events/CropStressPivotRemoteEvent.lua, src/events/CropStressScheduleSyncEvent.lua, src/events/CropStressRainKeyCommandEvent.lua, src/events/CropStressRainKeyResultEvent.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/events/CropStressIrrigateNowEvent.lua, src/events/CropStressIrrigateNowResultEvent.lua, src/events/CropStressPivotRemoteEvent.lua, src/events/CropStressScheduleSyncEvent.lua, src/events/CropStressRainKeyCommandEvent.lua, src/events/CropStressRainKeyResultEvent.lua
 
 -- ── engine delivery models ─────────────────────────────────
 

@@ -28,7 +28,7 @@
 --   E4  the Agronomy dial switched off: 6.0
 --   E5  no SettingsHub: 6.0
 --
---!load: src/integrations/OptionScalingResolver.lua, src/IrrigationManager.lua
+--!load: src/WaterBalance.lua, src/integrations/OptionScalingResolver.lua, src/IrrigationManager.lua
 
 local function group(name, fn)
   local ok, err = pcall(fn)
@@ -54,8 +54,10 @@ local function spine(preset, agronomy, agronomyOn)
 end
 
 --- One finite-water hour span: a 48-unit source, one scheduled pivot at pressure 1.0, six hours, no rain.
+--- SCS-273: each game hour draws f source-hours; at 30 days per period f is 30.44 / 30.
+local F30 = WaterBalance.timeFactor(30)
 local function drawn(hub)
-  g_currentMission = { settingsHub = hub }
+  g_currentMission = { settingsHub = hub, environment = { daysPerPeriod = 30 } }
   local mgr = IrrigationManager.new(nil)
   mgr.waterSources = {}
   mgr:registerWaterSource({
@@ -78,21 +80,21 @@ group("E0", function()
 end)
 
 group("E1", function()
-  T.near("E1 Punishing: six scheduled hours draw 8.4 (1.4 a system-hour)", drawn(hubWith(spine("punishing", 2.0, true))), 8.4, 1e-9)
+  T.near("E1 Punishing: six scheduled hours draw 8.4 (1.4 a system-hour)", drawn(hubWith(spine("punishing", 2.0, true))), 8.4 * F30, 1e-9)
 end)
 
 group("E2", function()
-  T.near("E2 Relaxed: six scheduled hours draw 4.2 (0.7 a system-hour)", drawn(hubWith(spine("relaxed", 0.0, true))), 4.2, 1e-9)
+  T.near("E2 Relaxed: six scheduled hours draw 4.2 (0.7 a system-hour)", drawn(hubWith(spine("relaxed", 0.0, true))), 4.2 * F30, 1e-9)
 end)
 
 group("E3", function()
-  T.near("E3 Standard: the neutral 6.0", drawn(hubWith(spine("standard", 1.0, true))), 6.0, 1e-9)
+  T.near("E3 Standard: the neutral 6.0", drawn(hubWith(spine("standard", 1.0, true))), 6.0 * F30, 1e-9)
 end)
 
 group("E4", function()
-  T.near("E4 the Agronomy dial switched off: 6.0", drawn(hubWith(spine("punishing", 2.0, false))), 6.0, 1e-9)
+  T.near("E4 the Agronomy dial switched off: 6.0", drawn(hubWith(spine("punishing", 2.0, false))), 6.0 * F30, 1e-9)
 end)
 
 group("E5", function()
-  T.near("E5 no SettingsHub: 6.0", drawn(nil), 6.0, 1e-9)
+  T.near("E5 no SettingsHub: 6.0", drawn(nil), 6.0 * F30, 1e-9)
 end)

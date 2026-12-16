@@ -3,7 +3,7 @@
 -- TimeGuardScheduler on the `simulation` flow class, and a time skip settles
 -- exactly the skipped days (catch-up, no forfeit). We drive the REAL scheduler
 -- with a fake clock, exactly as the brief's bench does.
---!load: src/SoilMoistureSystem.lua, ../FS25_TimeGuard/src/TimeGuardScheduler.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua, ../FS25_TimeGuard/src/TimeGuardScheduler.lua
 
 -- Minimal TGLogger stub (the scheduler logs through it; stub to keep output clean).
 TGLogger = TGLogger or {

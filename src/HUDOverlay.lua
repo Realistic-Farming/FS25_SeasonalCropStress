@@ -70,10 +70,16 @@ HUDOverlay.PCT_W            = 0.024   -- reserved width for the row's "NN%" text
 HUDOverlay.SCROLL_GUTTER_W  = 0.010   -- reserved gutter for the scroll indicator
 HUDOverlay.TEXT_SIZE         = 0.013
 HUDOverlay.HEADER_TEXT_SIZE  = 0.014
--- BUILD 14:39 (Sam DESIGN 14:20): 6 -> 4 visible rows so the panel's box tops out
--- at ~0.320 in the suite layout. Every consumer (row paint, panel height, scroll
+-- BUILD 14:39 (Sam DESIGN 14:20): 6 -> 4 visible rows. At the factory home
+-- (PANEL_Y 0.236481, scale 1) the four-row box tops out at about 0.380: header
+-- 0.028 + rows 0.096 + paddings 0.008 + footer band 0.012. Every consumer (row paint, panel height, scroll
 -- clamps) derives from this one constant, and scrolling still reaches the rest.
 HUDOverlay.MAX_FIELDS        = 4
+-- The footer line (the forecast hint or the edit hint, drawn at py + PADDING at a
+-- text size of up to 0.011) gets its own band below the rows. calcPanelHeight adds
+-- it, so the draw and every hit test keep one height. Without it the hint drew
+-- into the last row, which started at py + 2 * PADDING.
+HUDOverlay.FOOTER_H          = 0.012
 
 -- ── Forecast strip layout ──────────────────────────────────
 -- BUILD 15:47 (Sam DESIGN 15:46): the strip renders to the RIGHT of the main panel
@@ -909,6 +915,7 @@ function HUDOverlay:rebuildForecast()
         projections   = projections,
         isApproximate = isApprox,
     }
+    self:refreshRootZoneText()
 end
 
 -- ============================================================
@@ -919,6 +926,7 @@ function HUDOverlay:calcPanelHeight(numRows)
     return HUDOverlay.HEADER_H * s
         + (numRows * HUDOverlay.ROW_H * s)
         + HUDOverlay.PADDING * 2 * s
+        + HUDOverlay.FOOTER_H * s
 end
 
 -- ============================================================
@@ -1079,7 +1087,8 @@ function HUDOverlay:draw()
     -- Empty state
     if showEmpty then
         setTextColor(unpack(HUDOverlay.COLOR_DIM_TEXT))
-        renderText(px + pad, py + pad + (rowH - HUDOverlay.TEXT_SIZE * s) * 0.5,
+        -- In the one row slot, above the footer band.
+        renderText(px + pad, py + pad + HUDOverlay.FOOTER_H * s + (rowH - HUDOverlay.TEXT_SIZE * s) * 0.5,
             HUDOverlay.TEXT_SIZE * s,
             (g_i18n ~= nil and g_i18n:getText("cs_hud_no_crop")) or "No field data")
         setTextAlignment(RenderText.ALIGN_LEFT)
@@ -1122,6 +1131,11 @@ function HUDOverlay:draw()
         -- line, which never showed while isPlayerInVehicle missed a seated player (#234).
         local hintText = (g_i18n ~= nil and g_i18n:getText("cs_hud_click_forecast")) or "RMB = select row / edit mode"
         renderText(px + pad, py + pad, 0.010 * s, hintText)
+    elseif self.rootZoneText ~= nil then
+        -- SCS-274: the footer line of the selected field (the row above shows its
+        -- top layer in percent).
+        setTextColor(unpack(HUDOverlay.COLOR_DIM_TEXT))
+        renderText(px + pad, py + pad, 0.010 * s, self.rootZoneText)
     end
 
     -- Scroll indicator (show when there are more fields than visible)
@@ -1150,24 +1164,24 @@ function HUDOverlay:drawFieldRow(row, px, rowY, s)
     local cropLabel = row.cropName or "?"
     local stageStr  = row.growthStage and (" S" .. tostring(row.growthStage)) or ""
     local label     = string.format("F%d · %s%s", row.fieldId, cropLabel, stageStr)
-    -- BUILD 15:47: clip so a long crop name can never run under the bar; the
-    -- stress "!" is appended AFTER the clip so it always survives.
-    -- Wizard 2026-08-21 (width-mult wave): the cap derives from the actual gap
-    -- between label start and bar start instead of a fixed count, so widening
-    -- the pane with an edge-drag buys longer labels. 0.53 * TEXT_SIZE per glyph
-    -- is the ratio the old fixed caps (13-in-0.090, 10-in-0.070) encoded.
+    -- The label fits the gap between its start and the bar, so a long crop name
+    -- never runs under the bar, and widening the pane with an edge drag shows more.
+    -- It is measured and cut the way the base game HUD cuts a text
+    -- (Utils.limitTextToWidth, dataS utils/Utils.lua: by character with
+    -- getTextWidth, ending in "..."). The old cut guessed a byte count from the
+    -- text height, which was too short and could split the 2-byte middle dot.
+    -- The stress " !" is kept out of the cut, and its width is reserved, so it
+    -- always shows.
+    local textSize    = HUDOverlay.TEXT_SIZE * s
     local labelStartX = px + pad + HUDOverlay.SELECTED_BORDER_W * s
     local labelEndX   = px + panelW - pad - HUDOverlay.SCROLL_GUTTER_W * s
                         - HUDOverlay.PCT_W * s - barW
-    local maxChars = math.max(4, math.floor((labelEndX - labelStartX) / (HUDOverlay.TEXT_SIZE * s * 0.53)))
-    if string.len(label) > maxChars then
-        label = string.sub(label, 1, maxChars)
-    end
     local stressStr = (row.inStressWindow and stress > 0.15) and " !" or ""
+    local labelW = labelEndX - labelStartX - getTextWidth(textSize, stressStr)
+    label = Utils.limitTextToWidth(label, textSize, math.max(0, labelW), false, "...")
 
     setTextColor(unpack(HUDOverlay.COLOR_TEXT))
-    renderText(px + pad + HUDOverlay.SELECTED_BORDER_W * s, rowY + pad,
-        HUDOverlay.TEXT_SIZE * s, label .. stressStr)
+    renderText(labelStartX, rowY + pad, textSize, label .. stressStr)
 
     -- Right-side columns, all INSIDE the panel: bar | pct | scroll gutter | pad.
     -- The pct text used to start at panelW - pad and painted past the panel's
@@ -1314,7 +1328,11 @@ function HUDOverlay:drawForecastStrip(px, py)
     end
     local proj = projections or {}
     local displayVals = {}
-    if type(currentMoisture) == "number" then
+    if type(currentMoisture) == "number" and projections == nil then
+        -- SCS-274: no projection (a pure client, where the forecast runs on the
+        -- server only): "Now" alone, never the current value drawn as a forecast.
+        displayVals = { currentMoisture }
+    elseif type(currentMoisture) == "number" then
         displayVals = {
             currentMoisture,
             proj[1] or currentMoisture,
@@ -1625,6 +1643,20 @@ function HUDOverlay:rebuildDisplayRows()
             end
         end
     end
+    self:refreshRootZoneText()
+end
+
+--- SCS-274 (part B, row 9): the selected field's root-zone line, "Root zone NN mm
+--- of NN mm" (top layer plus, for a deep-rooted crop, the lower layer), from
+--- getFieldWater. nil with no selection or no value (switched off, no reading).
+function HUDOverlay:refreshRootZoneText()
+    self.rootZoneText = nil
+    local mgr = self.manager
+    if self.selectedFieldId == nil or mgr == nil or type(mgr.getFieldWater) ~= "function" then return end
+    local fw = mgr:getFieldWater(self.selectedFieldId)
+    if fw == nil or type(fw.rootZoneMm) ~= "number" or type(fw.rootZoneTawMm) ~= "number" then return end
+    local tpl = (g_i18n ~= nil and g_i18n:getText("cs_root_zone_mm")) or "Root zone %d mm of %d mm"
+    self.rootZoneText = string.format(tpl, math.floor(fw.rootZoneMm + 0.5), math.floor(fw.rootZoneTawMm + 0.5))
 end
 
 -- ============================================================

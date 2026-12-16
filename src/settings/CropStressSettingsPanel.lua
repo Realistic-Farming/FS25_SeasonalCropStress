@@ -82,10 +82,10 @@ local CATEGORIES = {
     {
         id     = "simulation",
         label  = "Simulation",
-        desc   = "Difficulty, evaporation\nand yield loss settings",
+        desc   = "Difficulty, yield loss\nand finance settings",
         accent = C.sim_accent,
         sections = {
-            { header = "Core Systems",       items = { "enabled", "difficulty", "evapotranspiration" } },
+            { header = "Core Systems",       items = { "enabled", "difficulty" } },
             { header = "Yield & Thresholds", items = { "maxYieldLoss", "criticalThreshold" } },
             { header = "Finance",            items = { "irrigationCosts", "finiteWater" } },
         },
@@ -119,13 +119,6 @@ local SETTINGS_META = {
         stype = "multi",
         opts  = { "Easy", "Normal", "Hard" },
         vals  = { "easy", "normal", "hard" },
-    },
-    evapotranspiration = {
-        label = "Evaporation Rate",
-        desc  = "How quickly soil moisture evaporates each hour",
-        stype = "multi",
-        opts  = { "Slow", "Normal", "Fast" },
-        vals  = { "slow", "normal", "fast" },
     },
     maxYieldLoss = {
         label = "Max Yield Loss",
@@ -1009,7 +1002,7 @@ function CropStressSettingsPanel:buildStatusString()
     table.insert(lines, "--- Settings ---")
     if m.settings then
         local s = m.settings
-        table.insert(lines, string.format("  Difficulty: %s  Evap: %s", s.difficulty, s.evapotranspiration))
+        table.insert(lines, string.format("  Difficulty: %s", s.difficulty))
         table.insert(lines, string.format("  Max yield loss: %.0f%%  Crit threshold: %.0f%%",
             (s.maxYieldLoss or 0) * 100, (s.criticalThreshold or 0) * 100))
         table.insert(lines, string.format("  Irrigation costs: %s  Alerts: %s  Cooldown: %dh",

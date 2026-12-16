@@ -42,6 +42,9 @@ local modDir = SeasonalCropStressModDirectory
 -- Live Controls chord for an InputAction, so hints show the real
 -- binding rather than a factory default (KEYBINDS-R220-20261006).
 source(modDir .. "src/utils/CsLiveKeyLabel.lua")
+-- SCS-273: the water model in millimetres (pure maths). WeatherIntegration and
+-- SoilMoistureSystem read it, and SoilMoistureSystem's soil table is its table.
+source(modDir .. "src/WaterBalance.lua")
 source(modDir .. "src/WeatherIntegration.lua")
 
 -- Value-map substrate (SCS-039): loads BEFORE SoilMoistureSystem, which
@@ -67,6 +70,7 @@ source(modDir .. "src/SoilMoistureGround.lua")
 -- #248 and #251: growth-stage spans by state name (heat and frost stages and the drought windows read them).
 source(modDir .. "src/utils/GrowthStageSpans.lua")
 source(modDir .. "src/CropStressModifier.lua")
+source(modDir .. "src/ForageLedger.lua")        -- #262: a forage field mowed in parts
 source(modDir .. "src/IrrigationManager.lua")
 -- SCS-042 one-hop runoff: after IrrigationManager, before CropStressManager, which
 -- constructs it beside the moisture owner.
@@ -104,6 +108,8 @@ source(modDir .. "src/integrations/CropStressMasterHUDBridge.lua")
 -- Event bus
 source(modDir .. "src/events/CropStressSettingsSyncEvent.lua")
 source(modDir .. "src/events/CropStressMoistureInitEvent.lua")
+-- SCS-274: part B values of changed fields, hourly, when NetworkSync is absent
+source(modDir .. "src/events/CropStressFieldWaterEvent.lua")
 source(modDir .. "src/events/CropStressIrrigateNowEvent.lua")
 source(modDir .. "src/events/CropStressIrrigateNowResultEvent.lua")
 source(modDir .. "src/events/CropStressIrrigationStateEvent.lua")
@@ -347,6 +353,7 @@ Mission00.loadMission00Finished = Utils.appendedFunction(Mission00.loadMission00
         addConsoleCommand("csHelp",        "List all CropStress debug commands",                           "consoleHelp",        g_csManager)
         addConsoleCommand("csStatus",      "Print full system status to log",                              "consoleStatus",      g_csManager)
         addConsoleCommand("csSetMoisture", "Set field moisture: csSetMoisture <fieldId> <0.0-1.0>",        "consoleSetMoisture", g_csManager)
+        addConsoleCommand("csSetLowerWater", "Set lower-layer water: csSetLowerWater <fieldId> <mm>",   "consoleSetLowerWater", g_csManager)
         addConsoleCommand("csForceStress", "Force maximum stress: csForceStress <fieldId>",                "consoleForceStress", g_csManager)
         addConsoleCommand("csSimulateHeat","Simulate heat wave: csSimulateHeat <days>",                    "consoleSimulateHeat",g_csManager)
         -- Cultivator Settings owns csDebug; keep our toggle distinct and remove only our command on unload.
@@ -434,6 +441,7 @@ FSBaseMission.delete = Utils.appendedFunction(FSBaseMission.delete, function(sel
             removeConsoleCommand("csHelp")
             removeConsoleCommand("csStatus")
             removeConsoleCommand("csSetMoisture")
+            removeConsoleCommand("csSetLowerWater")
             removeConsoleCommand("csForceStress")
             removeConsoleCommand("csSimulateHeat")
             removeConsoleCommand("csDebugLog")

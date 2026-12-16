@@ -297,6 +297,16 @@
 - [ ] Alfalfa and clover: add them to `MOWER_FORAGE` after their normal-year check on the water model (#277 decision 2).
 - [~] Owed: multiplayer; a contract mowing job; StockGuard in the chain (it does not load the test save).
 
+## 2026-12-06: the part-mowed forage field (#262, #278)
+
+- [x] `src/ForageLedger.lua` (new): cells, parts (cohorts), marking, the charge of a cut, the hourly pass per part (the narrowed regrowth reset, merge, fold, the shown value), pack and unpack with signed cell indices.
+- [x] `src/CropStressModifier.lua`: the mower, cutter and new mulcher layers mark and charge; `droughtIncrement` is the one stress formula of the field hour and of each part; `resetStress` drops the parts. `src/CropStressManager.lua`: `csForceStress` drops the parts; the `getYieldKeepFactor` comment. `src/SaveLoadHandler.lua`: `forageLedger` on the XML rows and the StateLedger table, installed by the restore barrier. `main.lua`: sources the new file.
+- [x] Bar 57 of 57, battery 20 of 20.
+- [ ] #263: whichever merges second adds its land gate to `ForageLedger.processHour` and to the marks.
+- [ ] `SaveLoadHandler.lua` and `CropStressManager.lua` are over 1500 lines; this change adds only wiring there (the ledger is its own file).
+- [~] Owed: multiplayer; the frame cost on a large field at high time scale.
+- [x] 2026-12-08: the cut at the field label takes the stress of the grass it cuts (`src/ForageLedger.lua`, `labelAhead`). Bar 63 of 63, battery 24 of 24.
+- [ ] A cell marked only for its label point: nothing saves that its centre still stands. A narrow pass that cuts only an off-centre label is forgotten after an hour; with other grass cut in the same period, the cell's centre is later charged that part's stress.
 ## 2026-12-09: irrigation schedules by unique id (#265)
 
 - [x] src/SaveLoadHandler.lua: `systemUniqueId` and `resolveIrrigationSystem`; the unique id is written and read on the XML path and carried in `buildStateTable`; the restore activates the live id.
@@ -320,3 +330,53 @@
 - [x] Checked that nothing read the rows outside the window: `displayRows` and `totalValidFields` are used only inside HUDOverlay.lua (draw, row click, scroll, scroll indicator), and each reads the window rows or the count.
 - [~] Owed: multiplayer and other maps in game.
 - [ ] Known and unchanged: `HUDOverlay:toggle` builds up to 4 stub rows from `fieldById` when the rebuild gives none.
+
+## 2026-12-10: field water in millimetres (#273, part A of #261)
+
+- [x] `src/WaterBalance.lua` (new, sourced before `WeatherIntegration.lua`): soil water, value and mm, f = (365.25 / 12) / daysPerPeriod, day of year by hemisphere, FAO-56 eq. 21 and 28 radiation over a tick's span, `referenceEt` (Hargreaves; hourly Penman-Monteith when humidity and wind are given), rain, drainage, the value map bands.
+- [x] `SoilMoistureSystem:hourlyUpdate` in mm (scalar, cells, the #282 background, map bands with the floor at raw 1); `applyWaterAtCell` takes mm; `settleDaily` per real day in mm; the absorption cap in mm per real hour x f.
+- [x] `WeatherIntegration`: rain in mm, the day window with its fallbacks, `getSpanReferenceEt`, the forecast on the season's weather objects; `getHourlyEvapMultiplier` and the VPD term removed.
+- [x] `IrrigationManager:getApplicationMm` at every read site; cost, finite draw and refill x f; Irrigate Now charged; the PDA shows the rate in mm per real hour; `CropStressManager:getFieldWater`; the `waterModel="mm1"` save attribute and the one reset (repainted each hour until a map outline is complete).
+- [x] The evapotranspiration setting removed (panel, SettingsHub, sync event 9 -> 8 values, saved settings, help); help texts for the mm model.
+- [ ] The HUD and PDA still show the published percentage only; showing mm on them is not done (layout and wording to decide).
+- [ ] The rain key counts its own modelled mm (5 per game hour at full scale), not the soil's rain mm.
+- [ ] `SoilMoistureSystem.lua`, `IrrigationManager.lua` and `CropStressManager.lua` were over the 1,500 line rule before this change and grow by it; splitting them is its own item.
+- [ ] Real pivot and drip capacity and price: its own proposal after this one.
+- [~] Owed: Soil Fertilizer threshold check (their side); multiplayer.
+
+## 2026-12-10: FAO-56 Ks and Kr, two layers (#274, part B of #261)
+
+- [x] `src/WaterBalance.lua`: `potentials`, `dualCoefficients` (eq. 72, 75, 76), `adjustedP`, the 24 game hour ETc ring, `transpireIntegrated`, `evaporateIntegrated`, `rootZoneLimit`, `stressValue`, `stepColumn`, `fillLower`; `cropDemandMm` removed. Surface layer REW and TEW per soil (Table 19 midpoints).
+- [x] `src/CropCoefficient.lua`: `h`, `deep`, `p` per crop (Tables 12 and 22), rows for grass, alfalfa and clover, `inputsForState` and `inputsForField`; a mown forage crop in its cut state gives Kcb ini. A crop with no row logs one line and uses Kcb 1.0, h 1.0, p 0.55, 1.0 m.
+- [x] `src/SoilMoistureSystem.lua`: `TRANSPIRATION_SHARE` removed; the scalar, cell and value-map paths step a column; the ground with no cell (#282) steps with its own Ks; `lowerMm`, `evapDepl`, `etcRing`, `lastTp`, `lastTa`, `lastKs`, `stressPoint` per field; `csSetLowerWater` console command.
+- [x] Soil Fertilizer's organic matter modifier (`getFieldEvapMod`) now scales soil evaporation only; before it scaled the whole demand. The growth feedback of SCS-020 scales transpiration only, as before.
+- [x] Saved in the own file and the ledger (`lowerMm`, `evapDepl`); an old part A save starts the lower layer at the same share of its capacity as the top layer (at its first part B hour).
+- [x] `CropStressFieldWaterEvent` (new), `CropStressMoistureInitEvent` and the NetworkSync bridge carry the new values; HUD, PDA and consultant show them.
+- [x] Tests: bar 310 assertions in 5 files, battery 43 of 43, full suite 4875 assertions.
+- [x] De (`evapDepl`) is the last value of each row of the join event and the hourly event, and a block of its own (`__SCS_DE__`) in the NetworkSync payload; `getMoistureForecast` runs on a client when it has De for the field.
+- [~] Owed: multiplayer; a southern map; the 2 m map at scale.
+- [ ] Known: part C (snow water) and part D (drought loss from the shortfall) are separate PRs; until D, yield loss still comes from the moisture thresholds.
+- [ ] Known: wind and humidity do not enter Kc max yet (eq. 72 is taken at its standard climate).
+
+## 2026-12-13: irrigation dialog Performance labels
+- [x] `gui/IrrigationScheduleDialog.xml`: the label cells of flow rate, efficiency and cost removed; the value cells at 0 px (380 px wide) and 390 px (370 px wide).
+- [x] `tools/test/irrigation-performance-labels.mjs` (new, in `npm run all`), 203 of 203; battery 15 of 15 killed.
+- [~] Owed: read the Performance block on a screen, on a real drip and a real pivot system (TESTING row in the PR). The automated in-game A/B reads the cells, not the picture.
+- [ ] The cost text has a fixed "$" in most languages (`cs_irr_cost_value`); it should use the game's money format. Its own item.
+- [ ] The keys `cs_irr_flow_rate`, `cs_irr_efficiency` and `cs_irr_cost` are no longer read; they stay in the translation files.
+## 2026-12-13: moisture list crop names and footer band
+- [x] `src/HUDOverlay.lua`: `drawFieldRow` cuts the label with `Utils.limitTextToWidth` to the gap before the bar, less the width of " !"; `FOOTER_H` added to `calcPanelHeight`; the empty state text moves up by the band.
+- [x] `tools/test/lua/maint165_main_world.lua`: the engine's `Utils.limitTextToWidth` copied from dataS, with models of `utf8Strlen`, `utf8Substr` and `getTextLineLength`.
+- [x] Bar 35 of 35 (development fails 15), battery 15 of 15, full suite 4649 assertions green.
+- [~] Owed: in game, read a long crop name and the footer at scale 1 and at the largest scale.
+- [ ] Not in this change: the light blue scroll bar and the two minute pop up of a hidden HUD; the edit hint is wider than the panel; the Soil letters W P D F draw at the label's x in the same row.
+## 2026-12-12: one crop read per field per hour (perf)
+- [x] `CropStressModifier.beginCropReadScope`, `endCropReadScope`; `readFieldCrop` keeps a successful read per field while a scope of the same engine frame is open.
+- [x] Bar `SCS-perf-hourly_crop_read_entry_test.lua` (20 fields through the manager's hourly tick: engine reads counted, 60 on development, 20 here); battery `mutate_scs_perf_hourly_crop_read.py`. `SCS-191-heat_admin_request_spec_test.lua` loads the real modifier class.
+- [~] Owed: multiplayer; other maps.
+## 2026-12-12: config/cropStressDefaults.xml marked as documentation
+- [x] Header of `config/cropStressDefaults.xml` corrected: documentation only, not loaded.
+- [ ] Refresh or delete the file once #293 has merged (it edits the crop-window table in the same file).
+## 2026-12-12: missing translation keys
+- [x] Translations: `cs_irr_no_water_source`, `sf_pda_col_weeds`, `sf_pda_col_pests`, `sf_pda_col_disease` added to English; 36 keys (17 files) and 3 keys (8 files) added with the English text. `tools/test/l10n-check.mjs` added to `npm run all`.
+- [ ] Translate the English blocks (marked `English text, not yet translated` at the end of each file).

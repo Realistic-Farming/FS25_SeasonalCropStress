@@ -7,7 +7,7 @@
 -- derived from the monotonic day modulo 7, so the weekend-off entries are
 -- reachable and the schedule honours the days the player actually picked.
 --
---!load: src/IrrigationManager.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua
 
 -- 1. THE INDEX ADVANCES 1..7 FROM THE MONOTONIC DAY, IGNORING currentDayInPeriod.
 do

@@ -6,10 +6,11 @@
 -- Rainstar stands still and throws a PIE SECTOR, so processSprayerArea cannot
 -- describe where its water lands. This is the thin server-side sector sampler
 -- George asked for: it spreads the litres thrown over the swept sector
--- (SoilMoistureSystem:spreadLitres), turns them into the suite's 0-1 moisture
--- fraction with the SAME constant the sprayer path defines, and writes through
--- the SAME certified door (SoilMoistureSystem:applyWaterAtCell), one write per
--- cell. No second moisture store, no ported Sherman simulation, no densmap writes.
+-- (SoilMoistureSystem:spreadLitres), keeps them in millimetres with the SAME
+-- constant the sprayer path uses (SCS-273: 1 L per m2 = 1 mm), and writes
+-- through the SAME certified door (SoilMoistureSystem:applyWaterAtCell, which
+-- takes mm), one write per cell. No second moisture store, no ported Sherman
+-- simulation, no densmap writes.
 --
 -- Authority: server only. Clients read moisture through the normal Esc/HUD path
 -- after the existing dirty/sync tick, exactly like the sprayer and Irrigate Now.
@@ -254,10 +255,9 @@ function IrrigatorSectorIntegration:_tickVehicle(vehicle, soilSystem, waterIndex
     if area <= 0 then return false end
     local mm = liters / area
 
-    -- The litre-to-moisture constant the sprayer path defines (0.0024 per litre
-    -- per m2). This path uses it as is; the sprayer path multiplies its own gain by 5.
-    local perLiter = (SprayerIntegration ~= nil and SprayerIntegration.MOISTURE_PER_LITER_PER_SQM)
-        or 0.0024
+    -- SCS-273: the water door takes mm. The same conversion as the sprayer path
+    -- (1 L per m2 = 1 mm); this path and the sprayer now share it without a bonus.
+    local perLiter = (SprayerIntegration ~= nil and SprayerIntegration.MM_PER_LITRE_PER_M2) or 1.0
 
     -- Each moisture cell under the sector gets the litres that land on the field
     -- part of its ground, in one write (SoilMoistureSystem:spreadLitres). Water

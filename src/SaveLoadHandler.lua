@@ -215,6 +215,44 @@ function SaveLoadHandler:initialize()
     self.isInitialized = true
 end
 
+-- SCS-273: the water model a save was written with. A save without it is from
+-- before the millimetre model and is reset once at load (decision A-8).
+SaveLoadHandler.WATER_MODEL = "mm1"
+
+--- SCS-274 (part B): the value map's Ks band carries (mm, one per band and
+--- side) as one string "c1;c2;...". nil when there are none.
+function SaveLoadHandler.packBandPending(carries)
+    if type(carries) ~= "table" then return nil end
+    local parts, any = {}, false
+    for k = 1, #carries do
+        local v = tonumber(carries[k]) or 0
+        if v ~= v then v = 0 end
+        if v ~= 0 then any = true end
+        parts[k] = string.format("%.4f", v)
+    end
+    return any and table.concat(parts, ";") or nil
+end
+
+function SaveLoadHandler.unpackBandPending(packed)
+    if type(packed) == "table" then packed = SaveLoadHandler.packBandPending(packed) end
+    if type(packed) ~= "string" or packed == "" then return nil end
+    local out = {}
+    for part in string.gmatch(packed, "[^;]+") do
+        local v = tonumber(part)
+        out[#out + 1] = (v ~= nil and v == v) and v or 0
+    end
+    return (#out > 0) and out or nil
+end
+
+--- The water model the loaded save carried (any staged surface), or nil.
+function SaveLoadHandler:getLoadedWaterModel()
+    if type(self._staged) ~= "table" then return nil end
+    for _, snap in pairs(self._staged) do
+        if type(snap) == "table" and snap.waterModel ~= nil then return snap.waterModel end
+    end
+    return nil
+end
+
 -- ============================================================
 -- SAVE
 -- xmlFile is an XMLFile OBJECT (method API, not globals): the own file from
@@ -290,6 +328,11 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
                 if frost > 0 then setFloat(key .. "#frostStress", frost) end
             end
             setString(key .. "#soilType", data.soilType or "loamy")
+            -- #262: a forage field mowed in parts saves its parts.
+            if ForageLedger ~= nil then
+                local packedLedger = ForageLedger.pack(self.manager.stressModifier, fieldId)
+                if packedLedger ~= nil then setString(key .. "#forageLedger", packedLedger) end
+            end
             -- SCS-018 3.8: packed cell leaf per field (nil when no cells exist).
             if soilSystem.packCells ~= nil then
                 local packed = soilSystem:packCells(fieldId)
@@ -308,6 +351,12 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
             -- like the positional store. Zero is written explicitly so a cleared
             -- carry is not mistaken for a pre-feature save.
             setFloat(key .. "#mapPending", data.mapPending or 0)
+            -- SCS-274 (part B): the lower layer (plant-available mm), the
+            -- surface layer's depletion De (mm) and the Ks band carries.
+            if type(data.lowerMm) == "number" then setFloat(key .. "#lowerMm", data.lowerMm) end
+            if type(data.evapDepl) == "number" then setFloat(key .. "#evapDepl", data.evapDepl) end
+            local bands = SaveLoadHandler.packBandPending(data.bandPending)
+            if bands ~= nil then setString(key .. "#bandPending", bands) end
             i = i + 1
         end
 
@@ -317,6 +366,8 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
         -- cursor is written only once seeded, so a fresh save keeps nil and the
         -- first wake seeds the current day without inventing history.
         setInt(root .. "#moistureRevision", soilSystem.moistureRevision or 1)
+        -- SCS-273: the values above are millimetre-model values.
+        setString(root .. "#waterModel", SaveLoadHandler.WATER_MODEL)
         if soilSystem._lastSettledDay ~= nil then
             setInt(root .. "#lastSettledDay", soilSystem._lastSettledDay)
         end
@@ -541,12 +592,17 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
             cells      = getString(key .. "#cells", nil),
             background = (hasKey(key .. "#background") == true) and getFloat(key .. "#background", nil) or nil,
             mapPending = getFloat(key .. "#mapPending", nil),
+            lowerMm    = getFloat(key .. "#lowerMm", nil),        -- SCS-274
+            evapDepl   = getFloat(key .. "#evapDepl", nil),
+            bandPending = getString(key .. "#bandPending", nil),
+            forageLedger = getString(key .. "#forageLedger", nil),   -- #262
         }
         i = i + 1
     end
     snap.fieldCount = i
 
     snap.moistureRevision = getInt(root .. "#moistureRevision", nil)
+    snap.waterModel       = getString(root .. "#waterModel", nil)
     snap.lastSettledDay   = getInt(root .. "#lastSettledDay", nil)
     snap.saveGeneration   = getInt(root .. "#saveGeneration", nil)
     local pendingPacked = getString(root .. "#mapWaterPending", nil)
@@ -623,6 +679,10 @@ function SaveLoadHandler:buildStateTable()
                 stress   = (stressModifier ~= nil) and stressModifier:getStress(fieldId) or 0.0,
                 soilType = data.soilType or "loamy",
             }
+            -- #262: the parts of a forage field mowed in parts ride the ledger table too.
+            if ForageLedger ~= nil and stressModifier ~= nil then
+                entry.forageLedger = ForageLedger.pack(stressModifier, fieldId)
+            end
             -- #248: heat and frost ride the ledger mirror, only when above zero.
             if stressModifier ~= nil and type(stressModifier.getHeatStress) == "function"
                and type(stressModifier.getFrostStress) == "function" then
@@ -635,6 +695,10 @@ function SaveLoadHandler:buildStateTable()
             if data.mapPending ~= nil and data.mapPending ~= 0 then
                 entry.mapPending = data.mapPending
             end
+            -- SCS-274 (part B): the same three values as the own-XML rows.
+            if type(data.lowerMm) == "number" then entry.lowerMm = data.lowerMm end
+            if type(data.evapDepl) == "number" then entry.evapDepl = data.evapDepl end
+            entry.bandPending = SaveLoadHandler.packBandPending(data.bandPending)
             -- SCS-018 3.8: packed cell leaf rides the ledger table (nil when no cells).
             if soilSystem.packCells ~= nil then
                 entry.cells = soilSystem:packCells(fieldId)
@@ -651,6 +715,7 @@ function SaveLoadHandler:buildStateTable()
         -- the ledger so the mirror matches the own-XML carrier. The cursor is
         -- carried only once seeded (nil otherwise, mirroring the XML path).
         out.moistureRevision = soilSystem.moistureRevision or 1
+        out.waterModel = SaveLoadHandler.WATER_MODEL   -- SCS-273
         if soilSystem._lastSettledDay ~= nil then
             out.lastSettledDay = soilSystem._lastSettledDay
         end
@@ -1653,6 +1718,15 @@ function SaveLoadHandler:restoreMissionWater(ctx)
             end
             if stressModifier ~= nil and stressModifier.fieldStress ~= nil then
                 stressModifier.fieldStress[fieldId] = clamp01(f.stress or 0.0)
+                -- #262: the parts of a forage field come from the same selected source as
+                -- its stress. A row with no ledger loads as one part.
+                if ForageLedger ~= nil then
+                    local fieldObj = self.manager.fieldById ~= nil and self.manager.fieldById[fieldId] or nil
+                    ForageLedger.clear(stressModifier, fieldId)
+                    if f.forageLedger ~= nil then
+                        ForageLedger.unpack(stressModifier, fieldId, f.forageLedger, fieldObj)
+                    end
+                end
             end
             -- #248: a save from before heat and frost has no value: 0.
             if stressModifier ~= nil and stressModifier.heatStress ~= nil then
@@ -1675,12 +1749,31 @@ function SaveLoadHandler:restoreMissionWater(ctx)
                 end
             end
             if f.mapPending ~= nil then d.mapPending = f.mapPending end
+            -- SCS-274 (part B): a row without the lower layer (an old save, or a
+            -- save from before part B) leaves it unset; the first hour starts it
+            -- by the rule of spec B section 2 (SoilMoistureSystem:_ensureLowerLayer).
+            local lower = tonumber(f.lowerMm)
+            if lower ~= nil and lower == lower then
+                d.lowerMm = math.max(0, lower)
+            else
+                d.lowerMm = nil
+                result.lowerMissing = (result.lowerMissing or 0) + 1
+            end
+            local de = tonumber(f.evapDepl)
+            d.evapDepl = (de ~= nil and de == de) and math.max(0, de) or 0
+            d.bandPending = SaveLoadHandler.unpackBandPending(f.bandPending)
             result.fieldsApplied = result.fieldsApplied + 1
         else
             result.fieldsIgnored = result.fieldsIgnored + 1
             csLog(string.format("SaveLoadHandler: saved field %s is not in the current map population; row ignored",
                 tostring(fieldId)))
         end
+    end
+    -- SCS-274: one line when saved rows had no lower layer (a save from before
+    -- part B); those fields start it by the rule at their first hour.
+    if (result.lowerMissing or 0) > 0 then
+        csLog(string.format("SaveLoadHandler: %d saved fields have no lower-layer water (a save from before part B); "
+            .. "each starts it at the share of its top layer", result.lowerMissing))
     end
 
     -- 2. The selected envelope's aggregate, revision and cursor install after

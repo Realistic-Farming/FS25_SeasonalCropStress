@@ -8,7 +8,7 @@
 -- The pure contract is modelled by the bar: Group H (unique resolution rekeys,
 -- ambiguous stays unresolved, amount preserved) and Group I (ordered polygon
 -- fingerprint change detection). These live tests drive the real re-key seam.
---!load: src/SoilMoistureSystem.lua
+--!load: src/WaterBalance.lua, src/SoilMoistureSystem.lua
 
 local function newSystem()
   local sys = SoilMoistureSystem.new({})

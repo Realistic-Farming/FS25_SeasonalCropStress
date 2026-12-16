@@ -4,7 +4,7 @@
 -- nil plan preserves the legacy isActive * hours fallback. Fitted pivots carry
 -- no finance row (F200 owns them), and the plan freezes owner farm + effective
 -- cost at PLAN time.
---!load: src/IrrigationManager.lua, src/FinanceIntegration.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/FinanceIntegration.lua
 
 local function newFinance(irrigationManager)
   local mgr = { irrigationManager = irrigationManager or {} }
@@ -46,7 +46,8 @@ do
   local plan = mgr:planFiniteWater(2, 1 * 24 + 6, 0.0, false)
   T.eq('plan.financeUnfittedServed', plan.financeRows[10] ~= nil, true)
   T.near('plan.financeUnfittedServedHours', plan.financeRows[10].servedHours, 2, 1e-9)
-  T.near('plan.financeAmount', plan.financeRows[10].amount, 30, 1e-9)
+  -- SCS-273: two served game hours are 2 x f running real hours.
+  T.near('plan.financeAmount', plan.financeRows[10].amount, 30 * WaterBalance.timeFactor(g_currentMission.environment and g_currentMission.environment.daysPerPeriod), 1e-9)
   T.eq('plan.fittedExcludedFromFinance', plan.financeRows[20], nil)
   T.eq('plan.fittedExcludedFromServed', plan.servedHoursBySystem[20], nil)
   T.eq('plan.unfittedServed', plan.servedHoursBySystem[10], 2)

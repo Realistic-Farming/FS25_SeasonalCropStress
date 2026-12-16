@@ -1,4 +1,4 @@
---!load: src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/SaveLoadHandler.lua, src/events/CropStressMoistureInitEvent.lua, src/integrations/CropStressNetworkSyncBridge.lua
+--!load: src/WaterBalance.lua, src/maps/CropStressValueMap.lua, tools/test/lua/f245_harness.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/SaveLoadHandler.lua, src/events/CropStressMoistureInitEvent.lua, src/integrations/CropStressNetworkSyncBridge.lua
 -- RSF-F245 v0.7 item 5 and RSF-F247 v0.5 items 3 and 6 through the REAL
 -- SaveLoadHandler restore barrier, XML reader and writers, and both transport
 -- paths. Groups: X row installs and the per-load record, Y envelope and carrier
@@ -254,8 +254,9 @@ group("N transport", function()
     local ev = CropStressMoistureInitEvent.new(fieldData, { [1] = 0.2 })
     ev:writeStream(s)
     T.eq("N2a the init event writes one row", s.q[1] and s.q[1].v, 1)
-    -- #248: a row is fid, moisture, stress, heat, frost.
-    T.eq("N2b and nothing else beyond it", #s.q, 6)
+    -- SCS-274: a row is the id, moisture, stress and part B's lowerMm, Ks, stress point, deep flag, De;
+    -- #248: then heat and frost.
+    T.eq("N2b and nothing else beyond it", #s.q, 11)
     T.near("N2c the row's number", s.q[3] and s.q[3].v, 0.4, 1e-12)
 
     g_server = nil
@@ -265,7 +266,7 @@ group("N transport", function()
     g_cropStressManager = { soilSystem = clientSoil, stressModifier = { fieldStress = {} } }
     local rx = CropStressMoistureInitEvent.emptyNew()
     pcall(function() rx:readStream(s) end)
-    T.eq("N2d [the stream drains exactly]", tostring(s.r) .. ":" .. s.typeErrors .. ":" .. s.underflows, "7:0:0")
+    T.eq("N2d [the stream drains exactly]", tostring(s.r) .. ":" .. s.typeErrors .. ":" .. s.underflows, "12:0:0")
     T.near("N2e the client adopts the sent row", clientSoil.fieldData[1].moisture, 0.4, 1e-12)
 
     local run = CropStressMoistureInitEvent.emptyNew()

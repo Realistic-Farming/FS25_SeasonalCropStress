@@ -29,7 +29,6 @@ local DEFAULTS = {
     enabled = true,
     difficulty = "normal",
     hudVisible = true,
-    evapotranspiration = "normal",
     maxYieldLoss = 0.30,   -- gentle end of the clamp; Arissani ruling 2026-07-30
     criticalThreshold = 0.25,
     irrigationCosts = true,
@@ -62,10 +61,12 @@ local DEFAULTS = {
 }
 
 -- Difficulty multipliers
+-- SCS-273 (decision A-3): difficulty scales stress only. The water follows the
+-- weather in mm; no setting scales the drying.
 local DIFFICULTY_MULTIPLIERS = {
-    easy = { stress = 0.5, evap = 0.7 },
-    normal = { stress = 1.0, evap = 1.0 },
-    hard = { stress = 1.5, evap = 1.4 }
+    easy = { stress = 0.5 },
+    normal = { stress = 1.0 },
+    hard = { stress = 1.5 }
 }
 
 -- The pre-2026-07-30 default cap. Retained solely so a save still carrying it can be
@@ -180,7 +181,6 @@ function CropStressSettings:load(missionInfo)
     self.enabled            = readBool(xmlFile, "cropStressSettings.enabled",           DEFAULTS.enabled)
     self.difficulty         = xmlFile:getString("cropStressSettings.difficulty")         or DEFAULTS.difficulty
     self.hudVisible         = readBool(xmlFile, "cropStressSettings.hudVisible",         DEFAULTS.hudVisible)
-    self.evapotranspiration = xmlFile:getString("cropStressSettings.evapotranspiration") or DEFAULTS.evapotranspiration
     self.maxYieldLoss       = xmlFile:getFloat("cropStressSettings.maxYieldLoss")        or DEFAULTS.maxYieldLoss
     self.criticalThreshold  = xmlFile:getFloat("cropStressSettings.criticalThreshold")   or DEFAULTS.criticalThreshold
     self.irrigationCosts    = readBool(xmlFile, "cropStressSettings.irrigationCosts",    DEFAULTS.irrigationCosts)
@@ -266,7 +266,6 @@ function CropStressSettings:saveToXMLFile(missionInfo)
     xmlFile:setBool("cropStressSettings.enabled", self.enabled)
     xmlFile:setString("cropStressSettings.difficulty", self.difficulty)
     xmlFile:setBool("cropStressSettings.hudVisible", self.hudVisible)
-    xmlFile:setString("cropStressSettings.evapotranspiration", self.evapotranspiration)
     xmlFile:setFloat("cropStressSettings.maxYieldLoss", self.maxYieldLoss)
     xmlFile:setFloat("cropStressSettings.criticalThreshold", self.criticalThreshold)
     xmlFile:setBool("cropStressSettings.irrigationCosts", self.irrigationCosts)
@@ -295,12 +294,6 @@ function CropStressSettings:validateSettings()
     if self.difficulty ~= "easy" and self.difficulty ~= "normal" and self.difficulty ~= "hard" then
         self.difficulty = DEFAULTS.difficulty
         csLog("Invalid difficulty, reset to 'normal'")
-    end
-    
-    -- Validate evapotranspiration
-    if self.evapotranspiration ~= "slow" and self.evapotranspiration ~= "normal" and self.evapotranspiration ~= "fast" then
-        self.evapotranspiration = DEFAULTS.evapotranspiration
-        csLog("Invalid evapotranspiration, reset to 'normal'")
     end
     
     -- Clamp maxYieldLoss
@@ -368,35 +361,12 @@ function CropStressSettings:getDifficultyStressMultiplier()
     return mult and mult.stress or 1.0
 end
 
--- Get evapotranspiration multiplier based on difficulty
-function CropStressSettings:getDifficultyEvapMultiplier()
-    local mult = DIFFICULTY_MULTIPLIERS[self.difficulty]
-    return mult and mult.evap or 1.0
-end
-
--- Get evapotranspiration base multiplier based on setting
-function CropStressSettings:getEvapBaseMultiplier()
-    if self.evapotranspiration == "slow" then
-        return 0.7
-    elseif self.evapotranspiration == "fast" then
-        return 1.4
-    else
-        return 1.0  -- normal
-    end
-end
-
--- Get combined evapotranspiration multiplier (base * difficulty)
-function CropStressSettings:getTotalEvapMultiplier()
-    return self:getEvapBaseMultiplier() * self:getDifficultyEvapMultiplier()
-end
-
 -- Debug: print current settings
 function CropStressSettings:debugPrint()
     csLog("=== CropStress Settings ===")
     csLog("enabled: " .. tostring(self.enabled))
     csLog("difficulty: " .. self.difficulty)
     csLog("hudVisible: " .. tostring(self.hudVisible))
-    csLog("evapotranspiration: " .. self.evapotranspiration)
     csLog("maxYieldLoss: " .. tostring(self.maxYieldLoss))
     csLog("criticalThreshold: " .. tostring(self.criticalThreshold))
     csLog("irrigationCosts: " .. tostring(self.irrigationCosts))
@@ -404,7 +374,6 @@ function CropStressSettings:debugPrint()
     csLog("alertCooldown: " .. tostring(self.alertCooldown))
     csLog("debugMode: " .. tostring(self.debugMode))
     csLog("stressMultiplier: " .. tostring(self:getDifficultyStressMultiplier()))
-    csLog("evapMultiplier: " .. tostring(self:getTotalEvapMultiplier()))
     csLog("hudPanelX: " .. tostring(self.hudPanelX))
     csLog("hudPanelY: " .. tostring(self.hudPanelY))
     csLog("=========================")

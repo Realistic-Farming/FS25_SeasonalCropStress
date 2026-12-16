@@ -49,7 +49,8 @@ CropStressSettingsSyncEvent.TYPE_BULK = 2
 -- [MAINTENANCE row 289] 12 -> 9: hudVisible, alertsEnabled and alertCooldown are per player (Tyson, 2026-10-08), so
 -- the bulk event (the join, and the reply to a rejected change) no longer carries them, and a host's choices never
 -- overwrite a client's. The bulk apply also skips them on any machine, whatever a sender writes.
-CropStressSettingsSyncEvent.BULK_COUNT = 9
+-- SCS-273 (decision A-3) 9 -> 8: the evapotranspiration setting is gone.
+CropStressSettingsSyncEvent.BULK_COUNT = 8
 CropStressSettingsSyncEvent.PER_PLAYER = { hudVisible = true, alertsEnabled = true, alertCooldown = true }
 
 -- Value type constants for serialization
@@ -92,7 +93,6 @@ function CropStressSettingsSyncEvent:writeStream(streamId, connection)
         -- Write each setting with type tagging
         self:writeSetting(streamId, "enabled",            settings.enabled)
         self:writeSetting(streamId, "difficulty",         settings.difficulty)
-        self:writeSetting(streamId, "evapotranspiration", settings.evapotranspiration)
         self:writeSetting(streamId, "maxYieldLoss",       settings.maxYieldLoss)
         self:writeSetting(streamId, "criticalThreshold",  settings.criticalThreshold)
         self:writeSetting(streamId, "irrigationCosts",    settings.irrigationCosts)
