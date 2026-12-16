@@ -17,9 +17,10 @@
 --   ks         : Float32  (SCS-274: Ks, 0..1; -1 = none yet)
 --   stressPoint: Float32  (SCS-274: 0..1; -1 = none)
 --   rootDeep   : Bool     (SCS-274: the crop draws the lower layer)
+--   heat/frost : Float32  (#248, after the part B values above)
 --   evapDepl   : Float32  (SCS-274: surface-layer depletion De, mm; -1 = none;
---                          last in the row. No version byte: client and server
---                          run the same mod files)
+--                          last in the row, after heat/frost. No version byte:
+--                          client and server run the same mod files)
 -- ============================================================
 
 local function csLog(msg)
@@ -93,10 +94,10 @@ function CropStressMoistureInitEvent:writeStream(streamId, connection)
         streamWriteFloat32(streamId, toWire(entry.lastKs))
         streamWriteFloat32(streamId, toWire(entry.stressPoint))
         streamWriteBool(streamId, entry.rootDeep == true)
-        streamWriteFloat32(streamId, toWire(entry.evapDepl))   -- SCS-274: De
-        -- #248: heat and frost ride the same row, last in the row.
+        -- #248: heat and frost ride the same row, after the part B values.
         streamWriteFloat32(streamId, (self.heatStress  and self.heatStress[fid])  or 0.0)
         streamWriteFloat32(streamId, (self.frostStress and self.frostStress[fid]) or 0.0)
+        streamWriteFloat32(streamId, toWire(entry.evapDepl))   -- SCS-274: De, last in the row
     end
 end
 
@@ -114,9 +115,9 @@ function CropStressMoistureInitEvent:readStream(streamId, connection)
         local ks       = fromWire(streamReadFloat32(streamId))
         local point    = fromWire(streamReadFloat32(streamId))
         local deep     = streamReadBool(streamId)
-        local de       = fromWire(streamReadFloat32(streamId))
         local heat     = streamReadFloat32(streamId)
         local frost    = streamReadFloat32(streamId)
+        local de       = fromWire(streamReadFloat32(streamId))
         self.fieldData[fid]   = { moisture = moisture, lowerMm = lowerMm, lastKs = ks,
                                   stressPoint = point, rootDeep = deep == true, evapDepl = de }
         self.fieldStress[fid] = stress
