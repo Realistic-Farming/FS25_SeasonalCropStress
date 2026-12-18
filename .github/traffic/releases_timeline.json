@@ -122,12 +122,12 @@
   "v1.2.3.2": {
     "published_at": "2026-05-23T06:56:10Z",
     "tag": "v1.2.3.2",
-    "peak_downloads": 118
+    "peak_downloads": 119
   },
   "v1.2.3.3": {
     "published_at": "2026-06-13T06:35:13Z",
     "tag": "v1.2.3.3",
-    "peak_downloads": 293
+    "peak_downloads": 294
   },
   "v1.2.3.4": {
     "published_at": "2026-07-03T07:01:42Z",
@@ -147,17 +147,17 @@
   "v1.2.5.95-pre": {
     "published_at": "2026-08-17T19:00:59Z",
     "tag": "v1.2.5.95-pre",
-    "peak_downloads": 73
+    "peak_downloads": 74
   },
   "v1.2.6.0": {
     "published_at": "2026-10-13T09:34:14Z",
     "tag": "v1.2.6.0",
-    "peak_downloads": 42
+    "peak_downloads": 43
   },
   "v1.2.6.1": {
     "published_at": "2026-10-14T07:56:59Z",
     "tag": "v1.2.6.1",
-    "peak_downloads": 345
+    "peak_downloads": 346
   },
   "v1.2.7.0": {
     "published_at": "2026-12-10T15:45:13Z",
