@@ -126,6 +126,10 @@ group("E0 entry", function()
         mgr ~= nil and mgr.soilSystem.fieldData[7] ~= nil and mgr.fieldById[7] == FIELD7 and mgr.fieldById[8] == FIELD8)
 end)
 
+-- SCS-T2: the rows below pin per-hour numbers. At the anchor month length the season
+-- scale is 1, so the mission runs at that length here.
+mission.environment.daysPerPeriod = CropStressModifier.DROUGHT_ANCHOR_DAYS
+
 -- #256: stress reads the ground, not the stale shared state.
 group("B256 stress reads the crop on the ground now", function()
     -- maize stage 4 or 5 at 0.15: 0.006 per hour * (0.40 - 0.15) / 0.40 = 0.00375, divided

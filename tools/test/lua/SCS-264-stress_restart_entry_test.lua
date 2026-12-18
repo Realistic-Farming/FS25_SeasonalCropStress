@@ -135,6 +135,10 @@ mission.settingsHub = { registerModule = function() return true end }
 mission.fieldManager = nil      -- FS25: there is no mission field manager
 mission.missionDynamicInfo = mission.missionDynamicInfo or { isMultiplayer = false }
 g_settingsHub = nil
+-- SCS-T2: at the anchor month length the season scale is 1, so these rows keep pinning the
+-- per-hour arithmetic they were written for (the same pin scs037_caught_up_hour_test uses).
+mission.environment = mission.environment or {}
+mission.environment.daysPerPeriod = CropStressModifier.DROUGHT_ANCHOR_DAYS
 
 local LOW, HIGH = 0.15, 0.70    -- LOW is under every crop's critical moisture, HIGH over every one
 local function hour(m, moisture)

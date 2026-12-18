@@ -58,7 +58,7 @@ Each crop in the table has a critical growth window where water is essential. Fo
 | 🟣 Sugar Beet | Early growth (stages 2 to 4) | 50% |
 | 🥔 Potato | Tuber start and bulking (green middle to green big) | 55% |
 
-For the crops above, a crop in its winter state or its ripe (harvest-ready) state takes no drought stress. Maize can be chopped for silage at harvest-ready green, which is still inside its window (silking). Stress accumulates each in-game hour when moisture is below the threshold during a critical window. At harvest, yield is reduced proportionally: by default up to **30% loss** at maximum stress (the Max Yield Loss setting goes up to 75%). Fields with no stress harvest at full yield.
+For the crops above, a crop in its winter state or its ripe (harvest-ready) state takes no drought stress. Maize can be chopped for silage at harvest-ready green, which is still inside its window (silking). Stress accumulates each in-game hour when moisture is below the threshold during a critical window. Each hour's share is scaled by the month length, so one growth stage at the same soil moisture costs the same at 1 day per month as at 28. No drought stress builds while crop growth is paused. At harvest, yield is reduced proportionally: by default up to **30% loss** at maximum stress (the Max Yield Loss setting goes up to 75%). Fields with no stress harvest at full yield.
 
 ### 🌡️ Heat and Frost
 

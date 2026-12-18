@@ -117,6 +117,10 @@ group("E0 entry", function()
     T.ok("E0 the engine double: no mission field manager", g_currentMission.fieldManager == nil)
 end)
 
+-- SCS-T2: the rows below pin per-hour numbers. At the anchor month length the season
+-- scale is 1, so the mission runs at that length here.
+mission.environment.daysPerPeriod = CropStressModifier.DROUGHT_ANCHOR_DAYS
+
 group("A254 the hourly stress runs in FS25", function()
     mgr.stressModifier.fieldStress[7] = 0
     T.eq("A254 before any stress a cut yields in full", cut(), 10)

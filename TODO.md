@@ -244,6 +244,13 @@
 - [ ] `getPresentFields` places the Rainstar at the reel; the water lands at the cart, up to 220 m away. Older than this change.
 - [~] Owed: multiplayer; a dedicated server in game; an 8 km map in game.
 
+## 2026-12-04: drought stress per crop stage (#259, draft)
+
+- [x] `src/CropStressModifier.lua`: `DROUGHT_ANCHOR_DAYS` = 15, `getSeasonScale` (15 / live `daysPerPeriod`; 0 while growth is paused; 1 for a bad month length); `getPeriodHours`; `processFieldStress` multiplies the hourly increment and charges at most one period per tick. README lines (the month-length rule; the 30% default cap).
+- [x] Tests 33, battery 12 of 12, in game 10 of 10.
+- [~] Owed: multiplayer client check.
+- [ ] Follow-ups: the soil drying rate; irrigation billed per m3; heat and frost hours (#253) have the same month-length problem; per-crop rates from FAO Ky.
+
 ## 2026-12-03: drought windows (#251)
 
 - [x] `src/CropStressModifier.lua`: `CROP_WINDOWS` spans (wheat, barley, rye, spelt, triticale, canola, sunflower, soybean: greenMiddle2 to greenBig2; oat, sorghum, potato: greenMiddle to greenBig; maize: greenBig to harvestReadyGreen), numeric fallback; `isInCriticalWindow` resolves the span per fruit name (cache cleared in `initialize`); `src/utils/GrowthStageSpans.lua` (the same file as #253), sourced in `main.lua`; README crop table; `config/cropStressDefaults.xml` (documentation).

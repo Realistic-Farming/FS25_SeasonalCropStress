@@ -249,6 +249,15 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [~] Not proved: multiplayer, a dedicated server (the gun is found by its i3d mapping, which the server loads; offline test only), an 8 km map (20 m cells; offline test only).
 - [ ] Known, not in this change: the field value is the mean of the cells that exist, not of the field's ground, so the cells under one Rainstar set the value of a flat field. While the player sleeps, one Rainstar tick empties the tank.
 
+## 2026-12-04: drought stress per crop stage, the same at every month length (#259, draft)
+
+- [x] One growth stage at the same soil moisture now costs the same yield at every month length. Before, it cost 10 times more at 10 days per month than at 1. The size is what the hourly numbers give at 15 days per month. No setting. A catch-up tick charges at most one month of stress. No drought stress builds while crop growth is paused.
+- [x] Tests: `SCS-T2-drought_season_scale_spec_test.lua` (33), battery `tools/test/mutate_scst2_drought_season_scale.py` 12 of 12 killed; full suite 3472 assertions, 0 failed.
+- [x] In game (FS25 1.25.1.0, single player, moisture of the watched fields held at 0.15 for the test): 10 of 10 checks pass on this build: scale 15 at 1 day per month, 5 after the game applied 3 days per month at a season start, 0 while growth was paused, 5 after a save and a reload; with daily growth set, no crop changed state over two day steps inside a period.
+- [~] Not proved: multiplayer; a save created with daily growth.
+- [~] Finding (#257 alone, no forced moisture, one map): the soil runs almost empty without irrigation within about a year and stays there, so unirrigated crops often reach the cap.
+- [ ] Waits for: #257, the time contract (TimeGuard #11), #257 decision 1 (contract fields), the #251 windows (the size is calibrated on them), and a decision on the soil drying rate.
+
 ## 2026-12-03: drought windows on stem extension to grain fill (#251)
 
 - [x] A drought in late spring and early summer now costs cereal yield, and a drought in July and August costs soybean and sunflower yield. Autumn wheat, barley and canola no longer take drought stress in winter, and oat and sorghum no longer take it when ripe.
