@@ -326,6 +326,12 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] In game (FS25 1.25.1.0, single player, a 2.03 ha field, 50 cells of 20 mm written through the water door): on development the field mean rose 89.98 mm for 4.93 mm applied (ratio 18.2) and a far point went from 0.40 to 0.616; on this branch 4.93 mm (ratio 1.000) and the far point stayed 0.400.
 - [~] Not proved: multiplayer, the 2 m moisture map, a real Rainstar pull and Irrigate Now in game, save and reload of the background in game.
 
+## 2026-12-12: the moisture HUD reads only the rows it shows
+
+- [x] The HUD rebuilds its rows once a second. It used to read the crop on the ground, the stress and Soil's field info for every owned field and then show only the window of rows (4 at the default). It now works out the count and the window first and reads only the rows inside it. The rows, their order, their values, the field count, the scroll clamp and the selection are the same as before.
+- [x] Tests: new bar `SCS-HUD-visible_rows_entry_test.lua`, 87 assertions through main.lua's entry (on development it fails 11 rows, all of them read counts: 40 owned fields gave 40 ground reads, 40 Soil reads and 40 stress reads per rebuild); battery `tools/test/mutate_scs_hud_visible_rows.py`, 18 of 18 killed; full suite 4633 assertions, 0 failed, 100 files.
+- [~] Not proved: multiplayer, other maps and other hardware. The in game numbers are in the PR.
+
 ## 2026-12-10: field water in millimetres with real daily demand (#273, part A of #261)
 
 - [x] The field moisture value now holds plant-available water: 0% is the wilting point, 80% is field capacity and 100% is saturation, linear in millimetres by the soil (loamy sand 90 mm, loam 155 mm, clay 160 mm at field capacity for the top 1.0 m, FAO-56 Table 19). Water above field capacity drains in one to three real days.
