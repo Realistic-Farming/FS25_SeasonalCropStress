@@ -81,7 +81,7 @@ MUTATIONS = [
     ('M12', 'the mark dropped from the draw', 'HUD',
      [('    renderText(labelStartX, rowY + pad, textSize, label .. stressStr)\n', '    renderText(labelStartX, rowY + pad, textSize, label)\n', 1)]),
     ('M13', 'the mark threshold moved to 0.5', 'HUD',
-     [('    local stressStr = (row.inStressWindow and stress > 0.15) and " !" or ""\n', '    local stressStr = (row.inStressWindow and stress > 0.5) and " !" or ""\n', 1)]),
+     [('    local stressStr = (row.inStressWindow and stress * cap > CropStressModifier.LOSS_HUD_MARK) and " !" or ""\n', '    local stressStr = (row.inStressWindow and stress > 0.5) and " !" or ""\n', 1)]),
     ('M14', 'the cut ignores the scale (text size unscaled)', 'HUD',
      [('    label = Utils.limitTextToWidth(label, textSize, math.max(0, labelW), false, "...")\n', '    label = Utils.limitTextToWidth(label, HUDOverlay.TEXT_SIZE, math.max(0, labelW), false, "...")\n', 1)]),
     ('M15', 'the band only while no field is selected', 'HUD',

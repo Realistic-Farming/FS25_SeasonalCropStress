@@ -24,7 +24,7 @@
 -- careerSavegame.cropStress in an engine-supplied career XML):
 --   <cropStress>
 --     <fields>
---       <field id="1" moisture="0.62" stress="0.00"/>
+--       <field id="1" moisture="0.62" stress="0.00" tp="0" d="0"/>
 --       ...
 --     </fields>
 --     <hud visible="true" firstRunShown="true"/>
@@ -320,6 +320,13 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
                 setFloat(key .. "#moisture", data.moisture)
             end
             setFloat( key .. "#stress",   self.manager.stressModifier:getStress(fieldId))
+            -- Part D: the drought sums (mm), written on every row so a row without
+            -- them is a save from before part D; forced only when set.
+            local tp, d, forced = SaveLoadHandler.droughtRow(self.manager.stressModifier, fieldId)
+            setFloat(key .. "#tp", tp)
+            setFloat(key .. "#d", d)
+            if forced then setBool(key .. "#forced", true) end
+
             -- #248: written only when above zero; a missing attribute loads as 0.
             local sm = self.manager.stressModifier
             if type(sm.getHeatStress) == "function" and type(sm.getFrostStress) == "function" then
@@ -527,7 +534,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
         end
     end
     if xmlFile == nil or type(xmlFile) == "number" then
-        csLog("SaveLoadHandler: no xmlFile available — skipping load (fresh game)")
+        csLog("SaveLoadHandler: no xmlFile available : skipping load (fresh game)")
         return
     end
 
@@ -592,6 +599,9 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
         snap.fields[fieldId] = {
             moisture   = (hasKey(key .. "#moisture") ~= false) and getFloat(key .. "#moisture", nil) or nil,
             stress     = getFloat(key .. "#stress",   0.0),
+            tp         = (hasKey(key .. "#tp") ~= false) and getFloat(key .. "#tp", nil) or nil,   -- part D
+            d          = (hasKey(key .. "#d") ~= false) and getFloat(key .. "#d", nil) or nil,
+            forced     = getBool(key .. "#forced", false) == true or nil,
             heatStress  = getFloat(key .. "#heatStress",  0.0),
             frostStress = getFloat(key .. "#frostStress", 0.0),
             soilType   = getString(key .. "#soilType", nil),
@@ -662,6 +672,51 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
 end
 
 -- ============================================================
+-- PART D: THE DROUGHT SUMS ON BOTH SAVE SURFACES
+-- ============================================================
+--- The row values of one field: tp and d in mm (0 when the field has no sums)
+--- and the forced flag.
+---@return number tp, number d, boolean forced
+function SaveLoadHandler.droughtRow(stressModifier, fieldId)
+    local tp = type(stressModifier.sumTp) == "table" and stressModifier.sumTp[fieldId] or nil
+    local d = type(stressModifier.sumD) == "table" and stressModifier.sumD[fieldId] or nil
+    local forced = type(stressModifier.forced) == "table" and stressModifier.forced[fieldId] == true
+    return tonumber(tp) or 0, tonumber(d) or 0, forced
+end
+
+--- Install one saved row's drought sums. A row with tp and d sets them (0 = no
+--- sums). A row without them, from a millimetre-model save (`mmSave`, part A or
+--- later) with a stress above 0, is a save from before part D: the shown loss
+--- is kept as sumTp = the floor and sumD = loss x the floor (sumD carries Ky_w,
+--- so no crop read is needed), and later hours dilute it. A row from before the
+--- millimetre model is cleared by the one-time reset afterwards. Returns true
+--- when it seeded.
+---@return boolean seeded
+function SaveLoadHandler.restoreDroughtRow(stressModifier, fieldId, row, mmSave)
+    if type(stressModifier.sumTp) ~= "table" or type(stressModifier.sumD) ~= "table" then return false end
+    local function num(v)
+        v = tonumber(v)
+        if v == nil or v ~= v or v < 0 or v == math.huge then return nil end
+        return v
+    end
+    stressModifier.forced[fieldId] = (row.forced == true) or nil
+    local tp, d = num(row.tp), num(row.d)
+    if tp ~= nil and d ~= nil then
+        stressModifier.sumTp[fieldId] = (tp > 0) and tp or nil
+        stressModifier.sumD[fieldId] = (d > 0) and d or nil
+        return false
+    end
+    stressModifier.sumTp[fieldId], stressModifier.sumD[fieldId] = nil, nil
+    local stress = num(row.stress) or 0
+    if not mmSave or stress <= 0 then return false end
+    local floor = CropStressModifier ~= nil and CropStressModifier.TP_FLOOR_MM or 100
+    local loss = math.min(1, stress) * stressModifier:getMaxYieldLoss()
+    stressModifier.sumTp[fieldId] = floor
+    stressModifier.sumD[fieldId] = loss * floor
+    return true
+end
+
+-- ============================================================
 -- TABLE SERIALIZE / APPLY (StateLedger bridge path)
 -- These mirror the XML save/load above field-for-field, but as a plain Lua
 -- table instead of XML keys. The StateLedger bridge uses them so the master
@@ -687,9 +742,11 @@ function SaveLoadHandler:buildStateTable()
                 stress   = (stressModifier ~= nil) and stressModifier:getStress(fieldId) or 0.0,
                 soilType = data.soilType or "loamy",
             }
-            -- #262: the parts of a forage field mowed in parts ride the ledger table too.
-            if ForageLedger ~= nil and stressModifier ~= nil then
-                entry.forageLedger = ForageLedger.pack(stressModifier, fieldId)
+            -- Part D: the same drought sums and flag as the own-XML rows.
+            if stressModifier ~= nil then
+                local forced
+                entry.tp, entry.d, forced = SaveLoadHandler.droughtRow(stressModifier, fieldId)
+                if forced then entry.forced = true end
             end
             -- #248: heat and frost ride the ledger mirror, only when above zero.
             if stressModifier ~= nil and type(stressModifier.getHeatStress) == "function"
@@ -697,6 +754,10 @@ function SaveLoadHandler:buildStateTable()
                 local heat, frost = stressModifier:getHeatStress(fieldId), stressModifier:getFrostStress(fieldId)
                 if heat  > 0 then entry.heatStress  = heat  end
                 if frost > 0 then entry.frostStress = frost end
+            end
+            -- #262: the parts of a forage field mowed in parts ride the ledger table too.
+            if ForageLedger ~= nil and stressModifier ~= nil then
+                entry.forageLedger = ForageLedger.pack(stressModifier, fieldId)
             end
             -- SCS-039 v2.1 (SDS 3.5): carry the field-wide pending sub-step
             -- remainder on the ledger table mirror (own-XML writes it too).
@@ -1715,6 +1776,10 @@ function SaveLoadHandler:restoreMissionWater(ctx)
     -- RSF-F245/F247: clear the per-load record, restored values and carrier record.
     if type(soil.beginRestoreRecord) == "function" then soil:beginRestoreRecord() end
 
+    -- Part D: whether the loaded save is a millimetre-model save, read on every
+    -- staged surface, as the one-time old-water-model reset reads it.
+    local mmSave = self:getLoadedWaterModel() == SaveLoadHandler.WATER_MODEL
+
     -- 1. Compact fallback rows load first (cells as migration evidence, scalar,
     --    stress, soil type, field-wide carry). Rows absent from the current map
     --    population are ignored and logged, never attached to another field.
@@ -1734,6 +1799,9 @@ function SaveLoadHandler:restoreMissionWater(ctx)
             end
             if stressModifier ~= nil and stressModifier.fieldStress ~= nil then
                 stressModifier.fieldStress[fieldId] = clamp01(f.stress or 0.0)
+                if SaveLoadHandler.restoreDroughtRow(stressModifier, fieldId, f, mmSave) then
+                    result.droughtSeeded = (result.droughtSeeded or 0) + 1
+                end
                 -- #262: the parts of a forage field come from the same selected source as
                 -- its stress. A row with no ledger loads as one part.
                 if ForageLedger ~= nil then
@@ -1784,6 +1852,12 @@ function SaveLoadHandler:restoreMissionWater(ctx)
             csLog(string.format("SaveLoadHandler: saved field %s is not in the current map population; row ignored",
                 tostring(fieldId)))
         end
+    end
+    -- Part D: one line when saved rows had stress but no drought sums.
+    if (result.droughtSeeded or 0) > 0 then
+        csLog(string.format("SaveLoadHandler: %d saved fields have crop stress but no drought sums (a save from "
+            .. "before part D); each keeps its shown loss as a %d mm window that later hours dilute",
+            result.droughtSeeded, CropStressModifier ~= nil and CropStressModifier.TP_FLOOR_MM or 100))
     end
     -- SCS-274: one line when saved rows had no lower layer (a save from before
     -- part B); those fields start it by the rule at their first hour.

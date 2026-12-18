@@ -186,12 +186,14 @@ T.eq("A1.CACHE initialize() clears it (a new mission resolves again)", NAMES.WHE
 -- =========================================================
 -- 7. The stress hour follows the window
 -- =========================================================
+-- Part D: a dry hour is one where part B's Ta falls short of Tp (here none of
+-- the 1 mm of potential transpiration is delivered).
 local function dryHour(name, stage)
     local d = NAMES[name]
-    local m = CropStressModifier.new({ debugMode = false })
+    local m = CropStressModifier.new({ debugMode = false,
+        soilSystem = { fieldData = { [1] = { lastTp = 1.0, lastTa = 0.0 } } } })
     m.isInitialized = true
-    local w = CropStressModifier.getCropWindow(name)
-    m:processFieldStress({ fieldState = { fruitTypeIndex = d.index, growthState = stage } }, 1, w.criticalMoisture * 0.9, 1)
+    m:processFieldStress({ fieldState = { fruitTypeIndex = d.index, growthState = stage } }, 1, 0.1, 1)
     return m.fieldStress[1] or 0
 end
 T.ok("A1.HOUR wheat at heading (6) takes stress", dryHour("WHEAT", 6) > 0)

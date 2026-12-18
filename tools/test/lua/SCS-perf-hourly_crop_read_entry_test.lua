@@ -114,14 +114,33 @@ end)
 
 group("B results are the same as per-read results", function()
     -- The oracle: the two hours the tick runs, called by hand with no scope (every read goes to
-    -- the ground), from the same starting moisture and stress.
+    -- the ground), from the same starting state. Part D (#276): the drought loss comes from
+    -- the hour's transpiration shortfall, so the hour needs a crop demand (the heat-wave
+    -- simulation's flat ET0 on both sides; the clock gives none here), and both sides start
+    -- from the same whole field water state (parts B and D keep more than the moisture).
+    local weather = mgr.weatherIntegration
+    local realEt = weather.simulatedEtPerRealHour
+    weather.simulatedEtPerRealHour = 0.5
+    local function copy(v)
+        if type(v) ~= "table" then return v end
+        local c = {}
+        for k, x in pairs(v) do c[k] = copy(x) end
+        return c
+    end
+    local sm = mgr.stressModifier
+    for id = 1, NFIELDS do
+        quiet(function() mgr.soilSystem:setMoisture(id, 0.15) end)
+        if type(sm.clearDrought) == "function" then sm:clearDrought(id) end
+        sm.fieldStress[id] = 0
+        sm.lastFruitTypeIndex[id] = nil
+        sm.lastGrowthState[id] = nil
+    end
+    local saved = { fd = {}, sm = {} }
+    for id = 1, NFIELDS do saved.fd[id] = copy(mgr.soilSystem.fieldData[id]) end
+    for k, v in pairs(sm) do if type(v) == "table" and k ~= "manager" then saved.sm[k] = copy(v) end end
     local function startState()
-        for id = 1, NFIELDS do
-            quiet(function() mgr.soilSystem:setMoisture(id, 0.15) end)
-            mgr.stressModifier.fieldStress[id] = 0
-            mgr.stressModifier.lastFruitTypeIndex[id] = nil
-            mgr.stressModifier.lastGrowthState[id] = nil
-        end
+        for id = 1, NFIELDS do mgr.soilSystem.fieldData[id] = copy(saved.fd[id]) end
+        for k, v in pairs(saved.sm) do sm[k] = copy(v) end
     end
     startState()
     quiet(function() mgr.soilSystem:hourlyUpdate(mgr.weatherIntegration, 1, mgr:getSkipRainHours(1), false, nil) end)
@@ -133,6 +152,7 @@ group("B results are the same as per-read results", function()
     T.near("B1 the tick's stress on field 1 equals the unscoped result", mgr.stressModifier.fieldStress[1] or 0, want, 1e-12)
     T.near("B2 and on field 20", mgr.stressModifier.fieldStress[NFIELDS] or 0, want, 1e-12)
     T.near("B3 the moisture after the tick equals the unscoped result", mgr.soilSystem:getMoisture(1), wantM, 1e-12)
+    weather.simulatedEtPerRealHour = realEt
 end)
 
 group("C a change on the ground is seen at the next read", function()

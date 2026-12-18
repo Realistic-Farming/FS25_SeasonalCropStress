@@ -1,10 +1,10 @@
 -- ============================================================
 -- CropStressManager.lua
 -- Central coordinator. Owns all subsystems, manages the lifecycle
--- (initialize → hourly tick → draw → delete → save/load) and
+-- (initialize to hourly tick to draw to delete to save/load) and
 -- exposes the global g_cropStressManager reference.
 --
--- Also houses CropEventBus — a lightweight internal event emitter
+-- Also houses CropEventBus : a lightweight internal event emitter
 -- used for loose coupling between subsystems. Avoids depending on
 -- g_messageCenter's integer-mapped MessageType IDs.
 -- ============================================================
@@ -48,7 +48,7 @@ local function getLocalFarmId()
 end
 
 --- Returns true if the farmland is owned by the given farmId.
--- Uses g_farmlandManager.farmlandMapping — the authoritative FS25 ownership table.
+-- Uses g_farmlandManager.farmlandMapping : the authoritative FS25 ownership table.
 local function isFarmlandOwnedByFarm(farmlandId, farmId)
     if g_farmlandManager == nil or g_farmlandManager.farmlandMapping == nil then
         return false
@@ -57,8 +57,9 @@ local function isFarmlandOwnedByFarm(farmlandId, farmId)
 end
 
 --- Returns true when the farmland has a real owning farm.
--- Mission fields and NPC land have no farm in farmlandMapping. The player cannot
--- irrigate that land, so it must not accrue drought stress or take a yield cut.
+-- Mission fields and NPC land are stored as farm 0 in farmlandMapping. The player
+-- cannot irrigate that land, so it shows no drought loss and takes no yield cut.
+-- With part D its drought sums still run (CropStressModifier:showsLoss).
 local function isFarmlandPlayerOwned(farmlandId)
     if g_farmlandManager == nil or g_farmlandManager.farmlandMapping == nil then
         return false
@@ -107,7 +108,7 @@ end
 CropStressManager = CropStressManager or {}
 CropStressManager.__index = CropStressManager
 
--- RWE event id → stress rate multiplier applied during that event.
+-- RWE event id to stress rate multiplier applied during that event.
 -- Values > 1.0 accelerate stress; < 1.0 suppress it.
 CropStressManager.RWE_STRESS_MULTIPLIERS = {
     crop_yield_penalty  = 1.40,
@@ -136,7 +137,7 @@ CropStressManager.MAX_CATCHUP_HOURS = 168
 --- Hours elapsed between two hour keys, as the hourly path should charge them.
 --- Pure and static so the bench can drive it without a mission.
 --- Returns 1 for the FIRST observation (nil, nonnumeric or negative prior key).
---- Returns 0 — no hourly work — for a lower, equal, fractional-under-one or
+--- Returns 0 : no hourly work : for a lower, equal, fractional-under-one or
 --- invalid observed key: the live clock never re-runs already-consumed hours.
 --- Otherwise returns the positive floored span, capped at MAX_CATCHUP_HOURS.
 ---@param lastKey number|nil  the previously seen key, or -1/nil before the first
@@ -169,7 +170,7 @@ function CropStressManager.new()
     self.isInitialized = false
     self.debugMode     = false
 
-    -- fieldId → field object lookup. Built by buildFieldMap() in installFieldReadyUpdater().
+    -- fieldId to field object lookup. Built by buildFieldMap() in installFieldReadyUpdater().
     -- All subsystems use this instead of getFieldByIndex() or linear scans.
     self.fieldById = {}
 
@@ -181,11 +182,11 @@ function CropStressManager.new()
 
     -- Guard: WeatherIntegration must be loaded before CropStressManager (see main.lua phase order)
     if WeatherIntegration == nil then
-        csLog("ERROR: WeatherIntegration is nil — check main.lua source() order")
+        csLog("ERROR: WeatherIntegration is nil : check main.lua source() order")
         return nil
     end
     if WeatherIntegration.new == nil then
-        csLog("ERROR: WeatherIntegration.new is nil — class definition incomplete")
+        csLog("ERROR: WeatherIntegration.new is nil : class definition incomplete")
         return nil
     end
 
@@ -216,11 +217,11 @@ function CropStressManager.new()
     self.npcIntegration     = NPCIntegration.new(self)
     self.financeIntegration = FinanceIntegration.new(self)      -- Phase 4 stub
 
-    -- Phase 4 optional bridges — guarded so a missing source() doesn't crash the whole mod
+    -- Phase 4 optional bridges : guarded so a missing source() doesn't crash the whole mod
     if UsedEquipmentMarketplace ~= nil then
         self.usedEquipmentMarketplace = UsedEquipmentMarketplace.new(self)
     else
-        csLog("WARNING: UsedEquipmentMarketplace class not loaded — check main.lua source() order")
+        csLog("WARNING: UsedEquipmentMarketplace class not loaded : check main.lua source() order")
         self.usedEquipmentMarketplace = { initialize=function()end, delete=function()end, enableUsedPlusMode=function()end }
     end
 
@@ -242,21 +243,21 @@ function CropStressManager.new()
     if SoilFertilizerIntegration ~= nil then
         self.soilFertilizerIntegration = SoilFertilizerIntegration.new(self)
     else
-        csLog("WARNING: SoilFertilizerIntegration class not loaded — check main.lua source() order")
+        csLog("WARNING: SoilFertilizerIntegration class not loaded : check main.lua source() order")
         self.soilFertilizerIntegration = makeNoop({"initialize","delete","enableSoilFertilizerMode","hourlyRefresh","isActive","getFieldEvapMod","getFieldStressMod","getSummary"})
     end
 
     if CoursePlayIntegration ~= nil then
         self.coursePlayIntegration = CoursePlayIntegration.new(self)
     else
-        csLog("WARNING: CoursePlayIntegration class not loaded — check main.lua source() order")
+        csLog("WARNING: CoursePlayIntegration class not loaded : check main.lua source() order")
         self.coursePlayIntegration = makeNoop({"initialize","delete","enableCoursePlayMode","hourlyRefresh","isActive","getActiveVehicleCount","getVehiclesOnField","getContextForField"})
     end
 
     if AutoDriveIntegration ~= nil then
         self.autoDriveIntegration = AutoDriveIntegration.new(self)
     else
-        csLog("WARNING: AutoDriveIntegration class not loaded — check main.lua source() order")
+        csLog("WARNING: AutoDriveIntegration class not loaded : check main.lua source() order")
         self.autoDriveIntegration = makeNoop({"initialize","delete","enableAutoDriveMode","hourlyRefresh","isActive","getDestinationCount","getWaterDestinationCount","getCriticalAlertHint"})
     end
 
@@ -269,7 +270,7 @@ function CropStressManager.new()
     if SprayerIntegration ~= nil then
         self.sprayerIntegration = SprayerIntegration.new(self)
     else
-        csLog("WARNING: SprayerIntegration class not loaded — check main.lua source() order")
+        csLog("WARNING: SprayerIntegration class not loaded : check main.lua source() order")
         self.sprayerIntegration = makeNoop({"initialize","delete"})
     end
 
@@ -283,10 +284,10 @@ function CropStressManager.new()
     return self
 end
 
--- Called from Mission00.loadMission00Finished — g_currentMission is ready here
+-- Called from Mission00.loadMission00Finished : g_currentMission is ready here
 function CropStressManager:initialize()
     if g_currentMission == nil then
-        csLog("CRITICAL: g_currentMission nil at initialize — aborting")
+        csLog("CRITICAL: g_currentMission nil at initialize : aborting")
         return
     end
 
@@ -324,7 +325,7 @@ function CropStressManager:initialize()
     end
 
     -- Capture first hour key so hourly tick fires correctly from the start.
-    -- env.currentHour is a direct property — not a method call.
+    -- env.currentHour is a direct property : not a method call.
     local env = g_currentMission.environment
     if env ~= nil then
         local day  = env.currentMonotonicDay or 0
@@ -348,7 +349,7 @@ end
 -- Called from loadMission00Finished. Installs a self-removing frame updater
 -- (NPCFavor pattern) that polls g_currentMission.isMissionStarted and
 -- g_fieldManager.fields each frame. When both are ready it enumerates fields,
--- builds the fieldId lookup map, and removes itself — no lifecycle hooks needed.
+-- builds the fieldId lookup map, and removes itself : no lifecycle hooks needed.
 function CropStressManager:installFieldReadyUpdater()
     if not self.isInitialized then return end
     if self._fieldReadyUpdaterInstalled then return end
@@ -368,10 +369,10 @@ function CropStressManager:installFieldReadyUpdater()
                 return false
             end
             if next(g_fieldManager.fields) == nil then
-                return false  -- fields table exists but is empty — keep waiting
+                return false  -- fields table exists but is empty : keep waiting
             end
 
-            -- Ready — enumerate and map fields exactly once
+            -- Ready : enumerate and map fields exactly once
             u._done = true
 
             local found = manager.soilSystem:enumerateFields()
@@ -411,7 +412,7 @@ function CropStressManager:installFieldReadyUpdater()
             end
 
             if found == 0 then
-                csLog("CropStressManager fieldReady: WARNING — enumerateFields returned 0. Check g_fieldManager.fields.")
+                csLog("CropStressManager fieldReady: WARNING : enumerateFields returned 0. Check g_fieldManager.fields.")
             end
 
             -- SCS-039 SDS 3.8: fields are enumerated and keyed, and the native
@@ -434,7 +435,7 @@ function CropStressManager:installFieldReadyUpdater()
         g_currentMission:addUpdateable(updater)
         csLog("CropStressManager: field-ready updater installed")
     else
-        csLog("CropStressManager: WARNING — addUpdateable not available, attempting immediate enumeration")
+        csLog("CropStressManager: WARNING : addUpdateable not available, attempting immediate enumeration")
         manager.soilSystem:enumerateFields()
         manager:buildFieldMap()
     end
@@ -442,12 +443,12 @@ end
 
 -- ============================================================
 -- FIELD ID MAP
--- Builds a fieldId → field object lookup table.
+-- Builds a fieldId to field object lookup table.
 -- Must be called AFTER g_fieldManager.fields is populated
 -- (installFieldReadyUpdater handles the correct timing).
 --
--- Why: getFieldByIndex(n) returns fields[n] — the nth element
--- of an internal array — NOT the field whose field.fieldId == n.
+-- Why: getFieldByIndex(n) returns fields[n] : the nth element
+-- of an internal array : NOT the field whose field.fieldId == n.
 -- On custom maps, deleted/renumbered fields, or any map that
 -- loads fields in a different order, getFieldByIndex(fieldId)
 -- silently returns the WRONG field. The only correct approach
@@ -460,7 +461,7 @@ end
 function CropStressManager:buildFieldMap()
     self.fieldById = {}
     if g_fieldManager == nil or g_fieldManager.fields == nil then
-        csLog("buildFieldMap: g_fieldManager unavailable — map will be empty")
+        csLog("buildFieldMap: g_fieldManager unavailable : map will be empty")
         return 0
     end
 
@@ -492,14 +493,18 @@ function CropStressManager:applySettings()
     -- Use toggle() to reach the desired visibility state so that all side-effects
     -- fire (rebuildDisplayRows, firstRunShown, forecast init, etc.).  Direct
     -- assignment to isVisible skips those and leaves the HUD rendering blank even
-    -- though the flag is set — the symptom reported in issue #48 follow-up where
+    -- though the flag is set : the symptom reported in issue #48 follow-up where
     -- pressing the keybind logged "toggled" but nothing appeared.
     if self.hudOverlay.isVisible ~= self.settings.hudVisible then
         self.hudOverlay:toggle()
     end
     self.soilSystem:setCriticalThreshold(self.settings.criticalThreshold)
     self.stressModifier:setRateMultiplier(self.settings:getDifficultyStressMultiplier())
-    self.stressModifier:setMaxYieldLoss(self.settings.maxYieldLoss)
+    -- Part D: on the server (once the saved sums are restored) a changed cap
+    -- recomputes each field's published stress; clients then get it at once.
+    if self.stressModifier:setMaxYieldLoss(self.settings.maxYieldLoss) then
+        self:pushMoistureToClients()
+    end
     self.irrigationManager:setCostsEnabled(self.settings.irrigationCosts)
     self.consultant:setAlertsEnabled(self.settings.alertsEnabled)
     self.consultant:setAlertCooldown(self.settings.alertCooldown)
@@ -611,7 +616,7 @@ function CropStressManager:update(dt)
         local elapsedHours = CropStressManager.elapsedHoursFrom(self.lastHourKey, hourKey)
         -- A lower, equal or invalid observed key returns 0: no hourly work runs and
         -- the forward frontier is NOT rewound. Only a positive span advances the key.
-        -- NO function-level return here — the HUD/settings tail below must still run
+        -- NO function-level return here : the HUD/settings tail below must still run
         -- every frame, including the refused ones.
         if elapsedHours > 0 then
             self.lastHourKey = hourKey
@@ -899,7 +904,7 @@ function CropStressManager:getSkipRainHours(hours)
     end
 
     -- Scale the span by the fraction of KNOWN days that brought water. Days the
-    -- record does not reach back to are not counted as dry — they are not counted
+    -- record does not reach back to are not counted as dry : they are not counted
     -- at all, which is why the divisor is `known` and not `days`.
     return hours * (wet / known)
 end
@@ -1047,6 +1052,12 @@ function CropStressManager:tryRestoreMissionWater()
     -- here (after the barrier applied them, before a fresh map seeds from them).
     self:resetOldWaterModel()
 
+    -- Part D: the saved drought sums are in (or reset, or there were none):
+    -- recompute each field's published stress from them, on the server only.
+    if g_server ~= nil and self.stressModifier ~= nil and type(self.stressModifier.markSumsRestored) == "function" then
+        self.stressModifier:markSumsRestored()
+    end
+
     -- SCS-039: a FRESH native map seeds once from the fallback store so the
     -- overlay is not blank until the first write. A map restored from its own
     -- generation image is skipped: it is already the per-pixel truth.
@@ -1127,8 +1138,19 @@ function CropStressManager:resetOldWaterModel()
     soil.frozenRunoff = {}
     if type(soil._absorption) == "table" then soil._absorption.cells = {} end
     if self.stressModifier ~= nil and type(self.stressModifier.fieldStress) == "table" then
-        for fieldId in pairs(self.stressModifier.fieldStress) do
-            self.stressModifier.fieldStress[fieldId] = 0
+        local sm = self.stressModifier
+        local ids = {}
+        for fieldId in pairs(sm.fieldStress) do ids[fieldId] = true end
+        -- Part D: the drought sums and the forced flags go with the stress.
+        for _, t in ipairs({ sm.sumTp or {}, sm.sumD or {}, sm.forced or {} }) do
+            for fieldId in pairs(t) do ids[fieldId] = true end
+        end
+        for fieldId in pairs(ids) do
+            if type(sm.clearDrought) == "function" then
+                sm:clearDrought(fieldId)
+            else
+                sm.fieldStress[fieldId] = 0
+            end
         end
     end
     csLog(string.format("CropStressManager: save from the old water model: %d fields reset once to the "
@@ -1267,9 +1289,10 @@ function CropStressManager:getMoisture(fieldId, x, z)
     return self.soilSystem:getMoisture(fieldId, x, z)
 end
 
--- Stress (0.0-1.0) for a field; 0.0 if the field is not tracked.
--- NOTE: this is a MOISTURE-DROUGHT scalar ONLY. CropStressModifier accumulates
--- it purely from moisture deficit inside critical growth windows and folds NO
+-- Stress (0.0-1.0) for a field; 0.0 if the field is not tracked. It is the
+-- drought loss as a share of the cap (keep = 1 - stress x maxYieldLoss).
+-- NOTE: this is a WATER-DROUGHT scalar ONLY. Part D builds it from the crop's
+-- transpiration shortfall (part B's Ks) inside its drought window and folds NO
 -- temperature term, so a well-irrigated field in a heatwave reports ~0.0.
 -- Heat-driven consumers (SCS-010 market heat, SCS-013 livestock heat) must read
 -- getTemperature/getEvaporativeDemand below, never getStress, for heat.
@@ -1311,13 +1334,15 @@ end
 -- Returns 1.0 (neutral) when there is no stressModifier, or when RW mode is active
 -- -- in RW mode our Cutter.processCutterArea reduction steps aside entirely and
 -- FS25_RealisticWeather owns the yield penalty, so SCS contributes nothing to fold.
-function CropStressManager:getYieldKeepFactor(fieldId)
+--- `droughtStress` (optional, 0..1): the stress of the part of a forage field mowed in parts
+--- that a mower cut takes (#262); consumers pass the field only.
+function CropStressManager:getYieldKeepFactor(fieldId, droughtStress)
     if self:isSwitchedOff() then return nil end   -- [MAINTENANCE row 269]
     local sm = self.stressModifier
     if sm == nil then return 1.0 end
     if sm.rwModeActive then return 1.0 end
     -- #248: drought x heat x frost, the same factor the harvest hook applies.
-    return sm:getYieldKeepFactor(fieldId)
+    return sm:getYieldKeepFactor(fieldId, droughtStress)
 end
 
 -- The drilling-window outlook over the next N in-game days. A THIN published
@@ -1459,7 +1484,7 @@ end
 
 -- Field polygon in world space for coverage / area math: returns vx, vz, n
 -- (arrays of vertex world coords + count), or nil when unavailable. Promotes
--- IrrigationManager:getFieldPolygonWorld — the real field polygon, never a
+-- IrrigationManager:getFieldPolygonWorld : the real field polygon, never a
 -- label-point box.
 function CropStressManager:getFieldPolygonWorld(field)
     if self.irrigationManager == nil then return nil end
@@ -1477,7 +1502,7 @@ end
 
 -- ── Heat / drought (B3.2b, SCS-010 / SCS-013) ───────────────
 -- getStress does NOT fold heat (see its note above), so heat consumers read
--- these instead. Both promote existing WeatherIntegration reads — no new heat
+-- these instead. Both promote existing WeatherIntegration reads : no new heat
 -- mechanic is introduced; they are map-wide signals, not per-field.
 
 -- Current ambient temperature in °C (weather-driven). Neutral 15.0 without
@@ -1570,18 +1595,18 @@ function CropStressManager:detectOptionalMods()
     -- means plain global access (e.g. g_NPCSystem) only sees our own mod environment.
     -- Other mods export globals via getfenv(0)["x"] = val (game shared env), so we
     -- must read them the same way. Confirmed: NPCFavor/NPCAI.lua uses getfenv(0)["g_NPCSystem"].
-    -- NPCFavor detection: getfenv(0) is per-mod scoped in FS25 — NOT shared between mods.
+    -- NPCFavor detection: getfenv(0) is per-mod scoped in FS25 : NOT shared between mods.
     -- NPCFavor bridges its system via mission.npcFavorSystem (set in Mission00.load hook).
     -- g_currentMission == mission at this point (loadMission00Finished).
     if g_currentMission ~= nil and g_currentMission.npcFavorSystem ~= nil then
-        csLog("FS25_NPCFavor detected — enabling NPC integration")
+        csLog("FS25_NPCFavor detected : enabling NPC integration")
         self.npcIntegration.npcFavorActive = true
         -- Also enable NPCFavor mode on the consultant so alerts route through Alex Chen
         self.consultant:enableNPCFavorMode()
     end
 
     -- UsedPlus detection: primary path is g_currentMission.usedPlusAPI (set in UP v2.15.4.96+
-    -- onStartMission — the only reliable cross-mod path in FS25's sandboxed environment).
+    -- onStartMission : the only reliable cross-mod path in FS25's sandboxed environment).
     -- Bare UsedPlusAPI / g_usedPlusManager globals are kept as fallbacks for older versions.
     --
     -- F154: THE FINANCE ARM IS GONE. FinanceIntegration no longer reads UsedPlus at
@@ -1595,7 +1620,7 @@ function CropStressManager:detectOptionalMods()
     -- decision lands as "retire", this whole block goes with it.
     local upApi = (g_currentMission and g_currentMission.usedPlusAPI) or UsedPlusAPI or g_usedPlusManager
     if upApi ~= nil then
-        csLog("FS25_UsedPlus detected — enabling used-equipment marketplace")
+        csLog("FS25_UsedPlus detected : enabling used-equipment marketplace")
         self.usedEquipmentMarketplace:enableUsedPlusMode()
     end
 
@@ -1604,7 +1629,7 @@ function CropStressManager:detectOptionalMods()
     -- g_SoilFertilityManager is per-mod scoped (getfenv(0)) and NOT cross-mod accessible.
     local sfm = g_currentMission and g_currentMission.soilFertilityManager
     if sfm ~= nil then
-        csLog("FS25_SoilFertilizer detected — soil pH and organic matter will affect moisture simulation")
+        csLog("FS25_SoilFertilizer detected : soil pH and organic matter will affect moisture simulation")
         self.soilFertilizerIntegration:enableSoilFertilizerMode()
     end
 
@@ -1612,14 +1637,14 @@ function CropStressManager:detectOptionalMods()
     -- #283: Courseplay's g_Courseplay is a global of its own mod environment, nil here.
     -- g_modIsLoaded is shared by all mods.
     if g_modIsLoaded ~= nil and g_modIsLoaded["FS25_Courseplay"] then
-        csLog("CoursePlay detected — CP vehicle activity will appear in stress alerts")
+        csLog("CoursePlay detected : CP vehicle activity will appear in stress alerts")
         self.coursePlayIntegration:enableCoursePlayMode()
     end
 
     -- AutoDrive FS25
-    -- Global: AutoDrive (no g_ prefix — confirmed from AutoDrive.lua; FS22 used g_autoDrive)
+    -- Global: AutoDrive (no g_ prefix : confirmed from AutoDrive.lua; FS22 used g_autoDrive)
     if AutoDrive ~= nil then
-        csLog("AutoDrive detected — water destination hints will appear in critical alerts")
+        csLog("AutoDrive detected : water destination hints will appear in critical alerts")
         self.autoDriveIntegration:enableAutoDriveMode()
     end
 
@@ -1659,22 +1684,22 @@ function CropStressManager:detectOptionalMods()
     -- Field events (crop_yield_penalty, harvest_penalty, etc.) scale the stress rate multiplier.
     local rwe = g_currentMission and g_currentMission.randomWorldEvents
     if rwe ~= nil then
-        csLog("FS25_RandomWorldEvents detected — field events will modulate stress accumulation rate")
+        csLog("FS25_RandomWorldEvents detected : field events will modulate stress accumulation rate")
         self.rweManager = rwe
     end
 end
 
 -- ============================================================
--- INPUT EVENT — CONSULTANT DIALOG
+-- INPUT EVENT : CONSULTANT DIALOG
 -- ============================================================
 function CropStressManager:onOpenConsultantDialog()
     -- CsDialogLoader lazily loads the dialog on first call, then shows it.
-    -- No data setter needed — CropConsultantDialog.onOpen() reads live data.
+    -- No data setter needed : CropConsultantDialog.onOpen() reads live data.
     CsDialogLoader.show("CropConsultantDialog")
 end
 
 -- ============================================================
--- INPUT EVENT — HUD TOGGLE
+-- INPUT EVENT : HUD TOGGLE
 -- ============================================================
 function CropStressManager:onToggleHUD()
     self.hudOverlay:toggle()
@@ -1685,7 +1710,7 @@ function CropStressManager:onToggleHUD()
 end
 
 -- ============================================================
--- INPUT EVENT — SETTINGS PANEL TOGGLE
+-- INPUT EVENT : SETTINGS PANEL TOGGLE
 -- ============================================================
 function CropStressManager:onToggleSettings()
     if self.settingsPanel ~= nil then
@@ -1772,10 +1797,10 @@ function CropStressManager:consoleHelp()
     print("  csSetLowerWater <id> <mm> - Set the lower-layer water (mm)")
     print("  csSetSnow <mm> - Set the map snow water (mm)")
     print("  csSetFrost <C-days> - Set the map frost index (frozen above 56)")
-    print("  csForceStress <id>     — Force max stress on a field")
-    print("  csSimulateHeat <days>  — Simulate heat wave for N in-game days")
-    print("  csDebugLog             — Toggle verbose debug logging")
-    print("  csConsultant           — Open the Crop Consultant dialog")
+    print("  csForceStress <id>     : Force max stress on a field")
+    print("  csSimulateHeat <days>  : Simulate heat wave for N in-game days")
+    print("  csDebugLog             : Toggle verbose debug logging")
+    print("  csConsultant           : Open the Crop Consultant dialog")
     print("==============================================")
 end
 
@@ -2107,10 +2132,22 @@ function CropStressManager:consoleForceStress(fieldIdStr)
         print("Usage: csForceStress <fieldId>")
         return
     end
-    -- #262: a forced value is the whole field's: a field mowed in parts is one part again.
-    if ForageLedger ~= nil then ForageLedger.clear(self.stressModifier, fieldId) end
-    self.stressModifier.fieldStress[fieldId] = 1.0
-    print(string.format("Field %d stress forced to maximum (1.0)", fieldId))
+    -- Part D: a forced flag holds the loss at the cap until the field's next reset
+    -- (sowing, regrowth, no crop); writing fieldStress alone would be diluted by
+    -- the next drought hour. Server only: the sums live there.
+    if not self.stressModifier:forceStress(fieldId) then
+        print("csForceStress runs on the server only")
+        return
+    end
+    self:pushMoistureToClients()
+    if not self.stressModifier:showsLoss(fieldId) then
+        -- #263 with part D : the flag holds, but land with no owning farm
+        -- shows no loss and takes no cut until a farm owns it.
+        print(string.format("Field %d forced to the maximum loss until its next sowing, regrowth or no crop; "
+            .. "it has no owning farm, so it shows 0 and takes no cut until a farm owns it", fieldId))
+        return
+    end
+    print(string.format("Field %d stress forced to maximum (1.0) until its next sowing, regrowth or no crop", fieldId))
 end
 
 --- Push updated moisture/stress to all connected clients (server). When the
@@ -2247,7 +2284,7 @@ function CropStressManager:consoleConsultant()
     if shown then
         print("CropStress: CropConsultant dialog opened")
     else
-        print("CropStress: CropConsultant dialog failed to open — check log for CsDialogLoader errors")
+        print("CropStress: CropConsultant dialog failed to open : check log for CsDialogLoader errors")
     end
 end
 
