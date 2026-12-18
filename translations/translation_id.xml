@@ -100,6 +100,9 @@
     <text name="cs_rec_forecast"        text="Forecast: ~ D+1 %.0f%%  D+2 %.0f%%  D+3 %.0f%%"/>
     <text name="cs_rec_subsoil_supplying" text="[EN] Field %d: topsoil dry, subsoil still supplying the crop."/>
     <text name="cs_root_zone_mm"        text="[EN] Root zone %d mm of %d mm"/>
+    <text name="cs_winter_snow_water" text="[EN] Snow water %d mm"/>
+    <text name="cs_winter_frozen" text="[EN] Ground frozen: water runs off"/>
+    <text name="cs_winter_refilling" text="[EN] Soil refilling from snow melt"/>
     <text name="cs_rec_systems_running" text="%d irrigation system(s) currently running."/>
     <text name="cs_rec_no_systems"      text="No irrigation systems are currently active."/>
     <text name="cs_rec_all_healthy"     text="All fields appear healthy."/>

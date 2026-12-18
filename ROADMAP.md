@@ -351,6 +351,18 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Multiplayer clients get the server's surface-layer depletion (De) in the join event, the hourly event and the NetworkSync block, so the moisture forecast strip shows on a client and equals the server's. A client with no De for a field shows no forecast.
 - [~] Not proved: multiplayer, the 2 m moisture map with a real engine beyond the in-game run below, a southern map.
 
+## 2026-12-10: winter water from snow, snow melt and frozen ground (#275, part C of #261)
+
+- [x] One snow pack for the whole map, in mm of water. Each snow hour adds 0.34 mm x the snow scale per real hour; above +1 C the same water counts as rain. The base maps have no rain slots in winter, so snow hours carry the winter's rain too (Peoria, Illinois, gets about 165 mm in December to February; the model gives 46 to 51 mm per real month at 3 to 28 days per month).
+- [x] The pack melts by a degree-day rule, 3.0 mm per C per day above 0 C on each real hour's temperature, and loses 0.4 mm per real day while it covers the ground. The melt goes into each field like rain. Under snow, soil evaporation and transpiration stop.
+- [x] Frozen ground follows the LISFLOOD frost index (Molnau and Bissell form, snow insulation, cap 57, frozen above 56). While the ground is frozen no water enters any field: rain, melt and every irrigation path run off (the irrigation is still paid for), and evaporation, transpiration, drainage and the daily spread stop.
+- [x] Every flow uses the real hours of the tick, so a game month holds a real month of winter at every month length. A sleep or time skip takes its snow hours and temperatures from the forecast, not from the slot where it started.
+- [x] Crop Stress owns frozen ground and publishes `getSnowWater()`, `isGroundFrozen()` and `getFrostIndex()`; they return nil when Crop Stress is off or not ready. Soil Fertilizer reading `isGroundFrozen()` is its own change after this one.
+- [x] The HUD and PDA show "Snow water NN mm", "Ground frozen: water runs off" and "Soil refilling from snow melt". The pack and the frost index are saved on both save paths, and sent to clients at join and on change. A map with no snow slot adds no snow water and logs one line.
+- [x] Tests: new bar `SCS-275-water_snow_entry_test.lua` (through the mission's hourly tick, `applyWaterAtCell`, the heat simulation, both save surfaces, the join hook and the event) and `SCS-275-water_snow_spec_test.lua` (the model itself, against an independent run), 197 assertions; on part B's tip neither file can load (no `src/WinterWater.lua`). Battery `tools/test/mutate_scs275_water_snow.py`, 53 of 53 killed; full suite 5074 assertions, 0 failed, 110 files.
+- [ ] Ships live with no release gate (decided on #275). The winter soil water rises and the loss of winter crops and, at long months, of summer crops falls; see the PR body for the measurement.
+- [~] Not proved: multiplayer; a cold custom map; Soil Fertilizer reading `isGroundFrozen()`.
+
 ## 2026-12-13: the irrigation dialog names each Performance figure one time
 - [x] The Performance block of the irrigation schedule dialog read "Flow Rate  Flow Rate: 0.040/hr", "Efficiency  Efficiency: 80%" and "Est. Cost  Est. Cost: $12/hr": a label cell stood before each value cell, and the value text carries its own label in all 26 languages. The three label cells are gone; each value cell takes its label's column and the column's width, so long translations (Danish "Estimerede omkostninger: ...") fit (estimate).
 - [x] No translation changed. The hidden wear row is unchanged.

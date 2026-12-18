@@ -351,6 +351,17 @@
 - [ ] Known: part C (snow water) and part D (drought loss from the shortfall) are separate PRs; until D, yield loss still comes from the moisture thresholds.
 - [ ] Known: wind and humidity do not enter Kc max yet (eq. 72 is taken at its standard climate).
 
+## 2026-12-10: winter water, snow and frozen ground (#275, part C of #261)
+
+- [x] `src/WinterWater.lua` (new, sourced before `SoilMoistureSystem.lua`): pack, melt, pack loss, the exact frost-index step, the forecast slots for a sleep, the season table shares, state for console, load and sync.
+- [x] `CropStressManager:onHourlyTick` calls it once per live tick before the irrigation block (never from `hourlyUpdate`, so the heat simulation leaves it alone); `SoilMoistureSystem:setWinterTick` hands part B the water in, the snow cover and the frozen share; `applyWaterAtCell` turns water away on frozen ground and counts it as runoff; `settleDaily` moves nothing on frozen ground.
+- [x] `WeatherIntegration:getMoistureForecast` adds the season's snow water, melt and the frozen state; days of a season with no rain slots invent no rain.
+- [x] `SaveLoadHandler`: `snowWaterMm` and `frostIndex` on both surfaces; the part A reset clears them. `CropStressWinterStateEvent` (join and change). HUD strip and PDA line; `csSetSnow`, `csSetFrost`.
+- [x] Public getters `getSnowWater`, `isGroundFrozen`, `getFrostIndex` with the nil contract in the comment above them.
+- [~] Owed: multiplayer; a cold custom map.
+- [ ] Soil Fertilizer reads `isGroundFrozen()` (its own change). With wetter winter soil its winter leaching needs a check there.
+- [ ] The frost index is not sent to clients, so `getFrostIndex()` is nil on a client.
+
 ## 2026-12-13: irrigation dialog Performance labels
 - [x] `gui/IrrigationScheduleDialog.xml`: the label cells of flow rate, efficiency and cost removed; the value cells at 0 px (380 px wide) and 390 px (370 px wide).
 - [x] `tools/test/irrigation-performance-labels.mjs` (new, in `npm run all`), 203 of 203; battery 15 of 15 killed.
