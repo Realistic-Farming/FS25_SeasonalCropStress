@@ -394,4 +394,5 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Not changed: the 5 day forecast bars and the moisture map (a soil view with no stage per day), and the consultant alerts. The HUD comment that said the colour equals the consultant's alert level is corrected: a crop in its window below its threshold now shows yellow while the consultant stays silent.
 - [x] One rule function, `CropStressModifier.droughtRuleActive`, is the only place that says "stress builds at this moisture". Part D (#276, PR #293) replaces the threshold with the transpiration shortfall: only that function changes, not the screens.
 - [x] Tests: new bar `SCS-294-status_follows_crop_entry_test.lua`; battery `tools/test/mutate_scs294_status_follows_crop.py`.
+- [~] Not covered: a grass field mowed in parts (#262, `ForageLedger`) keeps the soil band: its stress is per part, and the screens do not read the parts. They show no Warning there that no stress backs.
 - [~] Not proved: multiplayer client (the crop read is the one the PDA next-step line already uses); FarmTablet's irrigation app has its own colours and was not checked.

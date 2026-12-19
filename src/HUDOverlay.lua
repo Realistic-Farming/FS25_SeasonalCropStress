@@ -1564,6 +1564,12 @@ function HUDOverlay:rebuildDisplayRows()
     -- errored and fields were lost, causing the HUD to show fewer rows than expected.
     local allValidFields = {}
 
+    -- #294: the row's crop is read once for the name and again for the status colour. In one
+    -- scope the second read is the first one (the ground cannot change inside a frame). A scope
+    -- another caller opened (the hourly tick) is left as it is.
+    local ownScope = CropStressModifier._cropReadScope == nil
+    if ownScope then CropStressModifier.beginCropReadScope() end
+
     for _, entry in ipairs(fieldsToDisplay) do
         local stress      = 0
         local cropName    = nil
@@ -1651,6 +1657,8 @@ function HUDOverlay:rebuildDisplayRows()
             sfSettings     = sfSettings,   -- Soil's on/off switches, read with the info
         })
     end
+
+    if ownScope then CropStressModifier.endCropReadScope() end
 
     -- Apply scrolling: show only visible fields based on scroll offset
     local totalFields = #allValidFields

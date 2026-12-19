@@ -58,7 +58,9 @@ local function setGround(x, z, fti, gs) GROUND[key(x, z)] = { fti = fti, gs = gs
 FieldState = {}
 FieldState.__index = FieldState
 function FieldState.new() return setmetatable({ isValid = false, fruitTypeIndex = 0, growthState = 0 }, FieldState) end
+local READS = 0
 function FieldState:update(x, z)
+    READS = READS + 1
     local g = GROUND[key(x, z)]
     if g == nil then self.isValid, self.fruitTypeIndex, self.growthState = false, 0, 0
     else self.isValid, self.fruitTypeIndex, self.growthState = true, g.fti, g.gs end
@@ -349,4 +351,20 @@ group("G a block takes the worst member", function()
     put(8, POTATO, 4, 0.48)
     expectAll("G4 block: lead wheat at 0.45, member potato at 0.48 (stressed):", readers(7), "warning", "yellow")
     mission.soilFertilityManager, mission.RfPdaSoilMerge, g_farmlandManager.farmlandMapping = nil, nil, nil
+end)
+
+-- H: the HUD rebuild reads each field's crop from the ground once, not once for the name and
+-- again for the colour (a 90 field map would double the engine reads each second).
+group("H the HUD rebuild reads each field once", function()
+    put(7, POTATO, 4, 0.48)
+    put(8, POTATO, 4, 0.48)
+    local before = READS
+    quiet(function() mgr.hudOverlay:rebuildDisplayRows() end)
+    local reads = READS - before
+    T.ok("H1 [reached] both fields are on the HUD", hudRow(7) ~= nil and hudRow(8) ~= nil)
+    T.eq("H2 one ground read per field in one rebuild (two fields)", reads, 2)
+    T.eq("H3 no read scope is left open after the rebuild", CropStressModifier._cropReadScope, nil)
+    local again = READS
+    quiet(function() mgr.hudOverlay:rebuildDisplayRows() end)
+    T.eq("H4 the next rebuild reads the ground again (a scope does not outlive its rebuild)", READS - again, 2)
 end)
