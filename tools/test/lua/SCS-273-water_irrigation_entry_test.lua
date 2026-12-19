@@ -140,7 +140,9 @@ group("C20b Irrigate Now is one running hour x f (A-10)", function()
     T.eq("C20b Irrigate Now is accepted", r and r.resultCode, "success")
     T.near("C20b it gives one running game hour of water (3.4875 x f mm)", S273.waterMm(7) - before, MM_PER_REAL_HOUR * f, 1e-6)
     T.near("C20b and is charged like one running game hour ($32 x f)", S273.spent(1), 32 * f, 1e-6)
-    -- Finite source: it draws f source-hours.
+    -- Finite source: it draws f source-hours. (#296: a system takes one Irrigate Now
+    -- per game hour, so each press below is in a new game hour.)
+    S273.advance(1)
     mgr.settings.finiteWater = true
     mgr.settings.experimentalSystems = true
     mgr.irrigationManager.waterSources[1].finite = true
@@ -150,12 +152,14 @@ group("C20b Irrigate Now is one running hour x f (A-10)", function()
     q(function() r = mgr.irrigationManager:runIrrigateNowHost(50) end)
     T.near("C20b on a finite source it draws f source-hours", mgr.irrigationManager.waterSources[1].waterRemaining, 100 - f, 1e-6)
     T.near("C20b and is charged $32 x f", S273.spent(1), 32 * f, 1e-6)
+    S273.advance(1)
     mgr.irrigationManager.waterSources[1].waterRemaining = f / 4
     S273.MONEY = {}
     q(function() r = mgr.irrigationManager:runIrrigateNowHost(50) end)
     T.eq("C20b a source with a quarter hour left serves part of it", r and r.resultCode, "partial")
     T.near("C20b and is charged for the part it served", S273.spent(1), 32 * f / 4, 1e-6)
     -- The costs setting still switches every charge off.
+    S273.advance(1)
     mgr.irrigationManager.costsEnabled = false
     mgr.irrigationManager.waterSources[1].waterRemaining = 100
     S273.MONEY = {}

@@ -362,6 +362,11 @@
 - [ ] Soil Fertilizer reads `isGroundFrozen()` (its own change). With wetter winter soil its winter leaching needs a check there.
 - [ ] The frost index is not sent to clients, so `getFrostIndex()` is nil on a client.
 
+## 2026-12-19: live owner on every irrigation path, one Irrigate Now per game hour (#296 PR 1)
+- [x] `IrrigationManager.liveOwnerOf`, `syncSystemOwner`: water, bill, pump binding and the field-owner test read the owner of the placeable now; NOBODY (15) and the spectator farm are no owner (not served, not billed). Pump rows keep their placeable. `lastWaterHourKey` per system, saved on both surfaces; a second Irrigate Now in one game hour (or in an hour the schedule watered, or while the system runs) answers `hour_used` and moves nothing.
+- [x] Bar `SCS-296-live_owner_irrigate_now_entry_test.lua`; battery `mutate_scs296_live_owner.py`.
+- [ ] Not in this change (PR 2 of #296): the pump-flow limit on Irrigate Now (needs the pump flow in m3 per hour), capacity, prices, water cost per m3, upkeep. The capacity change does not ship before On demand.
+- [ ] A multiplayer client's Irrigate Now still shows "Irrigation applied" before the server's answer; it does not show `hour_used`.
 ## 2026-12-13: irrigation dialog Performance labels
 - [x] `gui/IrrigationScheduleDialog.xml`: the label cells of flow rate, efficiency and cost removed; the value cells at 0 px (380 px wide) and 390 px (370 px wide).
 - [x] `tools/test/irrigation-performance-labels.mjs` (new, in `npm run all`), 203 of 203; battery 15 of 15 killed.

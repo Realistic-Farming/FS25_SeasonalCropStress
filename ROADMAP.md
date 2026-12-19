@@ -49,6 +49,9 @@
 - Any Precision Farming compatibility: never. Detect-to-stand-down only.
 
 
+## 2026-12-19: live owner and one Irrigate Now per game hour (#296 PR 1)
+- [x] A pivot waters, binds to a pump and is billed by its owner now, not the owner at registration; a pivot or pump of NOBODY is neither served nor billed. Irrigate Now gives one game hour of water per system per game hour (decision 6 of #296). PR 2 (capacity, prices, pump flow, water cost) is a later change and does not ship before On demand.
+
 ## 2026-10-07 (Fred): a setting changed through SettingsHub reaches every client (MAINTENANCE row 259)
 - [x] SCS-023 v2.3 build brief :117 makes `applyAuthoritativeSettingChange` the one settings owner that "broadcasts once on the server". It never broadcast: SCS's own panel and settings event broadcast after calling it, and the SettingsHub bridge did not, so a change made through SettingsHub on the server (a host's Tablet, or a client admin's once SettingsHub binds NetworkSync) reached no client until it rejoined. The owner now sends the validated value to every client once, whatever started the change, and the panel's and the event's own broadcasts are gone where the owner runs, so a panel or event change still goes out once.
 

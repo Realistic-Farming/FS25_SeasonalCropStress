@@ -145,6 +145,85 @@ function IrrigationManager:initialize()
 end
 
 -- ============================================================
+-- #296 LIVE OWNER
+-- A placeable changes hands (sale, farmland change, a farm leaving). Every path
+-- (water, bill, pump binding, field-owner test) reads the owner of the placeable
+-- NOW, never the id stored at registration. An owner of NOBODY (15) or the
+-- spectator farm (0) is no owner: such a system is not served and not billed.
+-- ============================================================
+function IrrigationManager.isRealFarmId(id)
+    local nobody = (AccessHandler ~= nil and AccessHandler.NOBODY) or 15
+    return type(id) == "number" and id > 0 and id ~= nobody
+end
+
+--- The live owner farm of a placeable, or nil when it has none. `retained` is the
+--- id kept from registration; it is used only when no placeable is attached.
+function IrrigationManager.liveOwnerOf(placeable, retained)
+    local owner = retained
+    if placeable ~= nil and type(placeable.getOwnerFarmId) == "function" then
+        owner = placeable:getOwnerFarmId()
+    end
+    if IrrigationManager.isRealFarmId(owner) then return owner end
+    return nil
+end
+
+--- The live owner farm of a water source row (its pump placeable).
+function IrrigationManager.sourceOwner(source)
+    if source == nil then return nil end
+    return IrrigationManager.liveOwnerOf(source.placeable, source.farmId)
+end
+
+--- True when the source row says who owns its pump (a placeable or a stored id).
+function IrrigationManager.sourceOwnerKnown(source)
+    return source ~= nil and (source.placeable ~= nil or source.farmId ~= nil)
+end
+
+--- Bring one system's owner and pump binding up to the live owner. Returns the
+--- live owner (nil when none). When the owner changed, or the bound pump is gone
+--- or belongs to another farm, the system binds again to the nearest pump of its
+--- live owner within range (ties by the lower id); with no owner or no pump it
+--- is left unbound and stopped.
+function IrrigationManager:syncSystemOwner(system)
+    if system == nil then return nil end
+    local owner = IrrigationManager.liveOwnerOf(system.placeable, system.ownerFarmId)
+    local bound = self.waterSources[system.waterSourceId]
+    -- An unbound system of a live owner looks for a pump again (it lost its pump
+    -- with its owner, or the pump was placed after it).
+    local bindingOk = (system.waterSourceId == nil and owner == nil)
+        or (owner ~= nil and system.waterSourceId ~= nil and bound ~= nil and (not IrrigationManager.sourceOwnerKnown(bound)
+            or IrrigationManager.sourceOwner(bound) == owner))
+    if owner == system.ownerFarmId and bindingOk then return owner end
+
+    local ownerChanged = owner ~= system.ownerFarmId
+    system.ownerFarmId = owner
+    if bindingOk then return owner end
+    local srcId, dist = nil, nil
+    if owner ~= nil then
+        srcId, dist = self:findNearestWaterSource(system.x, system.z, owner, false)
+    end
+    -- Still no pump for an unbound system: nothing to change, nothing to log.
+    if srcId == nil and system.waterSourceId == nil then return owner end
+    system.waterSourceId      = srcId
+    system.distanceToSource   = dist
+    system.pressureMultiplier = srcId ~= nil and self:calculatePressureMultiplier(dist) or 0
+    if srcId == nil and system.isActive then self:deactivateSystem(system.id) end
+    csLog(string.format("Irrigation system %d owner is %s%s, water source %s",
+        system.id or -1, tostring(owner), ownerChanged and " (changed)" or "", tostring(srcId)))
+    return owner
+end
+
+--- The current game hour as the one key the schedule uses (day * 24 + hour).
+function IrrigationManager.currentHourKey()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    if env == nil then return 0 end
+    return (env.currentMonotonicDay or 0) * 24 + (env.currentHour or 0)
+end
+
+function IrrigationManager:syncAllOwners()
+    for _, system in pairs(self.systems) do self:syncSystemOwner(system) end
+end
+
+-- ============================================================
 -- Water Source Registration
 -- ============================================================
 function IrrigationManager:registerWaterSource(placeable)
@@ -172,8 +251,10 @@ function IrrigationManager:registerWaterSource(placeable)
         -- SCS-023 v2.3: the source row retains the authored per-rain-hour refill
         -- rate from the placeable so the planner never hard-codes it.
         waterUnitsRefillPerRainHour = placeable.waterUnitsRefillPerRainHour,
-        farmId       = placeable.ownerFarmId
-            or (placeable.getOwnerFarmId and placeable:getOwnerFarmId() or nil),
+        farmId       = IrrigationManager.liveOwnerOf(placeable, placeable.ownerFarmId),
+        -- #296: the pump placeable is held so its owner is read live (a pump
+        -- changes hands; the id stored here at registration would go stale).
+        placeable    = placeable,
     }
     csLog(string.format("Water source %d registered at (%.1f, %.1f) finite=%s",
         placeable.id, x, z, tostring(finite)))
@@ -186,7 +267,9 @@ function IrrigationManager:registerWaterSource(placeable)
     local reconnected = 0
     for sysId, sys in pairs(self.systems) do
         if sys.waterSourceId == nil then
-            local sourceId, dist = self:findNearestWaterSource(sys.x, sys.z, sys.ownerFarmId, false)
+            local owner = self:syncSystemOwner(sys)
+            local sourceId, dist = nil, nil
+            if owner ~= nil then sourceId, dist = self:findNearestWaterSource(sys.x, sys.z, owner, false) end
             if sourceId ~= nil then
                 sys.waterSourceId      = sourceId
                 sys.distanceToSource   = dist
@@ -221,7 +304,9 @@ function IrrigationManager:rebindWaterSource(sourceId, newFarmId)
     source.farmId = newFarmId
     for sysId, sys in pairs(self.systems) do
         if sys.waterSourceId == nil then
-            local srcId, dist = self:findNearestWaterSource(sys.x, sys.z, sys.ownerFarmId, false)
+            local owner = self:syncSystemOwner(sys)
+            local srcId, dist = nil, nil
+            if owner ~= nil then srcId, dist = self:findNearestWaterSource(sys.x, sys.z, owner, false) end
             if srcId ~= nil then
                 sys.waterSourceId      = srcId
                 sys.distanceToSource   = dist
@@ -325,9 +410,11 @@ function IrrigationManager:registerIrrigationSystem(placeable)
     -- SCS-023: system registration passes the owning farm id (F158-style, read
     -- once) and binds WITHOUT requiring water, so a dry source remains the
     -- deterministic peer/load candidate. Activation validates hasWater separately.
-    local ownerFarmId = placeable.ownerFarmId
-        or (placeable.getOwnerFarmId and placeable:getOwnerFarmId() or nil)
-    local waterSourceId, distance = self:findNearestWaterSource(x, z, ownerFarmId, false)
+    local ownerFarmId = IrrigationManager.liveOwnerOf(placeable, placeable.ownerFarmId)
+    local waterSourceId, distance = nil, nil
+    if ownerFarmId ~= nil then
+        waterSourceId, distance = self:findNearestWaterSource(x, z, ownerFarmId, false)
+    end
     local pressureMultiplier = 0
     if waterSourceId ~= nil then
         pressureMultiplier = self:calculatePressureMultiplier(distance)
@@ -545,7 +632,7 @@ function IrrigationManager:findNearestWaterSource(x, z, farmId, requireWater)
 
     for id, source in pairs(self.waterSources) do
         if requireWater ~= true or source.hasWater then
-            if farmId == nil or farmId <= 0 or source.farmId == farmId then
+            if farmId == nil or farmId <= 0 or IrrigationManager.sourceOwner(source) == farmId then
                 local dx   = source.x - x
                 local dz   = source.z - z
                 local dist = math.sqrt(dx * dx + dz * dz)
@@ -601,6 +688,8 @@ function IrrigationManager:hourlyScheduleCheck()
     local dayOfWeek = self:dayOfWeekIndex(env)
 
     for id, system in pairs(self.systems) do
+        -- #296: the live owner and its pump, before anything starts.
+        self:syncSystemOwner(system)
         -- Check if water source is still valid
         if system.waterSourceId ~= nil and self.waterSources[system.waterSourceId] == nil then
             if system.isActive then self:deactivateSystem(id) end
@@ -976,17 +1065,17 @@ function IrrigationManager:applyIrrigateNowTransaction(systemId, requesterFarmId
 
     -- Authorise: numeric farm match against the LIVE placeable owner (falling
     -- back to the retained row owner when no placeable is attached).
-    local liveOwner = system.ownerFarmId
-    if system.placeable ~= nil and type(system.placeable.getOwnerFarmId) == "function" then
-        local owner = system.placeable:getOwnerFarmId()
-        if type(owner) == "number" and owner > 0 then liveOwner = owner end
-    end
+    -- #296: the live owner (never the id stored at registration); a system with
+    -- no owner (NOBODY, spectator) answers no one.
+    local liveOwner = IrrigationManager.liveOwnerOf(system.placeable, system.ownerFarmId)
     if requesterFarmId == nil or requesterFarmId <= 0
        or liveOwner == nil or liveOwner <= 0
        or requesterFarmId ~= liveOwner then
         result.resultCode = "wrong_farm"
         return result
     end
+    -- Only an authorised request may move the binding.
+    self:syncSystemOwner(system)
 
     -- SCS master: settings.enabled false disables the whole act.
     if self.manager ~= nil and self.manager.settings ~= nil
@@ -1010,6 +1099,15 @@ function IrrigationManager:applyIrrigateNowTransaction(systemId, requesterFarmId
         return result
     end
 
+    -- #296 (decision 6): one game hour of water per system per game hour. A press
+    -- is refused when the system already ran in this hour (its window, an earlier
+    -- press) or is running now. Nothing is drawn or charged.
+    if system.isActive == true
+       or (system.lastWaterHourKey ~= nil and system.lastWaterHourKey >= IrrigationManager.currentHourKey()) then
+        result.resultCode = "hour_used"
+        return result
+    end
+
     -- SCS-273 (decision A-10): Irrigate Now is one running GAME hour, which is f
     -- running real hours: f source-hours drawn, f hours of water, and f hours of
     -- running cost charged to the system's owner (unless irrigation costs are off).
@@ -1030,6 +1128,7 @@ function IrrigationManager:applyIrrigateNowTransaction(systemId, requesterFarmId
             local committedHours = requestedDraw * servedFraction
             self:setSourceWaterRemaining(system.waterSourceId, remaining - committedHours, false)
             self:_chargeIrrigateNow(system, liveOwner, servedFraction)
+            system.lastWaterHourKey = IrrigationManager.currentHourKey()
             result.accepted = true
             result.resultCode = servedFraction >= 1 and "success" or "partial"
             result.servedFraction = servedFraction
@@ -1046,6 +1145,7 @@ function IrrigationManager:applyIrrigateNowTransaction(systemId, requesterFarmId
     local acceptedCount = self:_applyOneShotGain(system, oneHourMm)
     if acceptedCount > 0 then
         self:_chargeIrrigateNow(system, liveOwner, 1)
+        system.lastWaterHourKey = IrrigationManager.currentHourKey()
     end
     result.accepted = acceptedCount > 0
     result.resultCode = acceptedCount > 0 and "success" or "no_ground"
@@ -1505,6 +1605,12 @@ function IrrigationManager:settleFittedSystem(system, reason)
     if system == nil or system.rainKeyFitted ~= true then return end
     local hours = system.activeGameHoursSinceSettle or 0
     if hours <= 0 then return end
+    -- #296: no live owner, no water and no bill; the bill goes to the live owner.
+    local farmId = self:syncSystemOwner(system)
+    if farmId == nil then
+        system.activeGameHoursSinceSettle = 0
+        return reason
+    end
 
     -- Apply the hours' water through the existing pivot footprint (per-cell
     -- positional water), and charge their running cost to the row's current
@@ -1527,10 +1633,7 @@ function IrrigationManager:settleFittedSystem(system, reason)
        and self.manager.financeIntegration.deductFundsVanilla ~= nil then
         local f = (WaterBalance ~= nil) and WaterBalance.currentTimeFactor() or 1
         local cost = self:getRunningCost(system, hours) or ((system.operationalCostPerHour or 0) * f * hours)
-        local farmId = system.ownerFarmId
-        if farmId and farmId ~= 0 then
-            self.manager.financeIntegration:deductFundsVanilla(cost, farmId)
-        end
+        self.manager.financeIntegration:deductFundsVanilla(cost, farmId)
     end
     system.activeGameHoursSinceSettle = 0
     system.rainKeyStateRevision = (system.rainKeyStateRevision or 0) + 1
@@ -1595,6 +1698,7 @@ end
 --- finite water is inactive. Returns servedHoursBySystem (systemId -> hours).
 function IrrigationManager:collectScheduledHours(elapsedHours, currentHourKey)
     local served = {}
+    self:syncAllOwners()
     for i = 1, elapsedHours do
         local hourKey = currentHourKey - elapsedHours + i
         for id, system in pairs(self.systems) do
@@ -1603,6 +1707,7 @@ function IrrigationManager:collectScheduledHours(elapsedHours, currentHourKey)
                 local usable = self:systemHasUsableWater(system)
                 if usable then
                     served[id] = (served[id] or 0) + 1
+                    system.lastWaterHourKey = math.max(system.lastWaterHourKey or hourKey, hourKey)
                 end
             end
         end
@@ -1654,6 +1759,7 @@ function IrrigationManager:planFiniteWater(elapsedHours, currentHourKey, rainSca
         return row
     end
 
+    self:syncAllOwners()
     for i = 1, elapsedHours do
         local hourKey = currentHourKey - elapsedHours + i
         -- Group scheduled systems by bound same-farm source.
@@ -1697,6 +1803,9 @@ function IrrigationManager:planFiniteWater(elapsedHours, currentHourKey, rainSca
                     end
                     for _, system in ipairs(group) do
                         served[system.id] = (served[system.id] or 0) + fraction
+                        if fraction > 0 then
+                            system.lastWaterHourKey = math.max(system.lastWaterHourKey or hourKey, hourKey)
+                        end
                     end
                     local consumed = requested * fraction
                     row.consumed = row.consumed + consumed
@@ -1704,6 +1813,7 @@ function IrrigationManager:planFiniteWater(elapsedHours, currentHourKey, rainSca
                 else
                     for _, system in ipairs(group) do
                         served[system.id] = (served[system.id] or 0) + 1
+                        system.lastWaterHourKey = math.max(system.lastWaterHourKey or hourKey, hourKey)
                     end
                 end
             end
@@ -1722,10 +1832,7 @@ function IrrigationManager:planFiniteWater(elapsedHours, currentHourKey, rainSca
                 effCost = self:getEffectiveCostPerHour(system)
             end
             effCost = effCost or (system.operationalCostPerHour or 0)
-            local farmId = nil
-            if system.placeable ~= nil and type(system.placeable.getOwnerFarmId) == "function" then
-                farmId = system.placeable:getOwnerFarmId()
-            end
+            local farmId = system.ownerFarmId   -- the live owner: synced at the top of this plan
             servedHours = servedHours or 0
             financeRows[systemId] = {
                 farmId = farmId,
@@ -1790,8 +1897,9 @@ function IrrigationManager:applyGainToSystemCoverage(system, gain)
     end
 
     local evidence = { wholeActLegacy = false, fields = {} }
-    local systemFarm = system.ownerFarmId
-    local ownerInvalid = not (type(systemFarm) == "number" and systemFarm > 0)
+    -- #296: the field-owner test reads the live owner of the placeable.
+    local systemFarm = self:syncSystemOwner(system)
+    local ownerInvalid = systemFarm == nil
     local farmlandMap = g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping or nil
 
     local x0 = system.x or 0
