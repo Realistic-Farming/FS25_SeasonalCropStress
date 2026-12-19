@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """A field that takes drought stress stops showing Healthy: does the bar catch the wrong fixes?: does the bar catch the wrong fixes?
 
-21 mutants, each a plausible wrong version, and each must send SCS-294-status_follows_crop_entry_test.lua RED:
+22 mutants, each a plausible wrong version, and each must send SCS-294-status_follows_crop_entry_test.lua RED:
 
   M1  the helper ignores the growth window                    potato out of its window shows Warning
   M2  the rule is at or below the threshold                   potato at exactly 0.55 shows Warning
@@ -25,6 +25,7 @@
   M19  the PDA row never sets the flag                        every PDA row stays Healthy
   M20  the HUD rebuild opens no read scope                    two reads per field
   M21  the HUD rebuild leaves its scope open                  a held read outlives the rebuild
+  M22  the RF PDA block takes the last member's flag          first member stressed, last not
 
 Each mutant is one plausible wrong version of the change. Selection: the whole suite via
 run-tests.mjs.
@@ -108,6 +109,8 @@ MUTATIONS = [
      [('    if ownScope then CropStressModifier.beginCropReadScope() end\n', '', 1)]),
     ('M21', 'the HUD rebuild leaves its scope open', 'HUD',
      [('    if ownScope then CropStressModifier.endCropReadScope() end\n', '', 1)]),
+    ('M22', "the RF PDA block takes the last member's flag", 'RF',
+     [('isStressing(mgr, fid, moisture) then anyStressing = true end', 'isStressing(mgr, fid, moisture) then anyStressing = true else anyStressing = false end', 1)]),
 ]
 
 

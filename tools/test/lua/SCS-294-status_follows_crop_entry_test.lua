@@ -350,6 +350,10 @@ group("G a block takes the worst member", function()
     put(7, WHEAT, 6, 0.45)
     put(8, POTATO, 4, 0.48)
     expectAll("G4 block: lead wheat at 0.45, member potato at 0.48 (stressed):", readers(7), "warning", "yellow")
+    -- Any member decides, not the last one: lead potato at 0.48 (stressed), last member potato at 0.60.
+    put(7, POTATO, 4, 0.48)
+    put(8, POTATO, 4, 0.60)
+    expectAll("G5 block: the first member is stressed, the last is not:", readers(7), "warning", "yellow")
     mission.soilFertilityManager, mission.RfPdaSoilMerge, g_farmlandManager.farmlandMapping = nil, nil, nil
 end)
 
