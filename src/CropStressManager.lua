@@ -1429,8 +1429,8 @@ function CropStressManager:getIrrigationWaterSources(farmId)
 end
 
 -- Irrigation schedule covering a field: a COPY of
--- {startHour, endHour, activeDays} from the first scheduled system whose
--- coveredFields include the field, or nil when no ACTIVE scheduled system covers it.
+-- {startHour, endHour, activeDays} from the first ACTIVE scheduled system whose
+-- coveredFields include the field, or nil when no active scheduled system covers it.
 -- An idle system answers nil here (a read contract the facade tests pin), so a
 -- screen that must show the standing window of an idle pivot reads the system's own
 -- schedule instead; the Esc field row and PIVOT card do.
