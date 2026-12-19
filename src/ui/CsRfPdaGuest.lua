@@ -1433,9 +1433,11 @@ end
 
 --- Standing schedule of a system covering the patch, for a field whose pivot is idle.
 --- Reads the systems over every member field (not only the lead), the same set the
---- PIVOT card draws from. An active system comes first, then the lowest id, which is
---- the card's default pick. The card follows the switcher, so with two idle pivots over
---- one field the card can show the other one's hours.
+--- PIVOT card draws from. An active system comes first, then the lowest id: the rate
+--- printed on the same line is the active system's, and the facade read takes the first
+--- active system too, so hours and rate come from one machine. The card is not the same
+--- on its first paint: with several pivots it seeds on the lowest id and follows the
+--- switcher, so it can show another pivot's hours until the player flips it.
 ---@param members table patch member field ids
 ---@return table|nil schedule the system's own schedule table (read only)
 local function coveringSchedule(mgr, members)

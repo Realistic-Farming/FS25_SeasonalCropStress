@@ -161,7 +161,7 @@ group("G two idle pivots over one field", function()
 end)
 
 group("H an idle and an active pivot over the patch member", function()
-    -- The card's default pick is the active system; the clause reads that one, not the idle lower id.
+    -- The clause reads the active pivot, not the idle lower id: the rate on the same line is the active one's.
     clearPivots()
     pivot(1, 7)
     pivot(2, 7, { defaultStartHour = 20, defaultEndHour = 23, defaultActiveDays = ALL_DAYS }).isActive = true
