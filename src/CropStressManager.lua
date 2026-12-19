@@ -1279,6 +1279,22 @@ function CropStressManager:getStress(fieldId)
     return self.stressModifier:getStress(fieldId)
 end
 
+--- #294: whether the mod is putting drought stress on this field now, for the screens.
+--- False when the mod is switched off (the master setting, as onHourlyTick), the field has
+--- no current reading, the field is not mapped, or any gate of the stress path says no.
+--- `moisture` is the reading the screen shows (a block passes each member's own).
+--- Read only; the rule itself is CropStressModifier.droughtRuleActive.
+---@return boolean
+function CropStressManager:isFieldStressing(fieldId, moisture)
+    if self:isSwitchedOff() then return false end
+    if self.stressModifier == nil or type(moisture) ~= "number" then return false end
+    local data = self.soilSystem ~= nil and self.soilSystem.fieldData ~= nil and self.soilSystem.fieldData[fieldId] or nil
+    if data ~= nil and data.aggregateState == "UNAVAILABLE" then return false end
+    local field = self.fieldById ~= nil and self.fieldById[fieldId] or nil
+    if field == nil then return false end
+    return self.stressModifier:isStressingNow(field, fieldId, moisture) == true
+end
+
 -- #248: heat and frost stress (0.0-1.0), read-only, separate from getStress.
 -- Each builds up only in its own growth-stage span, from getMeasuredTemp (a weather
 -- reading, or the csSimulateHeat override after a real reading). nil while SCS is switched off, like getStress.
