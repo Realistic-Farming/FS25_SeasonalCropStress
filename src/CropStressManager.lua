@@ -1430,9 +1430,10 @@ end
 
 -- Irrigation schedule covering a field: a COPY of
 -- {startHour, endHour, activeDays} from the first scheduled system whose
--- coveredFields include the field, or nil when no scheduled system covers it.
--- A schedule is a standing window, not a running machine; an idle pivot that is
--- scheduled for tonight still has hours the Esc desk must show.
+-- coveredFields include the field, or nil when no ACTIVE scheduled system covers it.
+-- An idle system answers nil here (a read contract the facade tests pin), so a
+-- screen that must show the standing window of an idle pivot reads the system's own
+-- schedule instead; the Esc field row and PIVOT card do.
 function CropStressManager:getIrrigationSchedule(fieldId)
     local irrMgr = self.irrigationManager
     if irrMgr == nil or irrMgr.systems == nil then return nil end

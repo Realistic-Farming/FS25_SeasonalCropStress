@@ -1439,6 +1439,23 @@ local function buildScheduleRateClause(fieldId, covered)
     if mgr ~= nil and type(mgr.getIrrigationSchedule) == "function" then
         schedule = mgr:getIrrigationSchedule(fieldId)
     end
+    -- The facade answers nil for an idle system (its read contract), but an idle pivot
+    -- with a standing window still has hours to show: read the covering system's own
+    -- schedule, the same source the PIVOT card reads.
+    if schedule == nil then
+        local cands = coveringSystems(mgr, fieldId)
+        table.sort(cands, function(a, b)
+            local na, nb = tonumber(a.id), tonumber(b.id)
+            if na ~= nil and nb ~= nil then return na < nb end
+            return tostring(a.id) < tostring(b.id)
+        end)
+        for _, c in ipairs(cands) do
+            if type(c.sys.schedule) == "table" then
+                schedule = c.sys.schedule
+                break
+            end
+        end
+    end
     local rate = 0
     if mgr ~= nil and type(mgr.getIrrigationRate) == "function" then
         rate = mgr:getIrrigationRate(fieldId) or 0
