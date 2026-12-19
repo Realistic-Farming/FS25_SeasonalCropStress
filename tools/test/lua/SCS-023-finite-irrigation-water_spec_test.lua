@@ -74,7 +74,7 @@ do
   local mgr = IrrigationManager.new(nil)
   mgr.waterSources = { [1] = { id = 1, finite = true, capacity = 48, waterRemaining = 48, hasWater = true } }
   mgr.systems = {
-    [10] = { id = 10, waterSourceId = 1, pressureMultiplier = 1.0,
+    [10] = { id = 10, ownerFarmId = 1, waterSourceId = 1, pressureMultiplier = 1.0,
              schedule = { startHour = 0, endHour = 24, activeDays = {true,true,true,true,true,true,true} } },
   }
   local served = mgr:collectScheduledHours(6, 1 * 24 + 6)
@@ -88,7 +88,7 @@ do
   local mgr = IrrigationManager.new(nil)
   mgr.waterSources = { [1] = { id = 1, finite = true, capacity = 48, waterRemaining = 6.0 * F, hasWater = true } }
   mgr.systems = {
-    [10] = { id = 10, waterSourceId = 1, pressureMultiplier = 1.0,
+    [10] = { id = 10, ownerFarmId = 1, waterSourceId = 1, pressureMultiplier = 1.0,
              schedule = { startHour = 0, endHour = 24, activeDays = {true,true,true,true,true,true,true} } },
   }
   mgr.setSourceWaterRemaining = function(_self, sid, v)
@@ -112,7 +112,7 @@ do
   local mgr = IrrigationManager.new(nil)
   mgr.waterSources = { [1] = { id = 1, finite = true, capacity = 5, waterRemaining = 4.5, hasWater = true } }
   mgr.systems = {
-    [10] = { id = 10, waterSourceId = 1, pressureMultiplier = 1.0,
+    [10] = { id = 10, ownerFarmId = 1, waterSourceId = 1, pressureMultiplier = 1.0,
              schedule = { startHour = 0, endHour = 24, activeDays = {true,true,true,true,true,true,true} } },
   }
   mgr.setSourceWaterRemaining = function(_self, sid, v)
@@ -132,7 +132,7 @@ do
   local mgr = IrrigationManager.new(nil)
   mgr.waterSources = { [1] = { id = 1, finite = true, capacity = 48, waterRemaining = 1.0, hasWater = true } }
   mgr.systems = {
-    [10] = { id = 10, waterSourceId = 1, pressureMultiplier = 1.0,
+    [10] = { id = 10, ownerFarmId = 1, waterSourceId = 1, pressureMultiplier = 1.0,
              schedule = { startHour = 0, endHour = 24, activeDays = {true,true,true,true,true,true,true} } },
   }
   mgr.setSourceWaterRemaining = function(_self, sid, v)

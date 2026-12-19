@@ -35,7 +35,7 @@ do
   mgr.isInitialized = true
   mgr.systems = {
     [1] = {
-      waterSourceId = 1, pressureMultiplier = 1.0, flowRatePerHour = 1,
+      id = 1, ownerFarmId = 1, waterSourceId = 1, pressureMultiplier = 1.0, flowRatePerHour = 1,
       coveredFields = { 1 },
       schedule = { startHour = 6, endHour = 10, activeDays = { true, true, true, true, true, false, false } },
     },
@@ -66,7 +66,7 @@ do
   mgr.isInitialized = true
   mgr.systems = {
     [1] = {
-      waterSourceId = 1, pressureMultiplier = 1.0, flowRatePerHour = 1,
+      id = 1, ownerFarmId = 1, waterSourceId = 1, pressureMultiplier = 1.0, flowRatePerHour = 1,
       coveredFields = { 1 },
       schedule = { startHour = 6, endHour = 10, activeDays = { false, false, true, false, false, false, false } },
     },
