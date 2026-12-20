@@ -6692,5 +6692,47 @@
       "count": 1,
       "uniques": 1
     }
+  ],
+  "2026-12-20": [
+    {
+      "referrer": "github.com",
+      "count": 82,
+      "uniques": 61
+    },
+    {
+      "referrer": "Google",
+      "count": 50,
+      "uniques": 33
+    },
+    {
+      "referrer": "kingmods.net",
+      "count": 16,
+      "uniques": 5
+    },
+    {
+      "referrer": "yandex.ru",
+      "count": 15,
+      "uniques": 2
+    },
+    {
+      "referrer": "Bing",
+      "count": 13,
+      "uniques": 8
+    },
+    {
+      "referrer": "chatgpt.com",
+      "count": 3,
+      "uniques": 3
+    },
+    {
+      "referrer": "realisticfarming.com",
+      "count": 3,
+      "uniques": 3
+    },
+    {
+      "referrer": "ya.ru",
+      "count": 1,
+      "uniques": 1
+    }
   ]
 }
