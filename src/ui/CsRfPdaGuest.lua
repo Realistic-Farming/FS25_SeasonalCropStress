@@ -108,14 +108,21 @@ local function getCropName(fruitTypeIndex)
     return "-"
 end
 
-local function moistureColor(m)
-    if m >= 0.40 then return COLOR_HEALTHY end
+-- #294: `stressing` is true when the mod is putting drought stress on the field now
+-- (CropStressManager:isFieldStressing). It lifts Healthy to Warning and nothing else:
+-- Critical stays the soil band.
+local function isStressing(mgr, fieldId, moisture)
+    return type(mgr.isFieldStressing) == "function" and mgr:isFieldStressing(fieldId, moisture) == true
+end
+
+local function moistureColor(m, stressing)
+    if m >= 0.40 and stressing ~= true then return COLOR_HEALTHY end
     if m >= 0.25 then return COLOR_WARNING end
     return COLOR_CRITICAL
 end
 
-local function moistureStatus(m)
-    if m >= 0.40 then return tr("cs_pda_status_healthy", "Healthy"), COLOR_HEALTHY end
+local function moistureStatus(m, stressing)
+    if m >= 0.40 and stressing ~= true then return tr("cs_pda_status_healthy", "Healthy"), COLOR_HEALTHY end
     if m >= 0.25 then return tr("cs_pda_status_warning", "Warning"), COLOR_WARNING end
     return tr("cs_pda_status_critical", "Critical"), COLOR_CRITICAL
 end
@@ -176,9 +183,9 @@ function CsRfPdaGuest.computeGlanceStats()
             local m = entry.moisture
             withReading = withReading + 1
             sumMoisture = sumMoisture + m
-            if m >= 0.40 then
+            if m >= 0.40 and not isStressing(mgr, fid, m) then
                 healthy = healthy + 1
-            elseif m >= 0.25 then
+            elseif m >= 0.25 then   -- #294: a field above 0.40 that takes stress counts here too
                 warning = warning + 1
             else
                 critical = critical + 1
@@ -582,6 +589,7 @@ function CsRfPdaGuest.buildFieldRows()
     local function buildOneRow(patchId, members, label)
         local minMoist = nil
         local maxStress = 0
+        local anyStressing = false    -- #294: any member takes drought stress now, at its own moisture
         local anyIrrigated = false
         local cropName = nil
         local cropMixed = false
@@ -592,6 +600,7 @@ function CsRfPdaGuest.buildFieldRows()
             if moisture ~= nil and (minMoist == nil or moisture < minMoist) then
                 minMoist = moisture
             end
+            if moisture ~= nil and isStressing(mgr, fid, moisture) then anyStressing = true end
             local stress = (not off and stressMod and stressMod.fieldStress and stressMod.fieldStress[fid]) or 0
             if type(mgr.getStress) == "function" then
                 local okS, sv = pcall(function() return mgr:getStress(fid) end)
@@ -619,7 +628,7 @@ function CsRfPdaGuest.buildFieldRows()
         -- status or colour, never 0.
         local statusText, statusColor = "", nil
         if minMoist ~= nil then
-            statusText, statusColor = moistureStatus(minMoist)
+            statusText, statusColor = moistureStatus(minMoist, anyStressing)
         end
         if cropUnread and (cropName == nil or cropName == "-") then
             cropName = CropStressModifier.UNREAD_CROP
@@ -638,7 +647,7 @@ function CsRfPdaGuest.buildFieldRows()
             fieldLabel = displayLabel,
             cropName = displayCrop,
             moistureText = minMoist ~= nil and string.format("%.0f%%", minMoist * 100) or "",
-            moistureColor = minMoist ~= nil and moistureColor(minMoist) or nil,
+            moistureColor = minMoist ~= nil and moistureColor(minMoist, anyStressing) or nil,
             stressText = string.format("%.0f%%", maxStress * 100),
             irrigatedText = anyIrrigated and yesText or noText,
             statusText = statusText,

@@ -1208,7 +1208,7 @@ function HUDOverlay:drawFieldRow(row, px, rowY, s)
     local barY = rowY + (rowH - barH) * 0.5
     if hasMoisture then
         local renderer = getHUDRenderer()
-        local moistureColor = self:getMoistureColor(moisture)
+        local moistureColor = self:getRowMoistureColor(moisture, row.stressingNow)
         local renderedNativeBar = renderer ~= nil and type(renderer.renderProgressBar) == "function"
             and renderer:renderProgressBar(barX, barY, barW, barH, moisture, moistureColor)
         if not renderedNativeBar then
@@ -1397,10 +1397,36 @@ end
 -- MOISTURE COLOR
 -- ============================================================
 function HUDOverlay:getMoistureColor(moisture)
-    -- Thresholds match CropConsultant severity bands exactly so color = alert level
+    -- The soil bands, the same numbers as CropConsultant's WARNING and CRITICAL alert bands.
+    -- A field row also follows the crop (getRowMoistureColor), so on a row the colour is no
+    -- longer the consultant's alert level: a crop in its window below its own threshold shows
+    -- yellow while the consultant stays silent (#294). The forecast bars keep these bands.
     if moisture >= CropConsultant.SEVERITY_WARNING_MAX then return HUDOverlay.COLOR_HEALTHY   -- >= 0.40 green
     elseif moisture >= CropConsultant.SEVERITY_CRITICAL_MAX then return HUDOverlay.COLOR_WARNING  -- >= 0.25 yellow
     else return HUDOverlay.COLOR_CRITICAL end  -- < 0.25 red
+end
+
+--- #294: a field row's colour: the soil band, but never green while the mod is putting
+--- drought stress on the field (row.stressingNow). Warning only; Critical stays the soil
+--- band. The forecast bars call getMoistureColor and keep the soil band.
+function HUDOverlay:getRowMoistureColor(moisture, stressingNow)
+    local color = self:getMoistureColor(moisture)
+    if stressingNow == true and color == HUDOverlay.COLOR_HEALTHY then return HUDOverlay.COLOR_WARNING end
+    return color
+end
+
+--- #294: whether the mod is putting drought stress on the row's field now (any member
+--- of a block, each at its own moisture). One manager call per member.
+function HUDOverlay:isRowStressing(entry)
+    local mgr = self.manager
+    if mgr == nil or type(mgr.isFieldStressing) ~= "function" then return false end
+    if entry.memberIds ~= nil and #entry.memberIds > 1 then
+        for _, mid in ipairs(entry.memberIds) do
+            if mgr:isFieldStressing(mid, mgr:getMoisture(mid)) then return true end
+        end
+        return false
+    end
+    return mgr:isFieldStressing(entry.fieldId, entry.moisture)
 end
 
 function HUDOverlay:resolveCropName(field)
@@ -1538,6 +1564,12 @@ function HUDOverlay:rebuildDisplayRows()
     -- errored and fields were lost, causing the HUD to show fewer rows than expected.
     local allValidFields = {}
 
+    -- #294: the row's crop is read once for the name and again for the status colour. In one
+    -- scope the second read is the first one (the ground cannot change inside a frame). A scope
+    -- another caller opened (the hourly tick) is left as it is.
+    local ownScope = CropStressModifier._cropReadScope == nil
+    if ownScope then CropStressModifier.beginCropReadScope() end
+
     for _, entry in ipairs(fieldsToDisplay) do
         local stress      = 0
         local cropName    = nil
@@ -1620,10 +1652,13 @@ function HUDOverlay:rebuildDisplayRows()
             cropName       = cropName or "Fallow",
             growthStage    = growthStage,
             inStressWindow = inStressWindow,
+            stressingNow   = self:isRowStressing(entry),   -- #294: the colour follows the crop rule
             sfInfo         = sfInfo,   -- nil when SoilFertilizer is absent
             sfSettings     = sfSettings,   -- Soil's on/off switches, read with the info
         })
     end
+
+    if ownScope then CropStressModifier.endCropReadScope() end
 
     -- Apply scrolling: show only visible fields based on scroll offset
     local totalFields = #allValidFields
@@ -1722,6 +1757,7 @@ function HUDOverlay:toggle()
                     cropName       = cn or "Fallow",
                     growthStage    = gs,
                     inStressWindow = inSW,
+                    stressingNow   = false,   -- #294: no reading, no colour
                     sfInfo         = nil,
                 })
                 count = count + 1

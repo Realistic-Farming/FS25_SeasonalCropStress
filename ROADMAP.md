@@ -393,3 +393,13 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 ## 2026-12-19: the field row shows an idle pivot's schedule (#305)
 - [x] The Esc field row's Status line read "Covered - no schedule" for a pivot that was switched off between its windows, because the line read the schedule through `getIrrigationSchedule`, which answers nothing for an idle system. It now falls back to the covering system's own schedule, the same one the PIVOT card shows, so the line reads the hours and days with "Rate off". On a merged patch it looks at the pivots over every field of the patch, not only the first, and an active pivot is read before an idle one. `getIrrigationSchedule` is unchanged and its comment now says so.
 - [~] Not proved: in game (the bench test drives main.lua and the guest's own `onShow`).
+
+## 2026-12-19: a field that takes drought stress stops showing Healthy (#294)
+
+- [x] The HUD row bar, the Crop Moisture PDA (rows and counts) and the RF PDA page (rows and glance counts) show Warning, not Healthy, while the mod is putting drought stress on the field this hour: the live crop is inside its window and the moisture is under that crop's threshold (`CropStressModifier.lua` `processFieldStress`). Before, they used the fixed bands (0.40 and 0.25) with no crop, so a potato in its window at 0.48 (threshold 0.55) took stress and showed green.
+- [x] Warning only, from the crop rule. Critical stays the soil band (below 0.25). No new number. Decided on #294 (R-139).
+- [x] Not changed: the 5 day forecast bars and the moisture map (a soil view with no stage per day), and the consultant alerts. The HUD comment that said the colour equals the consultant's alert level is corrected: a crop in its window below its threshold now shows yellow while the consultant stays silent.
+- [x] One rule function, `CropStressModifier.droughtRuleActive`, is the only place that says "stress builds at this moisture". Part D (#276, PR #293) replaces the threshold with the transpiration shortfall: only that function changes, not the screens.
+- [x] Tests: new bar `SCS-294-status_follows_crop_entry_test.lua`; battery `tools/test/mutate_scs294_status_follows_crop.py`.
+- [~] Not covered: a grass field mowed in parts (#262, `ForageLedger`) keeps the soil band: its stress is per part, and the screens do not read the parts. They show no Warning there that no stress backs.
+- [~] Not proved: multiplayer client (the crop read is the one the PDA next-step line already uses); FarmTablet's irrigation app has its own colours and was not checked.

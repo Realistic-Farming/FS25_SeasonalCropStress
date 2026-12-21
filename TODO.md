@@ -391,3 +391,12 @@
 - [ ] Translate the English blocks (marked `English text, not yet translated` at the end of each file).
 ## 2026-12-19: idle pivot schedule on the field row (#305)
 - [x] Field row Status line: an idle pivot with a standing schedule shows its hours and days instead of "Covered - no schedule" (`buildScheduleRateClause` in `CsRfPdaGuest.lua`).
+
+## 2026-12-19: the status follows the crop (#294)
+
+- [x] `src/CropStressModifier.lua`: `droughtRuleActive`, `isStressingCrop`, `isStressingNow`. `src/CropStressManager.lua`: `isFieldStressing` (switch, reading and map gates). Call sites: `HUDOverlay` (`stressingNow` on the row, `getRowMoistureColor`), `CsPDAScreen` (`stressing` on the row, `_rebuildStats`), `CsRfPdaGuest` (`buildFieldRows`, `computeGlanceStats`).
+- [ ] Part D (#276, PR #293): change `CropStressModifier.droughtRuleActive` to the shortfall rule. Nothing else. `CropStressModifier.lua`'s two `criticalMoisture` lines in the stress path change there too.
+- [ ] The consultant (CropConsultant alerts) stays silent where the screens now say Warning. Its in-window rules belong to part D.
+- [ ] A crop relative Critical band needs a new number: a separate decision.
+- [ ] A grass field mowed in parts (`ForageLedger`) keeps the soil band on the screens: its stress is per part. Reading the parts for the status is a separate change.
+- [~] Owed: multiplayer client; FarmTablet's own colours.
