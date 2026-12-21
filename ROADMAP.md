@@ -386,3 +386,7 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] New `tools/test/l10n-check.mjs` (run by `npm run all`): every literal key used in code or XML is defined in English (base-game `button_`, `configuration_` and `unit_` keys excepted), every file has every English key, no key in a file that English lacks, no duplicate names. On development it reports 29 problems; on this branch 0. Keys passed through a variable are not checked.
 - [~] Not proved: in game (translations only, the harness cannot read a file's text).
 - [ ] The other languages still show English for these keys until they are translated.
+
+## 2026-12-19: the field row shows an idle pivot's schedule (#305)
+- [x] The Esc field row's Status line read "Covered - no schedule" for a pivot that was switched off between its windows, because the line read the schedule through `getIrrigationSchedule`, which answers nothing for an idle system. It now falls back to the covering system's own schedule, the same one the PIVOT card shows, so the line reads the hours and days with "Rate off". On a merged patch it looks at the pivots over every field of the patch, not only the first, and an active pivot is read before an idle one. `getIrrigationSchedule` is unchanged and its comment now says so.
+- [~] Not proved: in game (the bench test drives main.lua and the guest's own `onShow`).
