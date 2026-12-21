@@ -1440,13 +1440,41 @@ local function scheduleDaysTag(activeDays)
     return ""
 end
 
+--- Standing schedule of a system covering the patch, for a field whose pivot is idle.
+--- Reads the systems over every member field (not only the lead), the same set the
+--- PIVOT card draws from. An active system comes first, then the lowest id: the rate
+--- printed on the same line is the active system's, and the facade read takes the first
+--- active system too, so hours and rate come from one machine. The card is not the same
+--- on its first paint: with several pivots it seeds on the lowest id and follows the
+--- switcher, so it can show another pivot's hours until the player flips it.
+---@param members table patch member field ids
+---@return table|nil schedule the system's own schedule table (read only)
+local function coveringSchedule(mgr, members)
+    local cands = coveringSystemsForMembers(mgr, members)
+    for pass = 1, 2 do
+        for _, c in ipairs(cands) do
+            if (pass == 2 or c.isActive) and type(c.sys.schedule) == "table" then
+                return c.sys.schedule
+            end
+        end
+    end
+    return nil
+end
+
 --- Compact schedule + rate clause (coverage / schedule / rate stay distinct).
+---@param members table|nil patch member field ids (the lead field alone when nil)
 ---@return string
-local function buildScheduleRateClause(fieldId, covered)
+local function buildScheduleRateClause(fieldId, covered, members)
     local mgr = getMgr()
     local schedule = nil
     if mgr ~= nil and type(mgr.getIrrigationSchedule) == "function" then
         schedule = mgr:getIrrigationSchedule(fieldId)
+    end
+    -- The facade answers nil for an idle system (its read contract), but an idle pivot
+    -- with a standing window still has hours to show: read the covering system's own
+    -- schedule, over all the patch members, as the PIVOT card does.
+    if schedule == nil then
+        schedule = coveringSchedule(mgr, members or { fieldId })
     end
     local rate = 0
     if mgr ~= nil and type(mgr.getIrrigationRate) == "function" then
@@ -1488,8 +1516,8 @@ end
 
 --- Pack Status line: optional Alert + schedule/rate + Status. Never duplicate Alert on Next.
 ---@return string
-local function buildStatusLine(fieldId, covered, statusWord, alertHint, alertOnStatus)
-    local schedRate = buildScheduleRateClause(fieldId, covered)
+local function buildStatusLine(fieldId, covered, statusWord, alertHint, alertOnStatus, members)
+    local schedRate = buildScheduleRateClause(fieldId, covered, members)
     local statusJoin = string.format(
         tr("cs_rf_pda_status_join", "%s  -  Status: %s"),
         schedRate,
@@ -2702,7 +2730,8 @@ local function updateDetailBand(container)
             covered,
             entry.statusText,
             alertHint,
-            alertOnStatus
+            alertOnStatus,
+            members
         ))
         if entry.statusColor and statusEl.setTextColor then
             statusEl:setTextColor(unpack(entry.statusColor))

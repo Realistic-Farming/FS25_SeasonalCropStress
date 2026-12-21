@@ -384,6 +384,8 @@
 ## 2026-12-12: missing translation keys
 - [x] Translations: `cs_irr_no_water_source`, `sf_pda_col_weeds`, `sf_pda_col_pests`, `sf_pda_col_disease` added to English; 36 keys (17 files) and 3 keys (8 files) added with the English text. `tools/test/l10n-check.mjs` added to `npm run all`.
 - [ ] Translate the English blocks (marked `English text, not yet translated` at the end of each file).
+## 2026-12-19: idle pivot schedule on the field row (#305)
+- [x] Field row Status line: an idle pivot with a standing schedule shows its hours and days instead of "Covered - no schedule" (`buildScheduleRateClause` in `CsRfPdaGuest.lua`).
 
 ## 2026-12-19: the status follows the crop (#294)
 
