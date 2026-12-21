@@ -37,7 +37,7 @@ do
   local mgr = IrrigationManager.new(nil)
   mgr.waterSources = { [1] = { id = 1, finite = false } }
   mgr.systems = {
-    [10] = { id = 10, waterSourceId = 1, pressureMultiplier = 1.0, rainKeyFitted = false,
+    [10] = { id = 10, ownerFarmId = 1, waterSourceId = 1, pressureMultiplier = 1.0, rainKeyFitted = false,
              schedule = { startHour = 0, endHour = 24, activeDays = {true,true,true,true,true,true,true} } },
     [20] = { id = 20, waterSourceId = 1, pressureMultiplier = 1.0, rainKeyFitted = true,
              schedule = { startHour = 0, endHour = 24, activeDays = {true,true,true,true,true,true,true} } },
