@@ -54,10 +54,13 @@ local FIELD9 = { farmland = FARMLAND9, posX = 1500, posZ = 500,
                  getCenterOfFieldWorldPosition = function() return 1500, 500 end }
 g_fieldManager = { fields = { FIELD7, FIELD9 } }
 g_fruitTypeManager = { getFruitTypeByIndex = function() return { name = "MAIZE" } end }
+-- Part D: a crop inside its drought window gets the stress-point alert of the water model
+-- (Ks), not the moisture-band alert this bar is about. State 1 is outside every window.
+local GROWTH_STATE = 1
 FieldState = {}
 FieldState.__index = FieldState
 function FieldState.new() return setmetatable({ isValid = false, fruitTypeIndex = 0, growthState = 0 }, FieldState) end
-function FieldState:update() self.isValid, self.fruitTypeIndex, self.growthState = true, 5, 4 end
+function FieldState:update() self.isValid, self.fruitTypeIndex, self.growthState = true, 5, GROWTH_STATE end
 g_vehicleTypeManager = { types = {} }
 Cutter = { processCutterArea = function() return 0, 0 end }
 

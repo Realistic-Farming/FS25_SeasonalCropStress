@@ -14,8 +14,10 @@ local function fruitManager(name)
     return { getFruitTypeByIndex = function(_self, _i) return { name = name } end }
 end
 
+-- Part D: the hour reads part B's Tp and Ta for field 1 (1 mm wanted, none given).
 local function newModifier()
-    local mod = CropStressModifier.new({ debugMode = false })
+    local mod = CropStressModifier.new({ debugMode = false,
+        soilSystem = { fieldData = { [1] = { lastTp = 1.0, lastTa = 0.0 } } } })
     mod.isInitialized = true
     return mod
 end
@@ -25,17 +27,13 @@ local function field(stage)
 end
 
 -- Run one in-window, dry hour for an engine fruit name. Returns the stress.
--- `stage` and `critical` come from the canonical window so the test does not
--- hard-code balance numbers.
+-- `stage` comes from the canonical window so the test does not hard-code it.
 local function dryHour(engineName, canonicalKey)
     local window = CropStressModifier.CROP_WINDOWS[canonicalKey]
     if window == nil then return nil, "no CROP_WINDOWS." .. canonicalKey end
     g_fruitTypeManager = fruitManager(engineName)
     local mod = newModifier()
-    -- 0.9 x threshold: dry enough to accrue, above the 0.30 drought band so the
-    -- soil-moisture coupling stays neutral.
-    local moisture = math.max(window.criticalMoisture * 0.9, 0.31)
-    local ok, err = pcall(mod.processFieldStress, mod, field(window.stages[1]), 1, moisture)
+    local ok, err = pcall(mod.processFieldStress, mod, field(window.stages[1]), 1, 0.2)
     g_fruitTypeManager = nil
     if not ok then return nil, "error: " .. tostring(err) end
     return mod.fieldStress[1] or 0
@@ -48,12 +46,17 @@ do
     for _, case in ipairs({
         { "MAIZE",         "maize" },
         { "SOYBEAN",       "soybean" },
-        { "RICELONGGRAIN", "ricelonggrain" },
     }) do
         local s, why = dryHour(case[1], case[2])
         T.ok("T1." .. case[1] .. " NAMED: a dry hour in the window accrues stress",
              s ~= nil and s > 0, why or ("stress stayed " .. tostring(s)))
     end
+    -- Part D: rice takes no part D loss (Ky 0, a paddy crop), but its engine name
+    -- still finds its window.
+    T.ok("T1.RICELONGGRAIN NAMED: the engine name finds the ricelonggrain window",
+         CropStressModifier.getCropWindow("RICELONGGRAIN") == CropStressModifier.CROP_WINDOWS.ricelonggrain)
+    local s = dryHour("RICELONGGRAIN", "ricelonggrain")
+    T.eq("T1.RICELONGGRAIN NAMED: no part D loss (Ky 0)", s, 0)
 end
 
 -- Outside the window a dry field accrues nothing: the stage gate, not just the name.
@@ -62,7 +65,7 @@ do
     g_fruitTypeManager = fruitManager("MAIZE")
     for _, stage in ipairs({ w.stages[1] - 1, w.stages[#w.stages] + 1 }) do
         local mod = newModifier()
-        mod:processFieldStress(field(stage), 1, w.criticalMoisture * 0.9)
+        mod:processFieldStress(field(stage), 1, 0.2)
         T.eq("T1.MAIZE stage " .. stage .. " (outside the window) accrues no stress", mod.fieldStress[1], nil)
     end
     g_fruitTypeManager = nil

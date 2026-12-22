@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 """A field that takes drought stress stops showing Healthy: does the bar catch the wrong fixes?: does the bar catch the wrong fixes?
 
-22 mutants, each a plausible wrong version, and each must send SCS-294-status_follows_crop_entry_test.lua RED:
+23 mutants, each a plausible wrong version, and each must send SCS-294-status_follows_crop_entry_test.lua RED:
 
   M1  the helper ignores the growth window                    potato out of its window shows Warning
-  M2  the rule is at or below the threshold                   potato at exactly 0.55 shows Warning
-  M3  the rule is reversed                                    potato at 0.60 shows Warning
+  M2  an hour with no shortfall counts as stress              potato with Ta equal to Tp shows Warning
+  M3  the rule is reversed                                    a short hour shows Healthy
   M4  land no farm owns is judged                             unowned land shows Warning
   M5  the switched-off gate is dropped                        Warning while the mod is off
   M6  the no-reading gate is dropped                          Warning on a field with no reading
@@ -14,10 +14,10 @@
   M8  the HUD row ignores the flag                            HUD bar stays green
   M9  the crop rule lifts Critical to Warning in the HUD      potato at 0.20 shows yellow
   M10  the HUD judges only the lead of a block                block with a stressed member
-  M11  the HUD judges every member at the block minimum       a healthy member shows Warning
+  M11  the HUD judges every member by the lead's water        a short member behind a full lead
   M12  the RF PDA status ignores the flag                     word stays Healthy
   M13  the RF PDA moisture colour ignores the flag            moisture text stays green
-  M14  the RF PDA judges each member at the block minimum     a healthy member shows Warning
+  M14  the RF PDA judges every member by the lead's water     a short member behind a full lead
   M15  the RF PDA glance counts a stressed field Healthy      healthy count stays
   M16  the Crop Moisture PDA counts a stressed field Healthy  healthy count stays
   M17  the Crop Moisture PDA cell status ignores the flag     word stays Healthy
@@ -26,6 +26,7 @@
   M20  the HUD rebuild opens no read scope                    two reads per field
   M21  the HUD rebuild leaves its scope open                  a held read outlives the rebuild
   M22  the RF PDA block takes the last member's flag          first member stressed, last not
+  M23  a crop with no Ky is judged                            rice with a short hour shows Warning
 
 Each mutant is one plausible wrong version of the change. Selection: the whole suite via
 run-tests.mjs.
@@ -59,6 +60,7 @@ SELECT = []
 BAR_RE = re.compile(re.escape(BAR) + r"([^\n(]*)\((\d+) passed, (\d+) failed")
 FILES = {
     "MOD": os.path.join(ROOT, *['src', 'CropStressModifier.lua']),
+    "WB": os.path.join(ROOT, *['src', 'WaterBalance.lua']),
     "MGR": os.path.join(ROOT, *['src', 'CropStressManager.lua']),
     "HUD": os.path.join(ROOT, *['src', 'HUDOverlay.lua']),
     "RF": os.path.join(ROOT, *['src', 'ui', 'CsRfPdaGuest.lua']),
@@ -69,10 +71,10 @@ FILES = {
 MUTATIONS = [
     ('M1', 'the helper ignores the growth window', 'MOD',
      [('    if not inWindow or window == nil then return false end\n    return CropStressModifier.droughtRuleActive', '    if window == nil then return false end\n    return CropStressModifier.droughtRuleActive', 1)]),
-    ('M2', 'the rule is at or below the threshold', 'MOD',
-     [('and window ~= nil and moisture < window.criticalMoisture', 'and window ~= nil and moisture <= window.criticalMoisture', 1)]),
-    ('M3', 'the rule is reversed', 'MOD',
-     [('and window ~= nil and moisture < window.criticalMoisture', 'and window ~= nil and moisture > window.criticalMoisture', 1)]),
+    ('M2', 'an hour with no shortfall counts as stress', 'WB',
+     [('return tp == tp and ta == ta and tp > 0 and tp - ta > tp * WaterBalance.SHORT_TOLERANCE', 'return tp == tp and ta == ta and tp > 0 and tp - ta >= 0', 1)]),
+    ('M3', 'the rule is reversed', 'WB',
+     [('return tp == tp and ta == ta and tp > 0 and tp - ta > tp * WaterBalance.SHORT_TOLERANCE', 'return tp == tp and ta == ta and tp > 0 and tp - ta <= 0', 1)]),
     ('M4', 'land no farm owns is judged', 'MOD',
      [('    if not self:isLandOwned(field, fieldId) then return false end\n    local fruitTypeIndex, growthState', '    local fruitTypeIndex, growthState', 1)]),
     ('M5', 'the switched-off gate is dropped', 'MGR',
@@ -87,14 +89,14 @@ MUTATIONS = [
      [('if stressingNow == true and color == HUDOverlay.COLOR_HEALTHY then', 'if stressingNow == true then', 1)]),
     ('M10', 'the HUD judges only the lead of a block', 'HUD',
      [('if entry.memberIds ~= nil and #entry.memberIds > 1 then\n        for _, mid in ipairs(entry.memberIds) do\n            if mgr:isFieldStressing', 'if false then\n        for _, mid in ipairs(entry.memberIds) do\n            if mgr:isFieldStressing', 1)]),
-    ('M11', 'the HUD judges every member at the block minimum', 'HUD',
-     [('if mgr:isFieldStressing(mid, mgr:getMoisture(mid)) then return true end', 'if mgr:isFieldStressing(mid, entry.moisture) then return true end', 1)]),
+    ('M11', "the HUD judges every member by the lead's water", 'HUD',
+     [('if mgr:isFieldStressing(mid, mgr:getMoisture(mid)) then return true end', 'if mgr:isFieldStressing(entry.fieldId, mgr:getMoisture(mid)) then return true end', 1)]),
     ('M12', 'the RF PDA status ignores the flag', 'RF',
      [('moistureStatus(minMoist, anyStressing)', 'moistureStatus(minMoist)', 1)]),
     ('M13', 'the RF PDA moisture colour ignores the flag', 'RF',
      [('moistureColor(minMoist, anyStressing)', 'moistureColor(minMoist)', 1)]),
-    ('M14', 'the RF PDA judges each member at the block minimum', 'RF',
-     [('isStressing(mgr, fid, moisture) then anyStressing = true end', 'isStressing(mgr, fid, minMoist) then anyStressing = true end', 1)]),
+    ('M14', "the RF PDA judges every member by the lead's water", 'RF',
+     [('isStressing(mgr, fid, moisture) then anyStressing = true end', 'isStressing(mgr, members[1], moisture) then anyStressing = true end', 1)]),
     ('M15', 'the RF PDA glance counts a stressed field Healthy', 'RF',
      [('if m >= 0.40 and not isStressing(mgr, fid, m) then', 'if m >= 0.40 then', 1)]),
     ('M16', 'the Crop Moisture PDA counts a stressed field Healthy', 'PDA',
@@ -111,6 +113,8 @@ MUTATIONS = [
      [('    if ownScope then CropStressModifier.endCropReadScope() end\n', '', 1)]),
     ('M22', "the RF PDA block takes the last member's flag", 'RF',
      [('isStressing(mgr, fid, moisture) then anyStressing = true end', 'isStressing(mgr, fid, moisture) then anyStressing = true else anyStressing = false end', 1)]),
+    ('M23', 'a crop with no Ky is judged', 'MOD',
+     [('if window == nil or (tonumber(window.ky) or 0) <= 0 then return false end\n    local mgr', 'if window == nil then return false end\n    local mgr', 1)]),
 ]
 
 

@@ -80,7 +80,7 @@ MUTATIONS = [
     ('M6', 'the field gate reads lastFruitTypeIndex (not saved)', 'CSM',
      [('and mowerFieldCrop(field) ~= fruitTypeIndex then\n', 'and sm.lastFruitTypeIndex[fieldId] ~= fruitTypeIndex then\n', 1)]),
     ('M7', "a keep threshold other than the cutter's", 'CSM',
-     [('    if stress <= 0.01 then return 1, "stress at or below 0.01", fieldId, stress end\n', '    if stress <= 0.05 then return 1, "stress at or below 0.01", fieldId, stress end\n', 1)]),
+     [('    if stress * sm:getMaxYieldLoss() <= CropStressModifier.LOSS_CUT_MIN then\n', '    if stress * sm:getMaxYieldLoss() <= CropStressModifier.LOSS_CUT_MIN * 20 then\n', 1)]),
     ('M8', "no pcall round this mod's keep lookup", 'CSM',
      [('                    local ok, keep = pcall(mowerKeepForCut, cut)\n', '                    local ok, keep = true, mowerKeepForCut(cut)\n', 1)]),
     ('M9', 'no pcall round the cut note', 'CSM',

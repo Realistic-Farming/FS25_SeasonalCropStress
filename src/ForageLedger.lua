@@ -1,6 +1,14 @@
 -- ============================================================
 -- ForageLedger.lua (#262): a forage field mowed in parts keeps one drought stress per part
 --
+-- THE WATER MODEL (part D, #293). A field keeps two sums for its crop's drought window, in
+-- mm: sumTp (potential transpiration) and sumD (the shortfall x Ky x m); its loss is
+-- sumD / max(sumTp, floor), at most the cap, and fieldStress is that loss over the cap.
+-- The water is the field's (one soil), but the growth state is not: so each part keeps
+-- ITS OWN pair of sums (tp, d, and a forced flag), and each hour adds the field's Tp and
+-- shortfall to the sums of a part whose own state is inside the drought window
+-- (CropStressModifier:droughtHour). A part's stress is stressOfSums(tp, d, forced).
+--
 -- WHY. The stress hour reads ONE point of a field (field.posX/posZ, the label; #266). Cut
 -- grass regrows (cut 5 -> greenSmall 2) at the end of the growth period it was cut in,
 -- while standing grass at harvestReady 4 does not change until late autumn
@@ -14,13 +22,14 @@
 --
 -- WHAT. On a forage field (CropStressModifier.MOWER_FORAGE, a fruit that regrows), the
 -- first marked cut splits the field into cohorts:
---   S0  the standing grass: the field's stress until then, sampled at an unmarked cell;
---   Ck  the cells cut in one growth step: a new cycle at stress 0, sampled at one of its
---       own cells.
+--   S0  the standing grass: the field's sums until then, sampled at an unmarked cell;
+--   Ck  the cells cut in one growth step: a new cycle with no sums (stress 0), sampled at
+--       one of its own cells.
 -- The field is seen as 4 m x 4 m cells on a world grid (cell index floor(x / 4), signed).
 -- A cut marks a cell when the state at the cell centre goes from harvest-ready to cut.
--- Each hour every cohort reads its sample, resets after its own regrowth (a cut state,
--- then a lower state), and accrues by its own growth state on the field's moisture.
+-- Each hour every cohort reads its sample, resets its sums after its own regrowth (a cut
+-- state, then a lower state), and adds the field's water of the hour to its sums when its
+-- own growth state is inside the drought window.
 -- A cut is charged the stress of the part it cuts (rule 5, in beforeCut). The field's
 -- published stress (fieldStress, read by the HUD, PDA, Market Dynamics and Soil
 -- Fertilizer) is the area-weighted stress of the parts that are ready to cut.
@@ -28,7 +37,10 @@
 --
 -- The ledger runs on the server only, while SCS is on and the release-gate row of the
 -- mower loss (forage_mower_loss) is live. It is saved with the field rows of both save
--- surfaces and installed by the restore barrier next to the stress.
+-- surfaces and installed by the restore barrier next to the sums. While a field is in
+-- parts, the field's own sumTp and sumD hold the area-weighted mean of the parts' sums
+-- (mirror), so a save read without the ledger, or land that is no longer owned, gives
+-- one part with that mean.
 -- ============================================================
 
 ForageLedger = ForageLedger or {}
@@ -241,12 +253,14 @@ end
 
 -- ---- cohorts ------------------------------------------------------------------------
 
-local function newCohort(L, stress, lgs, opened)
+-- `sums`: nil (a new cycle, no sums) or { tp, d, forced } (the field's sums, for S0).
+local function newCohort(L, sums, lgs, opened)
     local id = L.nextId
     L.nextId = id + 1
     -- opened: the cohort of the cells cut in the current growth step. It closes for good
     -- when its sample first reads a state that is not cut (the step has ended).
-    L.cohorts[id] = { stress = stress or 0, lgs = lgs, opened = opened == true }
+    L.cohorts[id] = { tp = sums and sums.tp or 0, d = sums and sums.d or 0, forced = sums and sums.forced or nil,
+        lgs = lgs, opened = opened == true }
     L.order[#L.order + 1] = id
     return id
 end
@@ -262,6 +276,16 @@ local function cohortCount(L)
     local n = 0
     for _ in pairs(L.cohorts) do n = n + 1 end
     return n
+end
+
+--- The stress (0..1, a share of the cap) of one cohort, from its own sums.
+local function stressOf(sm, c)
+    return sm:stressOfSums(c.tp, c.d, c.forced)
+end
+ForageLedger.cohortStress = stressOf
+
+local function resetSums(c)
+    c.tp, c.d, c.forced = 0, 0, nil
 end
 
 -- Candidate sample cells for S0: the label, then up to 16 grid points inside the field
@@ -347,7 +371,7 @@ local function startSplit(sm, fieldId, field, fti, standingGs, poly)
     -- The split starts after the first marked cut, when the label may be cut already.
     -- S0's last state is the standing state: the state the first marked cell had before
     -- the cut (harvest-ready).
-    L.s0 = newCohort(L, sm.fieldStress[fieldId] or 0, standingGs)
+    L.s0 = newCohort(L, { tp = sm.sumTp[fieldId], d = sm.sumD[fieldId], forced = sm.forced[fieldId] }, standingGs)
     ledgers(sm)[fieldId] = L
     moveS0Sample(sm, L, field, fieldId)
     return L
@@ -380,7 +404,7 @@ local function markCell(sm, cell, gsAfter)
     local key = cellKey(cell.cx, cell.cz)
     local open = openCohort(L)
     if open == nil then
-        open = newCohort(L, 0, gsAfter, true)
+        open = newCohort(L, nil, gsAfter, true)
         setSample(L, open, cell.cx, cell.cz)
         L._openStamp, L._openId = nil, nil
     end
@@ -495,7 +519,7 @@ function ForageLedger.chargeStress(sm, charge)
     local L = ForageLedger.get(sm, charge.fieldId)
     if L == nil then return nil end
     local c = L.cohorts[charge.cohort] or L.cohorts[L.s0]
-    return c ~= nil and c.stress or nil
+    return c ~= nil and stressOf(sm, c) or nil
 end
 
 -- ---- the hour -----------------------------------------------------------------------
@@ -541,7 +565,7 @@ end
 
 --- One SCS hour for a split field (rules 6 to 11). Returns false when the ledger was
 --- dropped and the caller must run the unsplit hour instead.
-function ForageLedger.processHour(sm, field, fieldId, moisture, hours)
+function ForageLedger.processHour(sm, field, fieldId, hours)
     local L = ForageLedger.get(sm, fieldId)
     if L == nil then return false end
     local fruit = fruitDesc(L.fti)
@@ -579,7 +603,8 @@ function ForageLedger.processHour(sm, field, fieldId, moisture, hours)
                 end
                 if not found then
                     foreign = foreign + 1
-                    c.stress, c.lgs = 0, nil
+                    resetSums(c)
+                    c.lgs = nil
                     fti = nil
                 end
             end
@@ -589,24 +614,28 @@ function ForageLedger.processHour(sm, field, fieldId, moisture, hours)
                 -- #264's rule, as the maintainer narrowed it: a cut state, then a lower
                 -- state, is the regrowth of this part; its stress starts again.
                 if c.lgs ~= nil and ForageLedger.isCut(L.fti, c.lgs) and gs < c.lgs then
-                    c.stress = 0
+                    resetSums(c)
                 end
                 c.lgs = gs
                 -- A part that is ready to cut again is its own: its cells' priors go.
                 if ForageLedger.isReady(L.fti, gs) then
                     for _, cell in pairs(L.cells) do if cell.c == id then cell.p = nil end end
                 end
+                -- The field's water of this hour, added to this part's sums when its own
+                -- state is in the drought window.
                 if cropName ~= nil then
-                    local inc = sm:droughtIncrement(cropName, gs, moisture, fieldId, hours)
-                    if inc > 0 then c.stress = math.min(1.0, c.stress + inc) end
+                    local tp, dAdd = sm:droughtHour(cropName, gs, fieldId)
+                    if tp ~= nil then
+                        c.tp = c.tp + tp
+                        c.d = c.d + dAdd
+                    end
                 end
             end
         end
     end
     -- Every cohort reads another crop or none: the field was re-sown or ploughed.
     if readable == 0 and foreign > 0 then
-        ForageLedger.clear(sm, fieldId)
-        sm.fieldStress[fieldId] = 0
+        sm:clearDrought(fieldId)
         sm.lastFruitTypeIndex[fieldId] = nil
         return false
     end
@@ -617,9 +646,17 @@ function ForageLedger.processHour(sm, field, fieldId, moisture, hours)
         for i = 1, #L.order do
             for j = i + 1, #L.order do
                 local a, b = L.cohorts[L.order[i]], L.cohorts[L.order[j]]
-                if a ~= nil and b ~= nil and a.lgs ~= nil and a.lgs == b.lgs and math.abs(a.stress - b.stress) <= ForageLedger.MERGE_EPS then
+                if a ~= nil and b ~= nil and a.lgs ~= nil and a.lgs == b.lgs and math.abs(stressOf(sm, a) - stressOf(sm, b)) <= ForageLedger.MERGE_EPS then
                     local keep, drop = L.order[i], L.order[j]
                     if drop == L.s0 then keep, drop = drop, keep end
+                    -- The merged part keeps the OLDER part's sums (a, order i), also when the
+                    -- standing part S0, which stays the identity of the merged part, is the
+                    -- newer one. A forced flag of either part stays.
+                    local cKeep = L.cohorts[keep]
+                    do
+                        local forced = a.forced or b.forced
+                        cKeep.tp, cKeep.d, cKeep.forced = a.tp, a.d, forced
+                    end
                     foldInto(L, drop, keep)
                     merged = true
                     break
@@ -669,27 +706,29 @@ function ForageLedger.processHour(sm, field, fieldId, moisture, hours)
     -- hour reads the label again.
     if cohortCount(L) == 1 then
         local c = L.cohorts[L.order[1]]
-        sm.fieldStress[fieldId] = c.stress
+        sm.sumTp[fieldId], sm.sumD[fieldId], sm.forced[fieldId] = c.tp, c.d, c.forced
         sm.lastFruitTypeIndex[fieldId] = L.fti
         ledgers(sm)[fieldId] = nil
+        sm:refreshStress(fieldId)
         return true
     end
-    -- Rule 10: the published stress.
-    sm.fieldStress[fieldId] = ForageLedger.published(L)
+    -- The field's own sums follow the parts (mirror), then rule 10: the published stress.
+    ForageLedger.mirror(sm, fieldId, L)
     sm.lastFruitTypeIndex[fieldId] = L.fti
+    sm:refreshStress(fieldId)
     return true
 end
 
 --- Rule 10: the area-weighted stress of the cohorts that read harvest-ready and hold at
 --- least 2 % of the field; if none, of every cohort with area; with no area at all, S0's.
-function ForageLedger.published(L)
+function ForageLedger.published(sm, L)
     local a = areas(L)
     local total = L.poly.area
     local function mean(filter)
         local sum, w = 0, 0
         for id, c in pairs(L.cohorts) do
             if (a[id] or 0) > 0 and filter(id, c) then
-                sum = sum + c.stress * a[id]
+                sum = sum + stressOf(sm, c) * a[id]
                 w = w + a[id]
             end
         end
@@ -702,9 +741,35 @@ function ForageLedger.published(L)
     if v == nil then v = mean(function() return true end) end
     if v == nil then
         local s0 = L.cohorts[L.s0]
-        v = s0 ~= nil and s0.stress or 0
+        v = s0 ~= nil and stressOf(sm, s0) or 0
     end
     return v
+end
+
+--- The field's own sums as the area-weighted mean of the parts' sums (forced: nil), so a
+--- save read without the ledger, and land that loses its parts, hold one part's worth.
+function ForageLedger.mirror(sm, fieldId, L)
+    local a = areas(L)
+    local w, tp, d = 0, 0, 0
+    for id, c in pairs(L.cohorts) do
+        local share = a[id] or 0
+        w, tp, d = w + share, tp + c.tp * share, d + c.d * share
+    end
+    if w > 0 then
+        sm.sumTp[fieldId], sm.sumD[fieldId] = tp / w, d / w
+    end
+    sm.forced[fieldId] = nil
+end
+
+--- The parts of a field are dropped and the field is one part again with the mirrored sums
+--- (land that no farm owns, #263 on the parts). Its published stress follows at once.
+function ForageLedger.dropToField(sm, fieldId)
+    local L = ForageLedger.get(sm, fieldId)
+    if L == nil then return end
+    ForageLedger.mirror(sm, fieldId, L)
+    sm.lastFruitTypeIndex[fieldId] = L.fti
+    ForageLedger.clear(sm, fieldId)
+    sm:refreshStress(fieldId)
 end
 
 -- ---- save and load ------------------------------------------------------------------
@@ -712,7 +777,7 @@ end
 local function num(v) return string.format("%.6g", v) end
 
 --- The ledger of one field as one string, or nil. Cells are run-length packed per grid
---- row, with signed indices: "1;F<fruit name>;N<next>;S<s0>;K<id>,<stress>,<lgs>,<sx>,<sz>,<open 0|1>;...;
+--- row, with signed indices: "2;F<fruit name>;N<next>;S<s0>;K<id>,<tp>,<d>,<forced 0|1>,<lgs>,<sx>,<sz>,<open 0|1>;...;
 --- R<cz>,<cx0>,<len>,<cohort>,<prior>;..." ("-" for none).
 function ForageLedger.pack(sm, fieldId)
     local L = ForageLedger.get(sm, fieldId)
@@ -720,10 +785,10 @@ function ForageLedger.pack(sm, fieldId)
     -- The fruit by name: an index can change when the fruit set of a map or mod changes.
     local fruit = fruitDesc(L.fti)
     if fruit == nil or type(fruit.name) ~= "string" then return nil end
-    local parts = { "1", "F" .. fruit.name, "N" .. L.nextId, "S" .. L.s0 }
+    local parts = { "2", "F" .. fruit.name, "N" .. L.nextId, "S" .. L.s0 }
     for _, id in ipairs(L.order) do
         local c = L.cohorts[id]
-        parts[#parts + 1] = string.format("K%d,%s,%s,%s,%s,%d", id, num(c.stress),
+        parts[#parts + 1] = string.format("K%d,%s,%s,%d,%s,%s,%s,%d", id, num(c.tp), num(c.d), c.forced and 1 or 0,
             c.lgs ~= nil and tostring(c.lgs) or "-", c.sx ~= nil and tostring(c.sx) or "-", c.sz ~= nil and tostring(c.sz) or "-",
             c.opened and 1 or 0)
     end
@@ -767,7 +832,7 @@ function ForageLedger.unpack(sm, fieldId, s, field)
         local first = true
         for tok in string.gmatch(s, "[^;]+") do
             if first then
-                if tok ~= "1" then error("version") end
+                if tok ~= "2" then error("version") end
                 first = false
             else
                 local tag, rest = tok:sub(1, 1), tok:sub(2)
@@ -778,10 +843,10 @@ function ForageLedger.unpack(sm, fieldId, s, field)
                 elseif tag == "N" then L.nextId = tonumber(rest)
                 elseif tag == "S" then L.s0 = tonumber(rest)
                 elseif tag == "K" then
-                    local id, st, lgs, sx, sz, op = rest:match("^(%-?%d+),([^,]+),([^,]+),([^,]+),([^,]+),([01])$")
-                    id = tonumber(id)
-                    if id == nil or tonumber(st) == nil then error("cohort") end
-                    L.cohorts[id] = { stress = math.max(0, math.min(1, tonumber(st))), lgs = tonumber(lgs),
+                    local id, tp, d, fc, lgs, sx, sz, op = rest:match("^(%-?%d+),([^,]+),([^,]+),([01]),([^,]+),([^,]+),([^,]+),([01])$")
+                    id, tp, d = tonumber(id), tonumber(tp), tonumber(d)
+                    if id == nil or tp == nil or d == nil or tp ~= tp or d ~= d then error("cohort") end
+                    L.cohorts[id] = { tp = math.max(0, tp), d = math.max(0, d), forced = fc == "1" or nil, lgs = tonumber(lgs),
                         sx = tonumber(sx), sz = tonumber(sz), opened = op == "1" }
                     L.order[#L.order + 1] = id
                 elseif tag == "R" then

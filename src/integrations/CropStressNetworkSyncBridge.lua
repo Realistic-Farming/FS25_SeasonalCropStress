@@ -79,6 +79,9 @@ CropStressNetworkSyncBridge.WATER_MARKER = "__SCS_WATER__"
 -- reader that knows only the water block skips it and a payload without it
 -- reads as no De. Rows: fieldId, De (-1 for none).
 CropStressNetworkSyncBridge.DE_MARKER = "__SCS_DE__"
+-- #276: a block of its own for "the host's last hour fell short" (Tp above Ta),
+-- which the client's crop Warning reads. Rows: fieldId, 1 or 0.
+CropStressNetworkSyncBridge.SHORT_MARKER = "__SCS_SHORT__"
 
 local function waterToWire(v)
     if type(v) ~= "number" or v ~= v then return -1 end
@@ -136,6 +139,14 @@ function CropStressNetworkSyncBridge.serializeFields(fieldData, fieldStress, hea
             arr[#arr + 1] = deRows[r][1]
             arr[#arr + 1] = deRows[r][2]
         end
+        arr[#arr + 1] = CropStressNetworkSyncBridge.SHORT_MARKER
+        arr[#arr + 1] = #water
+        for r = 1, #water do
+            local fieldId = water[r][1]
+            local entry = fieldData[fieldId]
+            arr[#arr + 1] = fieldId
+            arr[#arr + 1] = WaterBalance.isShort(entry.lastTp, entry.lastTa) and 1 or 0
+        end
     end
     if heatStress ~= nil or frostStress ~= nil then
         arr[#arr + 1] = CropStressNetworkSyncBridge.TEMP_MARKER
@@ -184,6 +195,20 @@ local function readDeBlock(arr, i, deOut)
     return i
 end
 
+-- #276: read the short-of-water block that starts at arr[i] (its marker) into
+-- `shortOut` (fieldId -> bool). Returns the index after the block.
+local function readShortBlock(arr, i, shortOut)
+    i = i + 1
+    local n = tonumber(arr[i]) or 0
+    i = i + 1
+    for _ = 1, n do
+        local fieldId = arr[i]; i = i + 1
+        if fieldId == nil then break end
+        shortOut[fieldId] = arr[i] == 1; i = i + 1
+    end
+    return i
+end
+
 -- #248: read the heat and frost block that starts at arr[i] (the marker).
 local function readTemperatureBlock(arr, i)
     i = i + 1
@@ -228,7 +253,7 @@ end
 -- Rebuild moisture + stress maps from the flat array. Pure: no live apply. Never
 -- crashes on a short or malformed array. Returns a third value, the parsed public
 -- irrigation rows (nil when the payload carries none), and a fourth (SCS-274),
--- fieldId -> { lowerMm, lastKs, stressPoint, rootDeep } (nil when the payload
+-- fieldId -> { lowerMm, lastKs, stressPoint, rootDeep, evapDepl, waterShort } (nil when the payload
 -- carries no part B block, as one written before part B), and a fifth (#248),
 -- fieldId -> { heat, frost } (nil when the payload carries no heat and frost block).
 function CropStressNetworkSyncBridge.deserializeFields(arr)
@@ -255,13 +280,17 @@ function CropStressNetworkSyncBridge.deserializeFields(arr)
     -- (the server writes part B's blocks, then #248's heat and frost block, then
     -- the irrigation block).
     local deRows = nil
+    local shortRows = nil
     local temperature = nil
-    for _ = 1, 4 do
+    for _ = 1, 5 do
         if arr[i] == CropStressNetworkSyncBridge.WATER_MARKER and water == nil then
             water, i = readWaterBlock(arr, i)
         elseif arr[i] == CropStressNetworkSyncBridge.DE_MARKER and deRows == nil then
             deRows = {}
             i = readDeBlock(arr, i, deRows)
+        elseif arr[i] == CropStressNetworkSyncBridge.SHORT_MARKER and shortRows == nil then
+            shortRows = {}
+            i = readShortBlock(arr, i, shortRows)
         elseif arr[i] == CropStressNetworkSyncBridge.TEMP_MARKER and temperature == nil then
             temperature, i = readTemperatureBlock(arr, i)
         elseif arr[i] == CropStressNetworkSyncBridge.IRR_MARKER and irrigation == nil then
@@ -271,6 +300,11 @@ function CropStressNetworkSyncBridge.deserializeFields(arr)
     if water ~= nil and deRows ~= nil then
         for fieldId, de in pairs(deRows) do
             if water[fieldId] ~= nil then water[fieldId].evapDepl = de end
+        end
+    end
+    if water ~= nil and shortRows ~= nil then
+        for fieldId, short in pairs(shortRows) do
+            if water[fieldId] ~= nil then water[fieldId].waterShort = short end
         end
     end
     return fieldData, fieldStress, irrigation, water, temperature
@@ -368,6 +402,7 @@ function CropStressNetworkSyncBridge._onReadState(arr)
                 target.stressPoint = row.stressPoint
                 target.rootDeep    = row.rootDeep == true
                 target.evapDepl    = row.evapDepl
+                target.waterShort  = row.waterShort == true
             end
         end
     end
