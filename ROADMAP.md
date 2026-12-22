@@ -405,3 +405,10 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-294-status_follows_crop_entry_test.lua`; battery `tools/test/mutate_scs294_status_follows_crop.py`.
 - [~] Not covered: a grass field mowed in parts (#262, `ForageLedger`) keeps the soil band: its stress is per part, and the screens do not read the parts. They show no Warning there that no stress backs.
 - [~] Not proved: multiplayer client (the crop read is the one the PDA next-step line already uses); FarmTablet's irrigation app has its own colours and was not checked.
+
+## 2026-12-22: the pivot and schedule events resolve the sender through the engine only (#298)
+
+- [x] `CropStressPivotRemoteEvent` and `CropStressScheduleSyncEvent` worked out the sender's farm with a chain: the connection's player farm, the user's farm, the manager's `getLocalFarmId` (which ends in `return 1`) and the mission's player. A player on the spectator farm (farm 0, for example one who has just joined) failed the first two steps and the third answered 1, so that player could start, stop and switch to manual mode any farm 1 pivot, work a standalone Reinke's door, power and spray, and rewrite farm 1's schedules, with farm 1 billed every hour the pivot ran. Both events now resolve the sender with `IrrigationManager:resolveRequesterFarmId`, the engine's `getFarmId(connection)` and nothing else, as Irrigate Now and the rain key already do; nil and farm 0 are refused.
+- [x] Tests: new bar `SCS-298-event_sender_farm_test.lua` (35 rows, 20 fail on development); battery `tools/test/mutate_scs298_event_sender_farm.py` 12 of 12 killed. `scs191_events_run_from_readstream_test.lua` models the sender with the engine's `getFarmId` in its pivot and schedule fixtures.
+- [~] Not proved: in game with a real spectator on a dedicated server.
+- [~] Not part of this change: `getLocalFarmId` still answers farm 1 for the HUD and menus of a spectator and of farm 2 and up (the second part of #298); the owner the events compare with is still the one stored at placement, and a row with no placeable has no owner compare in the pivot event (#299).

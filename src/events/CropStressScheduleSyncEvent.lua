@@ -32,49 +32,6 @@ local function copyDays(days)
     return out
 end
 
---- Same resolution as CropStressPivotRemoteEvent (BUILD 16:44): getPlayerByConnection
---- then the player's farm; the user manager as a second chance; the local farm for a
---- listen-server host (whose own sends arrive on the server connection).
-local function farmIdFromConnection(connection)
-    if connection ~= nil and type(connection.getIsServer) == "function" and not connection:getIsServer() then
-        if g_currentMission ~= nil and type(g_currentMission.getPlayerByConnection) == "function" then
-            local player = g_currentMission:getPlayerByConnection(connection)
-            if player ~= nil then
-                if type(player.getFarmId) == "function" then
-                    local id = player:getFarmId()
-                    if type(id) == "number" and id > 0 then
-                        return id
-                    end
-                end
-                if type(player.farmId) == "number" and player.farmId > 0 then
-                    return player.farmId
-                end
-            end
-        end
-        if g_currentMission ~= nil and g_currentMission.userManager ~= nil
-            and type(g_currentMission.userManager.getUserByConnection) == "function" then
-            local user = g_currentMission.userManager:getUserByConnection(connection)
-            if user ~= nil and type(user.farmId) == "number" and user.farmId > 0 then
-                return user.farmId
-            end
-        end
-    end
-    local mgr = g_cropStressManager or (g_currentMission and g_currentMission.cropStressManager)
-    if mgr ~= nil and type(mgr.getLocalFarmId) == "function" then
-        local id = mgr.getLocalFarmId()
-        if type(id) == "number" and id > 0 then
-            return id
-        end
-    end
-    if g_currentMission ~= nil and g_currentMission.player ~= nil then
-        local id = g_currentMission.player.farmId
-        if type(id) == "number" and id > 0 then
-            return id
-        end
-    end
-    return nil
-end
-
 local function getIrrigationManager()
     local mgr = g_cropStressManager or (g_currentMission and g_currentMission.cropStressManager)
     if mgr == nil then
@@ -159,7 +116,9 @@ function CropStressScheduleSyncEvent:run(connection)
     end
 
     if g_server ~= nil then
-        local farmId = farmIdFromConnection(connection)
+        -- #298: the sender is whoever the engine says it is (nil and the spectator farm 0 are
+        -- refused); no player lookup, no local farm, no farm 1.
+        local farmId = irr:resolveRequesterFarmId(connection)
         local ownerId = system.ownerFarmId
         if (type(ownerId) ~= "number" or ownerId <= 0) and system.placeable ~= nil
             and type(system.placeable.getOwnerFarmId) == "function" then
