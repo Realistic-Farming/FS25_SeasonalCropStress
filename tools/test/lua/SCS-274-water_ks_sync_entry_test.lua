@@ -139,7 +139,7 @@ do
     local s = deliver(CropStressMoistureInitEvent,
         CropStressMoistureInitEvent.new(server.soilSystem.fieldData, server.stressModifier.fieldStress), server, client)
     T.eq("J0 [the join stream drains exactly: write order = read order]", drained(s), "true:0:0")
-    T.eq("J0b three rows of ten values (eight, then heat and frost; the unavailable field is left out)", #s.q, 1 + 3 * 10)
+    T.eq("J0b three rows of eleven values (eight, heat and frost, the #276 flag; the unavailable field is left out)", #s.q, 1 + 3 * 11)
     for _, fid in ipairs({ 3, 5, 8 }) do compare("J1 after join the client's getters equal the server's:", server, client, fid) end
     T.eq("J2 a nil stress point arrives as nil (sent as -1)", client:getStressPoint(3), nil)
     T.eq("J3 a field before its first part B hour has no Ks or lower layer on the client",
@@ -188,7 +188,7 @@ do
     -- The client receives only the field-water event (the init broadcast is held back here).
     local s = deliver(CropStressFieldWaterEvent, fw, server, client)
     T.eq("H3 [the field-water stream drains exactly]", drained(s), "true:0:0")
-    T.eq("H3b two rows of six values", #s.q, 1 + 2 * 6)
+    T.eq("H3b two rows of seven values", #s.q, 1 + 2 * 7)
     compare("H4 after the push the client's getters equal the server's:", server, client, 5)
     compare("H4", server, client, 8)
     T.near("H5 field 3, not sent, stays within the 1 mm step of the server",

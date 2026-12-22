@@ -5,7 +5,8 @@
 -- (getCropNutrientRelationship(fieldId), no coordinates) when it is complete, and the
 -- whole legacy Poor count of getFieldInfo when it is not. Three BELOW keep 0.70, one or
 -- two BELOW keep 0.85, APPROACHING interpolates from 1 at the lower edge to 0.85 one
--- window below, IDEAL and ABOVE give 1; the moisture factor applies afterwards.
+-- window below, IDEAL and ABOVE give 1. Part D divides each hour's water shortfall by
+-- it (the nutrient part of m); the moisture-extreme factor is gone.
 --
 -- ENTRY-POINT BAR: every accrual row runs the production hour, CropStressModifier:
 -- hourlyUpdate(1), on a real modifier built by CropStressModifier.new, over a field in
@@ -28,14 +29,14 @@ local function report(n, p, k, scope)
            nutrients = { N = n, P = p, K = k } }
 end
 
---- One production hour on one wheat field at stage 6 (heading, in its window since #251), moisture 0.20 (below wheat's
---- critical 0.35, inside the drought extreme). Returns the stress it accrued.
+--- One production hour on one wheat field at stage 6 (heading, in its window since #251), with part B's
+--- Tp 1 mm and Ta 0.5 mm for the tick (a shortfall). Returns the stress it accrued.
 local function hour(rel, legacyStatus)
   local manager = { debugMode = false, fieldById = {} }
   local m = CropStressModifier.new(manager)
   m:initialize()
   manager.fieldById[7] = { fieldState = { fruitTypeIndex = 1, growthState = 6 } }
-  manager.soilSystem = { fieldData = { [7] = { moisture = 0.20 } } }
+  manager.soilSystem = { fieldData = { [7] = { moisture = 0.20, lastTp = 1.0, lastTa = 0.5 } } }
   local soil = {
     getFieldInfo = function() return {
       nitrogen = { status = legacyStatus or "Good" }, phosphorus = { status = legacyStatus or "Good" },
@@ -86,7 +87,7 @@ do
   local manager = { debugMode = false, fieldById = { [7] = { fieldState = { fruitTypeIndex = 1, growthState = 6 } } } }
   local m = CropStressModifier.new(manager)
   m:initialize()
-  manager.soilSystem = { fieldData = { [7] = { moisture = 0.20 } } }
+  manager.soilSystem = { fieldData = { [7] = { moisture = 0.20, lastTp = 1.0, lastTa = 0.5 } } }
   g_currentMission.soilFertilityManager = nil
   m:hourlyUpdate(1)
   T.near("R13 Soil absent is neutral (same as an ideal report)", m:getStress(7), ideal, 1e-12)

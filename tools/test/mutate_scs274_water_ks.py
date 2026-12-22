@@ -97,7 +97,7 @@ MUTATIONS = [
     ('K25', 'the event sends every field every hour', 'EV',
      [('            if last == nil\n', '            if true\n', 1)]),
     ('K26', 'the event ignores a changed deep-root flag', 'EV',
-     [('               or now.rootDeep ~= last.rootDeep then\n', '               then\n', 1)]),
+     [('               or now.rootDeep ~= last.rootDeep\n', '', 1)]),
     ('K27', 'the join event drops the deep-root flag', 'INIT',
      [('        streamWriteBool(streamId, entry.rootDeep == true)\n', '        streamWriteBool(streamId, false)\n', 1)]),
     ('K28', 'the client keeps a stale value when the server has none', 'INIT',

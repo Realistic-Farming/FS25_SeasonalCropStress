@@ -1,6 +1,10 @@
 --!load: src/WaterBalance.lua, src/WeatherIntegration.lua, src/SoilFineSnapshot.lua, src/CropStressModifier.lua, src/ForageLedger.lua, src/HUDOverlay.lua, src/CropConsultant.lua, src/NPCIntegration.lua, src/FinanceIntegration.lua, src/CoursePlayIntegration.lua, src/integrations/OptionScalingResolver.lua, src/ReleaseGate.lua, src/maps/CropStressValueMap.lua, src/SoilMoistureSystem.lua, src/SoilMoistureGround.lua, src/IrrigationManager.lua, src/RunoffSystem.lua, src/settings/CropStressSettings.lua, src/settings/CropStressSettingsPanel.lua, src/settings/SettingsHubBridge.lua, src/integrations/CropStressStateLedgerBridge.lua, src/integrations/CropStressNetworkSyncBridge.lua, src/integrations/CropStressMasterHUDBridge.lua, src/events/CropStressMoistureInitEvent.lua, src/events/CropStressHeatRequestEvent.lua, src/events/CropStressHeatResultEvent.lua, src/SaveLoadHandler.lua, src/gui/CsDialogLoader.lua, src/events/CropStressSettingsSyncEvent.lua, src/CropStressManager.lua, src/ui/CsRfPdaGuest.lua, gui/CropConsultantDialog.lua, gui/IrrigationScheduleDialog.lua, tools/test/lua/maint165_main_world.lua, main.lua
 -- #262 part-mowed field: each part of a forage field cut in a different growth step keeps
 -- its own drought stress, and each cut is charged the stress of the part it cuts.
+-- On the part D water model (#293): a field keeps drought sums (sumTp, sumD, mm); each part
+-- keeps its own pair, and an hour adds the field's water (lastTp, lastTa) to the sums of the
+-- parts whose own growth state is in the drought window. A stress of s is the pair
+-- (tp 100, d s x cap x 100) (the loss d / max(tp, 100) = s x cap).
 --
 -- THE ENGINE, as this double copies it:
 --   * The ground is 1 m pixels of grass. FieldState.new():update(x, z) reads the pixel at
@@ -204,22 +208,39 @@ g_settingsHub = nil
 local mgr, sm
 local CAP = 0.30
 local function keepOf(s) return 1 - s * CAP end
+-- The water of one hour (part B's amounts, mm, totals of the span): potential transpiration
+-- TP per hour; at moisture below 0.35 the crop gets DRYF less of it than it needs (a dry
+-- hour), above it all of it. Grass has Ky 0.45 (drought window: growth states 1 to 3), so a
+-- part in the window after any number of dry hours has the loss 0.45 x DRYF = 0.03 and the
+-- stress 0.03 / 0.30 = 0.1 (the loss is sumD / max(sumTp, 100) mm: 100 or more dry hours).
+local TP, DRYF = 1.0, 1 / 15
+local S1 = 0.45 * DRYF / CAP
 local function hour(moisture, hours)
     quiet(function()
-        for fid in pairs(mgr.soilSystem.fieldData) do mgr.soilSystem:setMoisture(fid, moisture) end
+        for fid, d in pairs(mgr.soilSystem.fieldData) do
+            mgr.soilSystem:setMoisture(fid, moisture)
+            d.lastTp = TP * (hours or 1)
+            d.lastTa = TP * (hours or 1) * (moisture < 0.35 and (1 - DRYF) or 1)
+        end
         sm:hourlyUpdate(hours or 1)
     end)
     mission.environment.currentHour = mission.environment.currentHour + (hours or 1)
 end
--- A dry rate at moisture 0.20 on grass (window 1-3, threshold 0.35, 0.002 per hour):
--- 0.002 x (0.15 / 0.35) / (0.5 + 0.5 x 0.20 / 0.30) per hour.
-local DRY = 0.002 * (0.15 / 0.35) / (0.5 + 0.5 * 0.20 / 0.30)
+-- A field with the stress s as drought sums (a published value of s).
+local function setStress(fid, s)
+    sm.sumTp[fid], sm.sumD[fid], sm.forced[fid] = 100, s * CAP * 100, nil
+    sm.fieldStress[fid] = s
+end
+local function stressOfPart(c) return ForageLedger.cohortStress(sm, c) end
 local function freshField(s0)
     PIX = {}
     setRect(0, 0, 100, 40, GRASS, 4)
     setRect(-100, -40, 0, 0, GRASS, 4)
     setRect(200, 0, 260, 40, WHEAT, 7)
-    for _, fid in ipairs({ 7, 8, 9 }) do ForageLedger.clear(sm, fid); sm.fieldStress[fid] = s0; sm.lastFruitTypeIndex[fid] = nil end
+    for _, fid in ipairs({ 7, 8, 9 }) do
+        ForageLedger.clear(sm, fid); setStress(fid, s0); sm.lastFruitTypeIndex[fid] = nil
+        sm.lastGrowthState[fid] = nil
+    end
 end
 
 group("E0 entry", function()
@@ -232,6 +253,7 @@ group("E0 entry", function()
     quiet(function() mgr.soilSystem:enumerateFields() end)
     quiet(function() mgr:buildFieldMap() end)
     mgr.settings.experimentalSystems = true
+    sm.sumsReady = true
     freshField(0.6)
     T.ok("E0 [reached] the manager, the fields and the ledger module are there",
         mgr ~= nil and mgr.fieldById[7] == FIELD7 and mgr.soilSystem.fieldData[7] ~= nil and ForageLedger ~= nil)
@@ -245,7 +267,7 @@ group("PM2 order (ii): the label stays standing; the mowed half is charged its o
     growthStep(); hour(0.20, 100)   -- the half at 2, dry
     growthStep(); hour(0.20, 100)   -- at 3, dry
     growthStep(); hour(0.50, 1)     -- at 4, wet
-    local s1 = 200 * DRY
+    local s1 = S1
     k = drive(50, 100, 0, 40)
     T.near("PM2 the second cut of the half is charged its own regrowth (" .. string.format("%.3f", s1) .. "), not the old 0.6", k, keepOf(s1), 1e-3)
     k = drive(0, 50, 0, 40)
@@ -321,7 +343,7 @@ group("PM17 PM18 PM19 small cuts, mulch and the first hour after a step", functi
     growthStep(); hour(0.50, 1)
     local L = ForageLedger.get(sm, 7)
     T.ok("PM18 the mulcher split the field", L ~= nil)
-    T.near("PM18 the standing part keeps 0.6", L and L.cohorts[L.s0].stress, 0.6, 1e-9)
+    T.near("PM18 the standing part keeps 0.6", L and stressOfPart(L.cohorts[L.s0]), 0.6, 1e-9)
     k = drive(20, 100, 0, 40)
     T.near("PM18 mulch round the label, sleep: the rest is charged 0.6", k, keepOf(0.6), 1e-6)
     freshField(0.6)
@@ -352,7 +374,11 @@ group("PM4 PM7 three parts, merge, and the narrowed reset per part", function()
     -- The late-autumn knock-back (4 -> 3) on standing grass is not a reset.
     for _, p in pairs(PIX) do if p.fti == GRASS and p.gs == 4 then p.gs = 3 end end
     hour(0.50, 1)
-    T.near("PM7 a knock-back from harvestReady 4 to 3 resets nothing (the standing part keeps 0.6)", L.cohorts[L.s0] and L.cohorts[L.s0].stress, 0.6, 1e-9)
+    -- State 3 is in the drought window, so the wet hour adds its 1 mm of Tp and no shortfall:
+    -- the sums are the 100 mm and the 18 mm of 0.6 plus that 1 mm, so 0.6 x 100 / 101 (the
+    -- old rate model added nothing on a wet hour). A reset would read 0.
+    T.near("PM7 a knock-back from harvestReady 4 to 3 resets nothing (the standing part keeps its sums: 0.6 x 100 / 101)", L.cohorts[L.s0] and stressOfPart(L.cohorts[L.s0]), 0.6 * 100 / 101, 1e-9)
+    T.near("PM7 and its shortfall sum is unchanged (18 mm)", L.cohorts[L.s0] and L.cohorts[L.s0].d, 18, 1e-9)
 end)
 
 group("PM10 the shown value and the keep factor", function()
@@ -385,7 +411,7 @@ group("PM5 PM12 PM13 PM14 marking rules and other writers", function()
     mgr.settings.experimentalSystems = true
     T.ok("PM13 the locked release gate marks nothing", ForageLedger.get(sm, 7) == nil)
     freshField(0.6)
-    sm.fieldStress[9] = 0.5
+    setStress(9, 0.5)
     directCut(200, 220, 0, 40)
     T.ok("PM12 wheat (no regrowth, no forage) gets no ledger", ForageLedger.get(sm, 9) == nil)
     drive(0, 20, 0, 40)
@@ -400,7 +426,7 @@ group("PM6 the cutter (a direct-cut header) marks and charges like a mower", fun
     freshField(0.6)
     drive(50, 100, 0, 40)              -- the mower cuts half
     growthStep(); hour(0.20, 100); growthStep(); hour(0.20, 100); growthStep(); hour(0.50, 1)
-    local s1 = 200 * DRY
+    local s1 = S1
     local k = directCut(50, 100, 0, 40)
     T.near("PM6 a direct-cut header on the regrown half: its own stress", k, keepOf(s1), 1e-3)
     k = directCut(0, 50, 0, 40)
@@ -411,7 +437,7 @@ group("PM23 a regrown part cut again in part", function()
     freshField(0.6)
     drive(50, 100, 0, 40)                                    -- C1
     growthStep(); hour(0.20, 100); growthStep(); hour(0.20, 100); growthStep(); hour(0.50, 1)
-    local s1 = 200 * DRY
+    local s1 = S1
     drive(50, 75, 0, 40)                                     -- half of C1 again: a new part
     hour(0.50, 1)                                            -- an hour sees it cut
     growthStep(); hour(0.50, 1)                              -- that half regrows (5 -> 2)
@@ -443,24 +469,24 @@ group("PM8 PM9 save and load on both surfaces, negative cells", function()
     local packed = ForageLedger.pack(sm, 8)
     T.ok("PM8 the pack carries signed cell indices", packed ~= nil and packed:find("R%-") ~= nil)
     local cohorts, cells = {}, 0
-    for id, c in pairs(L.cohorts) do cohorts[id] = c.stress end
+    for id, c in pairs(L.cohorts) do cohorts[id] = stressOfPart(c) end
     for _ in pairs(L.cells) do cells = cells + 1 end
     -- StateLedger surface: build, drop the live state, apply, restore.
     local tbl
     quiet(function() tbl = mgr.saveLoad:buildStateTable() end)
-    ForageLedger.clear(sm, 8); sm.fieldStress[8] = 0
+    ForageLedger.clear(sm, 8); setStress(8, 0)
     quiet(function() mgr.saveLoad._staged = nil; mgr.saveLoad:applyStateTable(tbl); mgr.saveLoad:restoreMissionWater({}) end)
     local R = ForageLedger.get(sm, 8)
     local rcells = 0
     for _ in pairs(R and R.cells or {}) do rcells = rcells + 1 end
     local same = R ~= nil
-    for id, s in pairs(cohorts) do same = same and R.cohorts[id] ~= nil and math.abs(R.cohorts[id].stress - s) < 1e-5 end
+    for id, s in pairs(cohorts) do same = same and R.cohorts[id] ~= nil and math.abs(stressOfPart(R.cohorts[id]) - s) < 1e-5 end
     T.ok("PM8 StateLedger: the parts and their stress come back", same)
     T.eq("PM8 StateLedger: every marked cell comes back, negative ones too", rcells, cells)
     -- XML surface.
     local xml = {}
     quiet(function() mgr.saveLoad:saveToXMLFile(xml) end)
-    ForageLedger.clear(sm, 8); sm.fieldStress[8] = 0
+    ForageLedger.clear(sm, 8); setStress(8, 0)
     quiet(function() mgr.saveLoad._staged = nil; mgr.saveLoad:loadFromXMLFile(xml); mgr.saveLoad:restoreMissionWater({}) end)
     R = ForageLedger.get(sm, 8)
     rcells = 0
@@ -471,7 +497,7 @@ group("PM8 PM9 save and load on both surfaces, negative cells", function()
     quiet(function() mgr.saveLoad._staged = nil; mgr.saveLoad:applyStateTable(other); mgr.saveLoad:restoreMissionWater({}) end)
     T.ok("PM9 a row with no ledger loads as one part (no ledger left over)", ForageLedger.get(sm, 8) == nil)
     T.near("PM9 and its stress is the row's", sm:getStress(8), 0.1, 1e-9)
-    ForageLedger.unpack(sm, 8, "1;F24;N2;S9;K1,0.5,4,-,-,0", FIELD8)
+    ForageLedger.unpack(sm, 8, "2;F24;N2;S9;K1,100,50,0,4,-,-,0", FIELD8)
     T.ok("PM8 a ledger whose standing part is unknown is not installed", ForageLedger.get(sm, 8) == nil)
 end)
 
@@ -483,7 +509,7 @@ group("PM20 samples on bare points, area outside the polygon", function()
     local s0 = L.cohorts[L.s0]
     PIX[(s0.sx * 4 + 2) .. ":" .. (s0.sz * 4 + 2)] = { fti = 0, gs = 0 }
     hour(0.50, 1)
-    T.near("PM20 a bare S0 sample is skipped, not a reset", L.cohorts[L.s0].stress, 0.6, 1e-9)
+    T.near("PM20 a bare S0 sample is skipped, not a reset", stressOfPart(L.cohorts[L.s0]), 0.6, 1e-9)
     T.ok("PM20 the sample moved to a grass cell", stateAt(L.cohorts[L.s0].sx * 4 + 2, L.cohorts[L.s0].sz * 4 + 2) == 4)
     T.ok("PM20 the shown value is never NaN", sm:getStress(7) == sm:getStress(7))
 end)
@@ -491,16 +517,18 @@ end)
 group("PM24 two fields on one farmland", function()
     freshField(0.6)
     setRect(260, 0, 300, 40, GRASS, 4)        -- grass on farmland 9, outside the wheat field 9
-    sm.fieldStress[9] = 0.5
+    setStress(9, 0.5)
     drive(260, 300, 0, 40)
     T.ok("PM24 grass mowed beside a wheat field on one farmland starts no ledger", ForageLedger.get(sm, 9) == nil)
     hour(0.50, 1)
-    T.near("PM24 and the wheat field keeps its stress", sm:getStress(9), 0.5, 1e-9)
+    -- Wheat at state 7 is inside its drought window on part D, so each wet hour adds its 1 mm of
+    -- Tp to the field's own sums (the rate model added nothing): 0.5 x 100 / 101 after one hour.
+    T.near("PM24 and the wheat field keeps its stress (its own sums, 0.5 x 100 / 101)", sm:getStress(9), 0.5 * 100 / 101, 1e-9)
     setRect(240, 0, 260, 40, GRASS, 4)        -- a grass patch inside the wheat field's outline
     drive(240, 260, 0, 40)
     T.ok("PM24 a grass patch inside a wheat field (its label reads wheat) starts no ledger", ForageLedger.get(sm, 9) == nil)
     hour(0.50, 1)
-    T.near("PM24 and the wheat field still keeps its stress", sm:getStress(9), 0.5, 1e-9)
+    T.near("PM24 and the wheat field still keeps its stress (0.5 x 100 / 102 after the second hour)", sm:getStress(9), 0.5 * 100 / 102, 1e-9)
     freshField(0.6)
     setRect(100, 0, 120, 40, GRASS, 4)        -- grass on farmland 7 outside the polygon of field 7
     drive(100, 120, 0, 40)
@@ -561,7 +589,7 @@ group("PM26 the label cell: cut at the label, still standing at the cell centre"
         freshField(0.6)
         drive(0, 40, 0, 40)
         growthStep(); hour(0.20, 100); growthStep(); hour(0.20, 100); growthStep(); hour(0.50, 1)
-        local s1 = 200 * DRY
+        local s1 = S1
         k = drive(0, 20, 6, 14)
         T.near("PM26 the second cut of a regrown part, over the label: its own stress", k, keepOf(s1), 1e-3)
         -- Regrown and ready again before the first hour after the step: still its own part
@@ -595,6 +623,104 @@ group("LG the land gate on the parts (R-87, #263, decision 5 of #278)", function
     hour(0.20, 1)
     T.ok("LG3 farmland absent from the mapping (NPC land): parts dropped", ForageLedger.get(sm, 7) == nil)
     fm.farmlandMapping = nil
+end)
+
+group("PM27 a part cut by a machine the ledger does not see regrows and starts its sums again", function()
+    freshField(0.6)
+    drive(0, 20, 0, 40)
+    local L = ForageLedger.get(sm, 7)
+    local c0 = L.cohorts[L.s0]
+    setRect(c0.sx * 4, c0.sz * 4, c0.sx * 4 + 4, c0.sz * 4 + 4, GRASS, 5)   -- the standing part's sample cell is cut, unmarked
+    hour(0.50, 1)
+    T.near("PM27 cut but not regrown: the standing part keeps 0.6", stressOfPart(L.cohorts[L.s0]), 0.6, 1e-9)
+    growthStep(); hour(0.50, 1)
+    -- Its sums start again at the regrowth (5 to 2): it now equals the other cut part (no sums,
+    -- the same state), the two merge, one part is left, and the field is one part with no
+    -- shortfall. Without the reset it would still hold 0.6 and differ from the cut part.
+    T.ok("PM27 the parts merged to one field", ForageLedger.get(sm, 7) == nil)
+    T.near("PM27 the field's shortfall sum starts again (0 mm)", sm.sumD[7] or 0, 0, 1e-9)
+    T.near("PM27 and the field shows 0", sm:getStress(7), 0, 1e-9)
+end)
+
+group("PM28 parts that merge keep the older part's sums, also when the standing part is the newer one", function()
+    freshField(0.6)
+    drive(0, 30, 0, 40)                -- C1 in step p
+    growthStep(); hour(0.50, 1)        -- C1 at 2
+    drive(30, 60, 0, 40)               -- C2 in step p+1
+    growthStep(); hour(0.50, 1)
+    growthStep(); hour(0.50, 1)
+    growthStep(); hour(0.50, 1)        -- C1 and C2 merged: S0 and one regrown part, both at 4
+    local L = ForageLedger.get(sm, 7)
+    T.eq("PM28 two parts", #L.order, 2)
+    -- Put S0 second in the order and give both parts one stress (0.2) with different water
+    -- totals: the older part tp 100, the standing part tp 200.
+    local older = L.order[1] == L.s0 and L.order[2] or L.order[1]
+    L.order = { older, L.s0 }
+    local cs, co = L.cohorts[L.s0], L.cohorts[older]
+    co.tp, co.d, co.forced = 100, 6, nil
+    cs.tp, cs.d, cs.forced = 200, 12, nil
+    hour(0.50, 1)                      -- one wet hour (state 4 is outside the window: no addition)
+    L = ForageLedger.get(sm, 7)
+    local tp
+    if L == nil then
+        tp = sm.sumTp[7]
+    else
+        T.eq("PM28 one part is left", #L.order, 1)
+        tp = L.cohorts[L.order[1]].tp
+    end
+    T.near("PM28 the merged part has the older part's total (100), not the standing part's (200)", tp, 100, 1.5)
+end)
+
+group("LG4 the parts' sums are kept when the land has no owner and comes back (part D)", function()
+    -- Part D keeps the sums of land with no owning farm running (a field sold in a drought and
+    -- bought back carries its loss). A field mowed in parts that loses its owner drops its
+    -- parts to one part with the area-weighted sums: half standing (tp 100, d 18) and half
+    -- cut (none) give the means: the pass cuts 12 cells of 4 m (48 m wide) so the standing share is 0.52,
+    -- tp 52, d 9.36, the loss 9.36 / max(52, 100) = 0.0936 (stress 0.312) on return.
+    freshField(0.6)
+    drive(0, 50, 0, 40)
+    local fm = g_farmlandManager
+    fm.farmlandMapping = { [7] = 0, [8] = 1, [9] = 1 }
+    hour(0.50, 1)
+    T.ok("LG4 no owner: the parts are dropped", ForageLedger.get(sm, 7) == nil)
+    T.near("LG4 the sums are the area-weighted mean (tp 52)", sm.sumTp[7], 52, 1e-6)
+    T.near("LG4 and d 9.36", sm.sumD[7], 9.36, 1e-6)
+    fm.farmlandMapping = { [7] = 1, [8] = 1, [9] = 1 }
+    hour(0.50, 1)
+    T.near("LG4 owned again: the field shows the mean's stress 0.312", sm:getStress(7), 0.312, 1e-6)
+    fm.farmlandMapping = nil
+end)
+
+group("LG5 a cut on land sold since the last hour takes no part's loss (the check at the cut, #279)", function()
+    freshField(0.6)
+    drive(0, 50, 0, 40)
+    local fm = g_farmlandManager
+    fm.farmlandMapping = { [7] = 0, [8] = 1, [9] = 1 }
+    local k = drive(50, 100, 0, 40)      -- no hour has run: the parts are still there
+    T.ok("LG5 the parts are still there before the hour", ForageLedger.get(sm, 7) ~= nil)
+    T.near("LG5 the cut of the standing part on unowned land takes no loss", k, 1.0, 1e-9)
+    fm.farmlandMapping = nil
+end)
+
+group("HF heat and frost stay the field's on a cut of one part; a forced part saves", function()
+    freshField(0.6)
+    sm.heatStress[7] = 0.5
+    local k = drive(50, 100, 0, 40)
+    local want = math.max(1 - CAP, (1 - 0.6 * CAP) * (1 - 0.5 * CropStressModifier.HEAT_MAX_YIELD_LOSS))
+    T.near("HF the cut of the standing part: its drought 0.6 and the field's heat 0.5", k, want, 1e-6)
+    sm.heatStress[7] = nil
+    freshField(0.6)
+    sm.forced[7] = true
+    drive(0, 20, 0, 40)
+    local L = ForageLedger.get(sm, 7)
+    T.ok("HF the standing part keeps the field's forced flag", L ~= nil and L.cohorts[L.s0].forced == true and not L.cohorts[L.order[2]].forced)
+    local packed = ForageLedger.pack(sm, 7)
+    ForageLedger.clear(sm, 7)
+    T.ok("HF the pack installs again", ForageLedger.unpack(sm, 7, packed, FIELD7))
+    local R = ForageLedger.get(sm, 7)
+    T.ok("HF and the forced flag comes back on the standing part only", R ~= nil and R.cohorts[R.s0].forced == true and not R.cohorts[R.order[2]].forced)
+    T.near("HF the forced part is at the cap", stressOfPart(R.cohorts[R.s0]), 1.0, 1e-9)
+    sm.forced[7] = nil
 end)
 
 group("RS a re-sown field drops the ledger", function()

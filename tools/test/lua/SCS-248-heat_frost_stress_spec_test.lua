@@ -768,19 +768,24 @@ group("O restart and ownership", function()
     mod = ownedMod()
     tempHour(mod, field(1, 7), 1, DRY, 36)
     T.near("O3 NAMED: NPC land at wheat flowering in 36 C takes heat", heat(mod, 1) or -1, CropStressModifier.HEAT_STRESS_RATE or 0, 1e-12)
-    -- wheat's drought window is stages 5 to 7 (#251): dry ground at stage 6
+    -- Part D: the drought sums run on every field with a crop, and the published stress is
+    -- zero on land that is not owned (showsLoss). Sums of a dry window, set directly:
     mod = ownedMod()
-    tempHour(mod, field(1, 6), 1, DRY, 20)
-    T.near("O3 and takes no drought stress on dry ground in the drought window", mod:getStress(1), 0, 1e-12)
+    mod.sumTp[1], mod.sumD[1] = 100, 50
+    mod:refreshStress(1)
+    T.near("O3 and takes no published drought stress from the sums on land that is not owned", mod:getStress(1), 0, 1e-12)
+    T.near("O3 and the harvest reads no drought either", mod:getTakenDroughtStress(1), 0, 1e-12)
     owner[1] = true
     mod = ownedMod()
-    tempHour(mod, field(1, 6), 1, DRY, 20)
-    T.ok("O3 control: the same dry hour on owned land takes drought", mod:getStress(1) > 0, "drought " .. tostring(mod:getStress(1)))
+    mod.sumTp[1], mod.sumD[1] = 100, 50
+    mod:refreshStress(1)
+    T.ok("O3 control: the same sums on owned land take drought", mod:getStress(1) > 0, "drought " .. tostring(mod:getStress(1)))
 
-    -- O4: land that is not owned clears a held drought value but keeps heat and frost
+    -- O4: land that is not owned publishes no drought value but keeps heat and frost
     owner[1] = false
     mod = ownedMod()
     mod.fieldStress[1], mod.heatStress[1], mod.frostStress[1] = 0.4, 0.2, 0.3
+    mod:refreshStress(1)
     mod:processFieldStress(field(1, 7), 1, WET, 1)
     T.near("O4 a held drought value on land that is not owned is cleared", mod:getStress(1), 0, 1e-12)
     T.near("O4 heat is kept", heat(mod, 1) or -1, 0.2, 1e-12)

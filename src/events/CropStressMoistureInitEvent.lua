@@ -19,8 +19,10 @@
 --   rootDeep   : Bool     (SCS-274: the crop draws the lower layer)
 --   heat/frost : Float32  (#248, after the part B values above)
 --   evapDepl   : Float32  (SCS-274: surface-layer depletion De, mm; -1 = none;
---                          last in the row, after heat/frost. No version byte:
---                          client and server run the same mod files)
+--                          after heat/frost)
+--   waterShort : Bool     (#276: the host's last hour fell short, WaterBalance.isShort;
+--                          last in the row. No version byte: client and server
+--                          run the same mod files)
 -- ============================================================
 
 local function csLog(msg)
@@ -97,7 +99,8 @@ function CropStressMoistureInitEvent:writeStream(streamId, connection)
         -- #248: heat and frost ride the same row, after the part B values.
         streamWriteFloat32(streamId, (self.heatStress  and self.heatStress[fid])  or 0.0)
         streamWriteFloat32(streamId, (self.frostStress and self.frostStress[fid]) or 0.0)
-        streamWriteFloat32(streamId, toWire(entry.evapDepl))   -- SCS-274: De, last in the row
+        streamWriteFloat32(streamId, toWire(entry.evapDepl))   -- SCS-274: De
+        streamWriteBool(streamId, WaterBalance.isShort(entry.lastTp, entry.lastTa))   -- #276, last
     end
 end
 
@@ -118,8 +121,10 @@ function CropStressMoistureInitEvent:readStream(streamId, connection)
         local heat     = streamReadFloat32(streamId)
         local frost    = streamReadFloat32(streamId)
         local de       = fromWire(streamReadFloat32(streamId))
+        local short    = streamReadBool(streamId)
         self.fieldData[fid]   = { moisture = moisture, lowerMm = lowerMm, lastKs = ks,
-                                  stressPoint = point, rootDeep = deep == true, evapDepl = de }
+                                  stressPoint = point, rootDeep = deep == true, evapDepl = de,
+                                  waterShort = short == true }
         self.fieldStress[fid] = stress
         self.heatStress[fid]  = heat
         self.frostStress[fid] = frost
@@ -138,6 +143,7 @@ function CropStressMoistureInitEvent.applyFieldWater(target, row)
     target.stressPoint = row.stressPoint
     target.rootDeep    = row.rootDeep == true
     target.evapDepl    = row.evapDepl
+    target.waterShort  = row.waterShort == true   -- #276: the client's Warning reads it
 end
 
 function CropStressMoistureInitEvent:run(connection)

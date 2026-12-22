@@ -137,12 +137,25 @@ mission.missionDynamicInfo = mission.missionDynamicInfo or { isMultiplayer = fal
 g_settingsHub = nil
 
 local LOW, HIGH = 0.15, 0.70    -- LOW is under every crop's critical moisture, HIGH over every one
+-- Part D: the hour reads part B's Tp and Ta of the tick. A dry field (LOW) gets
+-- 0.5 of its 1 mm of potential transpiration, a wet one (HIGH) all of it.
 local function hour(m, moisture)
     quiet(function() mgr.soilSystem:setMoisture(7, moisture) end)
+    local d = mgr.soilSystem.fieldData[7]
+    d.lastTp, d.lastTa = 1.0, (moisture < 0.5) and 0.5 or 1.0
     quiet(function() m:hourlyUpdate(1) end)
 end
 local function hours(m, n, moisture) for _ = 1, n do hour(m, moisture) end end
 local function S(m) return m.fieldStress[7] or 0 end
+-- Part D: one dry hour of maize (Ky_w 1.0): 0.5 mm of 1 mm short, over the 100 mm floor, is a
+-- loss of 0.005; the published stress is that over the cap.
+local HOUR_MAIZE = 0.5 / 100 / 0.30
+-- Part D: a stress "seeded" by hand is a sum, because the hour computes the stress from them
+-- (a number written to fieldStress alone is overwritten by the next window hour).
+local function seed(m, stress)
+    m.sumTp[7], m.sumD[7] = 0, stress * m:getMaxYieldLoss() * 100
+    m.fieldStress[7] = stress
+end
 -- the remembered growth state of field 7, read only (nil when the modifier keeps none)
 local function rem(m) return m.lastGrowthState ~= nil and m.lastGrowthState[7] or nil end
 local function fresh()
@@ -172,9 +185,10 @@ group("A maize: the harvest keeps the stress, the sowing clears it", function()
     local m = mgr.stressModifier
     sow(MAIZE, 4); hours(m, 10, LOW)
     sow(MAIZE, 5); hours(m, 10, LOW)
-    -- maize stages 4 and 5 are its window: 0.006 * (0.40 - 0.15) / 0.40, over 0.75 = 0.005 an hour
+    -- maize stages 4 and 5 are its window: Ky 1.0 x 0.5 mm short of 1 mm an hour, over the
+    -- 100 mm floor, is a loss of 0.005 an hour, a stress of 0.005 / 0.30 (the cap)
     local s = S(m)
-    T.near("A stress built while growing: 20 dry hours at 0.005", s, 0.10, 1e-9)
+    T.near("A stress built while growing: 20 dry hours at 0.005 of loss", s, 20 * HOUR_MAIZE, 1e-9)
     sow(MAIZE, 6); hour(m, LOW)
     sow(MAIZE, 7); hour(m, LOW)
     T.eq("A the ripe states 6 and 7 (outside the window) add nothing and clear nothing", S(m), s)
@@ -193,7 +207,7 @@ group("A maize: the harvest keeps the stress, the sowing clears it", function()
     T.eq("A the same crop sown again (state 1): stress 0", S(m), 0)
     T.eq("A the cutter yields in full once the stress is 0", cut(), 10)
     sow(MAIZE, 4); hour(m, LOW)
-    T.near("A the new season accrues from 0", S(m), 0.005, 1e-9)
+    T.near("A the new season accrues from 0", S(m), HOUR_MAIZE, 1e-9)
 end)
 
 -- B. Grass cut, then the regrowth.
@@ -212,7 +226,7 @@ group("B grass: cut then regrowth", function()
     sow(GRASS, 2); hour(m, HIGH)
     T.eq("B regrowth to greenSmall 2, a lower state than the cut: stress 0", S(m), 0)
     hour(m, LOW)
-    T.ok("B and it accrues again from there, not reset every hour", S(m) > 0 and S(m) < 0.003, tostring(S(m)))
+    T.ok("B and it accrues again from there, not reset every hour", S(m) > 0 and S(m) < 0.03, tostring(S(m)))
 end)
 
 -- C. Grass cut and rolled, then the regrowth.
@@ -298,7 +312,7 @@ group("G withered then sown", function()
     sow(MAIZE, 4); hours(m, 10, LOW)
     sow(MAIZE, 5); hours(m, 10, LOW)
     local s = S(m)
-    T.near("G maize stress built", s, 0.10, 1e-9)
+    T.near("G maize stress built", s, 20 * HOUR_MAIZE, 1e-9)
     sow(MAIZE, 8); hour(m, LOW)
     T.eq("G the maize dies (witheredState 8, a rise): stress kept", S(m), s)
     hours(m, 3, LOW)
@@ -348,8 +362,8 @@ group("I crop change", function()
     T.ok("I the stubble keeps it", S(m) > 0.05, tostring(S(m)))
     sow(WHEAT, 1); hour(m, LOW)
     T.eq("I1 wheat sown on the maize stubble: stress 0", S(m), 0)
-    -- wheat window 5 to 7 (#251): 0.003 * (0.35 - 0.15) / 0.35, over 0.75, = 0.0022857 an hour
-    local per = 0.003 * (0.20 / 0.35) / 0.75
+    -- wheat window 5 to 7 (#251): Ky_w 0.55, 0.5 mm short of 1 mm an hour
+    local per = HOUR_MAIZE * CropStressModifier.getCropWindow("wheat").ky
     sow(WHEAT, 5)
     local last = 0
     for i = 1, 6 do
@@ -383,7 +397,7 @@ group("J bare ground", function()
     sow(MAIZE, 1); hour(m, LOW)
     T.eq("J1 a crop sown after bare ground starts from 0", S(m), 0)
     sow(MAIZE, 4); hour(m, LOW)
-    T.near("J1 and accrues from 0", S(m), 0.005, 1e-9)
+    T.near("J1 and accrues from 0", S(m), HOUR_MAIZE, 1e-9)
 
     -- The behavioural version: a stress SEEDED after the bare ground (J2) is not cleared
     -- by the old stubble's remembered state.
@@ -391,7 +405,7 @@ group("J bare ground", function()
     sow(MAIZE, 5); hours(b, 4, LOW)
     sow(MAIZE, 10); hour(b, LOW)
     sow(0, 0); hour(b, LOW)
-    b.fieldStress[7] = 0.30                       -- SEED
+    seed(b, 0.30)                                 -- SEED
     sow(MAIZE, 1); hour(b, HIGH)
     T.eq("J2 stress seeded after bare ground survives the next crop's state 1 (nothing remembered)", S(b), 0.30)
 end)
@@ -412,7 +426,7 @@ group("K resetStress clears the remembered state too", function()
     sow(MAIZE, 5); hours(b, 4, LOW)
     sow(MAIZE, 10); hour(b, LOW)
     b:resetStress(7)
-    b.fieldStress[7] = 0.30                       -- SEED
+    seed(b, 0.30)                                 -- SEED
     sow(MAIZE, 4); hour(b, HIGH)
     T.eq("K2 stress seeded after resetStress survives a lower state (the stubble is forgotten)", S(b), 0.30)
 end)

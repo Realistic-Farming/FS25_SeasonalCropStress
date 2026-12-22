@@ -58,7 +58,7 @@
   M52  the restart reset leaves heat and frost                    a new crop sown on the stubble keeps the last crop's heat and frost
   M53  the ownership gate returns before the crop tracking        NPC land never clears heat and frost (R-99)
   M54  the harvest keep takes drought on land that is not owned   the screen and the harvest disagree on NPC land
-  M55  drought accrues on land that is not owned                  the gate is dropped
+  M55  drought is published on land that is not owned                  the gate is dropped
   M56  a held drought value on unowned land is not cleared        a sold field keeps its drought
   M57  a field that is not owned loses heat and frost with drought  land sold clears the wrong values
 
@@ -108,7 +108,7 @@ FILES = {
 # (id, what it does, file key, [(needle, replacement, exact count), ...])
 MUTATIONS = [
     ('M1', 'heat wet factor inverted', 'CM',
-     [('moisture > window.criticalMoisture then\n                rate = rate * CropStressModifier.HEAT_WET_FACTOR', 'moisture < window.criticalMoisture then\n                rate = rate * CropStressModifier.HEAT_WET_FACTOR', 1)]),
+     [('moisture > wetLine then', 'moisture < wetLine then', 1)]),
     ('M2', 'heat ignores the flowering span', 'CM',
      [('local heatSpan = spans.heat and GrowthStageSpans.find(spans.heat, growthState) or nil', 'local heatSpan = spans.heat and spans.heat[1] or nil', 1)]),
     ('M3', 'frost needs no run of cold hours', 'CM',
@@ -120,11 +120,11 @@ MUTATIONS = [
     ('M6', 'catch-up tick keeps the cold run', 'CM',
      [('local run = skipped and 1 or ((self.frostHours[fieldId] or 0) + 1)', 'local run = (self.frostHours[fieldId] or 0) + 1', 1)]),
     ('M7', 'keep factor adds the losses', 'CM',
-     [('    local keep = (1.0 - self:getTakenDroughtStress(fieldId) * maxLoss)\n        * (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS)\n        * (1.0 - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS)\n', '    local keep = 1.0 - self:getStress(fieldId) * maxLoss\n        - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS\n        - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS\n', 1)]),
+     [('    local keep = (1.0 - (droughtStress or self:getTakenDroughtStress(fieldId)) * maxLoss)\n        * (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS)\n        * (1.0 - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS)\n', '    local keep = 1.0 - (droughtStress or self:getTakenDroughtStress(fieldId)) * maxLoss\n        - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS\n        - self:getFrostStress(fieldId) * CropStressModifier.FROST_MAX_YIELD_LOSS\n', 1)]),
     ('M8', 'harvest hook still skips a field with no drought stress', 'CM',
-     [('if stress <= 0.01 and heat <= 0.01 and frost <= 0.01 then', 'if stress <= 0.01 then', 1)]),
+     [('if loss <= CropStressModifier.LOSS_CUT_MIN and heat <= 0.01 and frost <= 0.01 then', 'if loss <= CropStressModifier.LOSS_CUT_MIN then', 1)]),
     ('M9', 'harvest hook applies drought only', 'CM',
-     [('local keepFactor = stressModifier:getYieldKeepFactor(fieldId)', 'local keepFactor = 1.0 - (stress * stressModifier:getMaxYieldLoss())', 1)]),
+     [('local keepFactor = stressModifier:getYieldKeepFactor(fieldId, partStress)', 'local keepFactor = 1.0 - (stress * stressModifier:getMaxYieldLoss())', 1)]),
     ('M10', 'getMeasuredTemp ignores the placeholder flag', 'WI',
      [('    if self.currentTempDefaulted == true then return nil end\n', '', 1)]),
     ('M11', 'the 15.0 fallback is not flagged', 'WI',
@@ -136,7 +136,7 @@ MUTATIONS = [
     ('M14', 'an hour with no reading keeps the cold run', 'CM',
      [('    if type(tempC) ~= "number" or tempC ~= tempC then\n        self.frostHours[fieldId] = nil\n        return', '    if type(tempC) ~= "number" or tempC ~= tempC then\n        return', 1)]),
     ('M15', 'a crop change keeps heat and frost', 'CM',
-     [('        self.fieldStress[fieldId] = 0\n        self:_resetTemperatureStress(fieldId)\n', '        self.fieldStress[fieldId] = 0\n', 1)]),
+     [('        local prevStress = self.fieldStress[fieldId] or 0\n        self:clearDrought(fieldId)\n        self:_resetTemperatureStress(fieldId)\n', '        local prevStress = self.fieldStress[fieldId] or 0\n        self:clearDrought(fieldId)\n', 1)]),
     ('M16', 'career XML does not write heat', 'SLH',
      [('                if heat  > 0 then setFloat(key .. "#heatStress",  heat)  end\n', '', 1)]),
     ('M17', 'an old save keeps a stale heat value', 'SLH',
@@ -148,7 +148,7 @@ MUTATIONS = [
     ('M20', 'resolveAll keeps a partial list', 'GSS',
      [('        if a == nil then return nil end\n', '        if a == nil then break end\n', 1)]),
     ('M21', "initialize keeps the old map's spans", 'CM',
-     [('    CropStressModifier._tempSpanCache = {}\nend\n', 'end\n', 1)]),
+     [('    CropStressModifier._tempSpanCache = {}\n    -- The mower', '    -- The mower', 1)]),
     ('M22', 'aliases ignored for the stage table', 'CM',
      [('    return stages[key] or stages[CropStressModifier.CROP_WINDOW_ALIASES[key] or ""]', '    return stages[key]', 1)]),
     ('M23', 'heat is a step at onset for every group', 'CM',
@@ -160,7 +160,7 @@ MUTATIONS = [
     ('M26', 'getStress folds in heat', 'CM',
      [('function CropStressModifier:getStress(fieldId)\n    return self.fieldStress[fieldId] or 0.0\n', 'function CropStressModifier:getStress(fieldId)\n    return (self.fieldStress[fieldId] or 0.0) + ((self.heatStress and self.heatStress[fieldId]) or 0)\n', 1)]),
     ('M27', 'manager getYieldKeepFactor stays drought only', 'CSM',
-     [('    return sm:getYieldKeepFactor(fieldId)\nend', '    return 1.0 - sm:getStress(fieldId) * sm:getMaxYieldLoss()\nend', 1)]),
+     [('    return sm:getYieldKeepFactor(fieldId, droughtStress)\nend', '    return 1.0 - sm:getStress(fieldId) * sm:getMaxYieldLoss()\nend', 1)]),
     ('M28', 'manager getHeatStress ignores the switch', 'CSM',
      [('function CropStressManager:getHeatStress(fieldId)\n    if self:isSwitchedOff() then return nil end\n', 'function CropStressManager:getHeatStress(fieldId)\n', 1)]),
     ('M29', 'maize heat span is greenBig', 'CM',
@@ -168,9 +168,9 @@ MUTATIONS = [
     ('M30', 'barley heat on greenBig too (coarse state)', 'CM',
      [('covers jointing and boot, so it gets no flowering heat.\n        heat = { first = "greenBig2",', 'covers jointing and boot, so it gets no flowering heat.\n        heat = { first = "greenBig",', 1)]),
     ('M31', 'harvest hook applies drought twice', 'CM',
-     [('local keepFactor = stressModifier:getYieldKeepFactor(fieldId)', 'local keepFactor = stressModifier:getYieldKeepFactor(fieldId) * (1.0 - stress * stressModifier:getMaxYieldLoss())', 1)]),
+     [('local keepFactor = stressModifier:getYieldKeepFactor(fieldId, partStress)', 'local keepFactor = stressModifier:getYieldKeepFactor(fieldId, partStress) * (1.0 - stress * stressModifier:getMaxYieldLoss())', 1)]),
     ('M32', 'harvest skip ignores frost', 'CM',
-     [('if stress <= 0.01 and heat <= 0.01 and frost <= 0.01 then', 'if stress <= 0.01 and heat <= 0.01 then', 1)]),
+     [('if loss <= CropStressModifier.LOSS_CUT_MIN and heat <= 0.01 and frost <= 0.01 then', 'if loss <= CropStressModifier.LOSS_CUT_MIN and heat <= 0.01 then', 1)]),
     ('M33', 'frost cap removed', 'CM',
      [('self.frostStress[fieldId] = math.min(1.0, (self.frostStress[fieldId] or 0) + add)', 'self.frostStress[fieldId] = (self.frostStress[fieldId] or 0) + add', 1)]),
     ('M34', 'a RealisticWeather reading is marked as a placeholder', 'WI',
@@ -212,15 +212,15 @@ MUTATIONS = [
     ('M52', 'the restart reset leaves heat and frost', 'CM',
      [('        -- Heat and frost belong to the crop that was cut, like drought: the same reset.\n        self:_resetTemperatureStress(fieldId)\n', '', 1)]),
     ('M53', 'the ownership gate returns before the crop tracking', 'CM',
-     [('            owned = false\n            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end\n', '            owned = false\n            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end\n            return\n', 1)]),
+     [('    local debug = self.manager ~= nil and self.manager.debugMode\n    if fruitTypeIndex == 0 then\n', '    if not self:showsLoss(fieldId) then return end\n    local debug = self.manager ~= nil and self.manager.debugMode\n    if fruitTypeIndex == 0 then\n', 1)]),
     ('M54', 'the harvest keep takes drought on land that is not owned', 'CM',
-     [('       and not mgr.isFarmlandPlayerOwned(fieldId) then\n        return 0.0\n', '       and false then\n        return 0.0\n', 1)]),
-    ('M55', 'drought accrues on land that is not owned', 'CM',
-     [('    if not owned then return end\n', '', 1)]),
+     [('    if not self:showsLoss(fieldId) then\n        return 0.0\n    end\n', '', 1)]),
+    ('M55', 'drought is published on land that is not owned', 'CM',
+     [('    if not self:showsLoss(fieldId) then\n        self.fieldStress[fieldId] = 0\n        return\n    end\n', '', 1)]),
     ('M56', 'a held drought value on unowned land is not cleared', 'CM',
-     [('            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end\n        end\n    end\n', '        end\n    end\n', 1)]),
+     [('    if not self:showsLoss(fieldId) then\n        self.fieldStress[fieldId] = 0\n        return\n    end\n', '    if not self:showsLoss(fieldId) then\n        return\n    end\n', 1)]),
     ('M57', 'a field that is not owned loses heat and frost with drought', 'CM',
-     [('            if (self.fieldStress[fieldId] or 0) ~= 0 then self.fieldStress[fieldId] = 0 end\n        end\n    end\n', '            if (self.fieldStress[fieldId] or 0) ~= 0 then self:resetStress(fieldId) end\n        end\n    end\n', 1)]),
+     [('    if not self:showsLoss(fieldId) then\n        self.fieldStress[fieldId] = 0\n        return\n    end\n', '    if not self:showsLoss(fieldId) then\n        self.fieldStress[fieldId] = 0\n        self:_resetTemperatureStress(fieldId)\n        return\n    end\n', 1)]),
 ]
 
 

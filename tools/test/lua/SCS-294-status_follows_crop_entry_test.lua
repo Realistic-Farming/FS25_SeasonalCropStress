@@ -66,8 +66,8 @@ function FieldState:update(x, z)
     else self.isValid, self.fruitTypeIndex, self.growthState = true, g.fti, g.gs end
 end
 
-local POTATO, WHEAT = 5, 6
-local FRUITS = { [POTATO] = { name = "POTATO" }, [WHEAT] = { name = "WHEAT" } }
+local POTATO, WHEAT, RICE = 5, 6, 7
+local FRUITS = { [POTATO] = { name = "POTATO" }, [WHEAT] = { name = "WHEAT" }, [RICE] = { name = "RICE" } }
 g_fruitTypeManager = { getFruitTypeByIndex = function(_, i) return FRUITS[i] end }
 
 local FIELD7 = { farmland = { id = 7 }, posX = 100, posZ = 100 }
@@ -101,12 +101,27 @@ local function name(c)
     return "other"
 end
 
+-- Part D (#276): the rule is the transpiration shortfall (Tp above Ta), not a moisture
+-- threshold. The bench stands in for part B's last hour: below the old potato threshold
+-- (0.55; wheat 0.35) the crop's uptake falls short of its potential, at or above it does not.
+local function setWater(fieldId, moisture)
+    mgr.soilSystem:setMoisture(fieldId, moisture)
+    local d = mgr.soilSystem.fieldData[fieldId]
+    if d ~= nil then
+        d.lastTp = 5.0
+        local f = fieldId == 7 and FIELD7 or FIELD8
+        local g = GROUND[key(f.posX, f.posZ)]
+        local thr = (g ~= nil and g.fti == WHEAT) and 0.35 or 0.55   -- the old per-crop thresholds
+        d.lastTa = (type(moisture) == "number" and moisture < thr) and 3.0 or 5.0
+    end
+end
+
 --- Set field 7's ground and moisture; field 8 holds the same crop at the same moisture
 --- only when asked (the blocks and the counts).
 local function put(fieldId, fti, gs, moisture)
     local f = fieldId == 7 and FIELD7 or FIELD8
     setGround(f.posX, f.posZ, fti, gs)
-    quiet(function() mgr.soilSystem:setMoisture(fieldId, moisture) end)
+    quiet(function() setWater(fieldId, moisture) end)
 end
 
 -- The one manager call every screen makes. On a build without it the rows fail, they do not crash.
@@ -259,8 +274,14 @@ group("C control rows keep the soil band", function()
     expectAll("C8 potato in its window at 0.30: Warning (already the soil band):", readers(7), "warning", "yellow")
     put(7, POTATO, 4, 0.55)
     expectAll("C9 potato in its window at exactly 0.55 (the rule is below): ", readers(7), "healthy", "green")
+    -- Part D: rice has a window and no Ky, so it takes no loss, also with a short hour.
+    put(7, RICE, 4, 0.48)
+    local d = mgr.soilSystem.fieldData[7]
+    T.ok("C11 [reached] rice is in its window and its last hour fell short",
+        CropStressModifier.isInCriticalWindow("RICE", 4) == true and d.lastTp > d.lastTa)
+    expectAll("C11 rice in its window with a short hour (no Ky):", readers(7), "healthy", "green")
     GROUND[key(FIELD7.posX, FIELD7.posZ)] = nil
-    quiet(function() mgr.soilSystem:setMoisture(7, 0.48) end)
+    quiet(function() setWater(7, 0.48) end)
     expectAll("C10 a field whose crop cannot be read:", readers(7), "healthy", "green")
 end)
 
@@ -294,7 +315,7 @@ group("E the stress path's gates", function()
     -- land no farm owns (#263: no stress builds there)
     g_farmlandManager.farmlandMapping = { [7] = 0, [8] = 1 }
     T.eq("E8 land no farm owns: not stressing (the stress path skips it)", isStressing(7, 0.48), false)
-    quiet(function() mgr.stressModifier.fieldStress[7] = 0 end)
+    quiet(function() mgr.stressModifier.fieldStress[7] = 0; mgr.stressModifier.sumTp[7] = nil; mgr.stressModifier.sumD[7] = nil end)
     quiet(function() mgr.stressModifier:processFieldStress(FIELD7, 7, 0.48, 1) end)
     T.eq("E9 land no farm owns: the stress path really adds nothing there", mgr.stressModifier.fieldStress[7], 0)
     g_farmlandManager.farmlandMapping = nil
@@ -314,7 +335,7 @@ group("F the helper and the stress path agree", function()
         for gs = 0, 9 do
             for _, m in ipairs({ 0.05, 0.20, 0.25, 0.30, 0.349, 0.35, 0.39, 0.40, 0.48, 0.549, 0.55, 0.70, 1.0 }) do
                 put(7, c[1], gs, m)
-                quiet(function() mgr.stressModifier.fieldStress[7] = 0 end)
+                quiet(function() mgr.stressModifier.fieldStress[7] = 0; mgr.stressModifier.sumTp[7] = nil; mgr.stressModifier.sumD[7] = nil end)
                 quiet(function() mgr.stressModifier.lastFruitTypeIndex[7] = nil; mgr.stressModifier.lastGrowthState[7] = nil end)
                 quiet(function() mgr.stressModifier:processFieldStress(FIELD7, 7, m, 1) end)
                 local building = (mgr.stressModifier.fieldStress[7] or 0) > 0

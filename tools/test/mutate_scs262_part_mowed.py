@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """#262 part-mowed field: each part keeps its own drought stress: does the bar catch the wrong fixes?
 
-25 mutants, each a plausible wrong version, and each must send SCS-262-part_mowed_field_entry_test.lua RED:
+35 mutants, each a plausible wrong version, and each must send SCS-262-part_mowed_field_entry_test.lua RED:
 
   M1  no ledger (the mower hook alone)                            order (ii), whole-field display, regrowth charges
   M2  charge the centre cell's own cohort always (no prior)       PM16, PM22
@@ -87,19 +87,19 @@ MUTATIONS = [
     ('M8', 'the open cohort from the hourly read (no live read)', 'FL',
      [('        if fti ~= nil and fti == L.fti and ForageLedger.isCut(fti, gs) then open = id\n        elseif fti ~= nil then c.opened = false end\n', '        open = id\n', 1)]),
     ('M9', 'a reset in one part resets every part', 'FL',
-     [('                if c.lgs ~= nil and ForageLedger.isCut(L.fti, c.lgs) and gs < c.lgs then\n                    c.stress = 0\n', '                if c.lgs ~= nil and ForageLedger.isCut(L.fti, c.lgs) and gs < c.lgs then\n                    for _, o in pairs(L.cohorts) do o.stress = 0 end\n', 1)]),
+     [('                if c.lgs ~= nil and ForageLedger.isCut(L.fti, c.lgs) and gs < c.lgs then\n                    resetSums(c)\n', '                if c.lgs ~= nil and ForageLedger.isCut(L.fti, c.lgs) and gs < c.lgs then\n                    for _, o in pairs(L.cohorts) do resetSums(o) end\n', 1)]),
     ('M10', 'the ledger runs on clients', 'FL',
      [('function ForageLedger.isLive()\n    if g_server == nil then return false end\n', 'function ForageLedger.isLive()\n', 1)]),
     ('M11', 'a regrown part that is cut again reopens (no closed flag)', 'FL',
      [('    if id == nil or id == L.s0 or not L.cohorts[id].opened then return nil end\n', '    if id == nil or id == L.s0 then return nil end\n', 1)]),
     ('M12', 'the ledger is not installed by the restore barrier', 'SLH',
      [('                        ForageLedger.unpack(stressModifier, fieldId, f.forageLedger, fieldObj)\n', '', 1)]),
-    ('M13', 'csForceStress keeps the ledger', 'MGR',
-     [('    if ForageLedger ~= nil then ForageLedger.clear(self.stressModifier, fieldId) end\n', '', 1)]),
+    ('M13', 'csForceStress keeps the ledger', 'CSM',
+     [('    if ForageLedger ~= nil then ForageLedger.clear(self, fieldId) end\n    self.forced[fieldId] = true', '    self.forced[fieldId] = true', 1)]),
     ('M14', "S0's last state read after the cut", 'FL',
      [('        L = startSplit(sm, fieldId, field, cell.fti, cell.gs, poly)\n', '        L = startSplit(sm, fieldId, field, cell.fti, gsAfter, poly)\n', 1)]),
     ('M15', 'the cutter does not charge the part', 'CSM',
-     [('            if part ~= nil then stress = part end\n', '', 1)]),
+     [('            if partStress ~= nil and forage.charge.fieldId == fieldId then stress = partStress else partStress = nil end\n', '            partStress = nil\n', 1)]),
     ('M16', 'a prior falls back to S0 when it was cleared', 'FL',
      [('        else id = entry ~= nil and (entry.p or entry.c) or L.s0 end\n', '        else id = entry ~= nil and entry.p or L.s0 end\n', 1)]),
     ('M17', "a ledger starts whatever the kept field's crop", 'FL',
@@ -119,7 +119,27 @@ MUTATIONS = [
     ('M24', 'only a cut label point counts, not a regrowing one', 'FL',
      [('    return fti == fruit and not ForageLedger.isReady(fti, gs)\n', '    return fti == fruit and ForageLedger.isCut(fti, gs)\n', 1)]),
     ('M25', 'the parts of a field on land with no owning farm are kept', 'CSM',
-     [('and not self:isLandOwned(field, fieldId) then\n', 'and false then\n', 1)]),
+     [('and not self:showsLoss(fieldId) then\n                ForageLedger.dropToField', 'and false then\n                ForageLedger.dropToField', 1)]),
+    ('M26', 'a regrowth does not reset the sums of its part', 'FL',
+     [('local function resetSums(c)\n    c.tp, c.d, c.forced = 0, 0, nil\nend', 'local function resetSums(c)\nend', 1)]),
+    ('M27', "the field's shortfall is not added to a part's sums", 'FL',
+     [('                        c.d = c.d + dAdd\n', '', 1)]),
+    ('M28', "S0 starts the split with no sums (not the field's)", 'FL',
+     [('{ tp = sm.sumTp[fieldId], d = sm.sumD[fieldId], forced = sm.forced[fieldId] }', 'nil', 1)]),
+    ('M29', "a cut is charged the field's drought, not the part's (the keep factor)", 'CSM',
+     [('    local keep = mgr:getYieldKeepFactor(fieldId, partStress)', '    local keep = mgr:getYieldKeepFactor(fieldId)', 1)]),
+    ('M30', "the shown value ignores the parts (the field's own sums)", 'CSM',
+     [('    if ForageLedger ~= nil and ForageLedger.get(self, fieldId) ~= nil and ForageLedger.isLive() then\n        self.fieldStress[fieldId] = ForageLedger.published', '    if false then\n        self.fieldStress[fieldId] = ForageLedger.published', 1)]),
+    ('M31', 'the dropped parts leave no sums behind', 'FL',
+     [('    if w > 0 then\n        sm.sumTp[fieldId], sm.sumD[fieldId] = tp / w, d / w\n    end', '    sm.sumTp[fieldId], sm.sumD[fieldId] = nil, nil', 1)]),
+    ('M32', "the part's saved forced flag is lost", 'FL',
+     [('forced = fc == "1" or nil,', 'forced = nil,', 1)]),
+    ('M34', "no land check at the cut (a part's charge on land sold since the last hour)", 'CSM',
+     [('    if mgr.isFarmlandPlayerOwned ~= nil\n       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil\n       and not mgr.isFarmlandPlayerOwned(fieldId) then\n        return 1, "mission or NPC land, no loss", fieldId\n', '    if false then\n        return 1, "mission or NPC land, no loss", fieldId\n', 1)]),
+    ('M33', "a part's heat and frost are lost on its cut (drought only)", 'CSM',
+     [('        * (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS)', '        * (droughtStress ~= nil and 1.0 or (1.0 - self:getHeatStress(fieldId) * CropStressModifier.HEAT_MAX_YIELD_LOSS))', 1)]),
+    ('M35', "merged parts keep the newer standing part's sums, not the older part's", 'FL',
+     [('                        cKeep.tp, cKeep.d, cKeep.forced = a.tp, a.d, forced\n', '                        cKeep.tp, cKeep.d, cKeep.forced = cKeep.tp, cKeep.d, forced\n', 1)]),
 ]
 
 
