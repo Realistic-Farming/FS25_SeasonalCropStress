@@ -108,14 +108,21 @@ local function getCropName(fruitTypeIndex)
     return "-"
 end
 
-local function moistureColor(m)
-    if m >= 0.40 then return COLOR_HEALTHY end
+-- #294: `stressing` is true when the mod is putting drought stress on the field now
+-- (CropStressManager:isFieldStressing). It lifts Healthy to Warning and nothing else:
+-- Critical stays the soil band.
+local function isStressing(mgr, fieldId, moisture)
+    return type(mgr.isFieldStressing) == "function" and mgr:isFieldStressing(fieldId, moisture) == true
+end
+
+local function moistureColor(m, stressing)
+    if m >= 0.40 and stressing ~= true then return COLOR_HEALTHY end
     if m >= 0.25 then return COLOR_WARNING end
     return COLOR_CRITICAL
 end
 
-local function moistureStatus(m)
-    if m >= 0.40 then return tr("cs_pda_status_healthy", "Healthy"), COLOR_HEALTHY end
+local function moistureStatus(m, stressing)
+    if m >= 0.40 and stressing ~= true then return tr("cs_pda_status_healthy", "Healthy"), COLOR_HEALTHY end
     if m >= 0.25 then return tr("cs_pda_status_warning", "Warning"), COLOR_WARNING end
     return tr("cs_pda_status_critical", "Critical"), COLOR_CRITICAL
 end
@@ -176,9 +183,9 @@ function CsRfPdaGuest.computeGlanceStats()
             local m = entry.moisture
             withReading = withReading + 1
             sumMoisture = sumMoisture + m
-            if m >= 0.40 then
+            if m >= 0.40 and not isStressing(mgr, fid, m) then
                 healthy = healthy + 1
-            elseif m >= 0.25 then
+            elseif m >= 0.25 then   -- #294: a field above 0.40 that takes stress counts here too
                 warning = warning + 1
             else
                 critical = critical + 1
@@ -582,6 +589,7 @@ function CsRfPdaGuest.buildFieldRows()
     local function buildOneRow(patchId, members, label)
         local minMoist = nil
         local maxStress = 0
+        local anyStressing = false    -- #294: any member takes drought stress now, at its own moisture
         local anyIrrigated = false
         local cropName = nil
         local cropMixed = false
@@ -592,6 +600,7 @@ function CsRfPdaGuest.buildFieldRows()
             if moisture ~= nil and (minMoist == nil or moisture < minMoist) then
                 minMoist = moisture
             end
+            if moisture ~= nil and isStressing(mgr, fid, moisture) then anyStressing = true end
             local stress = (not off and stressMod and stressMod.fieldStress and stressMod.fieldStress[fid]) or 0
             if type(mgr.getStress) == "function" then
                 local okS, sv = pcall(function() return mgr:getStress(fid) end)
@@ -619,7 +628,7 @@ function CsRfPdaGuest.buildFieldRows()
         -- status or colour, never 0.
         local statusText, statusColor = "", nil
         if minMoist ~= nil then
-            statusText, statusColor = moistureStatus(minMoist)
+            statusText, statusColor = moistureStatus(minMoist, anyStressing)
         end
         if cropUnread and (cropName == nil or cropName == "-") then
             cropName = CropStressModifier.UNREAD_CROP
@@ -638,7 +647,7 @@ function CsRfPdaGuest.buildFieldRows()
             fieldLabel = displayLabel,
             cropName = displayCrop,
             moistureText = minMoist ~= nil and string.format("%.0f%%", minMoist * 100) or "",
-            moistureColor = minMoist ~= nil and moistureColor(minMoist) or nil,
+            moistureColor = minMoist ~= nil and moistureColor(minMoist, anyStressing) or nil,
             stressText = string.format("%.0f%%", maxStress * 100),
             irrigatedText = anyIrrigated and yesText or noText,
             statusText = statusText,
@@ -1201,6 +1210,8 @@ function CsRfPdaGuest.onPaintConsultant(container)
     -- Recommendations. Each line is omitted rather than guessed when its source
     -- has nothing usable to say.
     local recs = {}
+    -- Part C: snow water, melt and frozen ground first.
+    recs[#recs + 1] = mgr ~= nil and mgr.getWinterStatusText ~= nil and mgr:getWinterStatusText() or nil
     if #top > 0 then
         local t1 = top[1]
         recs[#recs + 1] = string.format(
@@ -1429,13 +1440,41 @@ local function scheduleDaysTag(activeDays)
     return ""
 end
 
+--- Standing schedule of a system covering the patch, for a field whose pivot is idle.
+--- Reads the systems over every member field (not only the lead), the same set the
+--- PIVOT card draws from. An active system comes first, then the lowest id: the rate
+--- printed on the same line is the active system's, and the facade read takes the first
+--- active system too, so hours and rate come from one machine. The card is not the same
+--- on its first paint: with several pivots it seeds on the lowest id and follows the
+--- switcher, so it can show another pivot's hours until the player flips it.
+---@param members table patch member field ids
+---@return table|nil schedule the system's own schedule table (read only)
+local function coveringSchedule(mgr, members)
+    local cands = coveringSystemsForMembers(mgr, members)
+    for pass = 1, 2 do
+        for _, c in ipairs(cands) do
+            if (pass == 2 or c.isActive) and type(c.sys.schedule) == "table" then
+                return c.sys.schedule
+            end
+        end
+    end
+    return nil
+end
+
 --- Compact schedule + rate clause (coverage / schedule / rate stay distinct).
+---@param members table|nil patch member field ids (the lead field alone when nil)
 ---@return string
-local function buildScheduleRateClause(fieldId, covered)
+local function buildScheduleRateClause(fieldId, covered, members)
     local mgr = getMgr()
     local schedule = nil
     if mgr ~= nil and type(mgr.getIrrigationSchedule) == "function" then
         schedule = mgr:getIrrigationSchedule(fieldId)
+    end
+    -- The facade answers nil for an idle system (its read contract), but an idle pivot
+    -- with a standing window still has hours to show: read the covering system's own
+    -- schedule, over all the patch members, as the PIVOT card does.
+    if schedule == nil then
+        schedule = coveringSchedule(mgr, members or { fieldId })
     end
     local rate = 0
     if mgr ~= nil and type(mgr.getIrrigationRate) == "function" then
@@ -1477,8 +1516,8 @@ end
 
 --- Pack Status line: optional Alert + schedule/rate + Status. Never duplicate Alert on Next.
 ---@return string
-local function buildStatusLine(fieldId, covered, statusWord, alertHint, alertOnStatus)
-    local schedRate = buildScheduleRateClause(fieldId, covered)
+local function buildStatusLine(fieldId, covered, statusWord, alertHint, alertOnStatus, members)
+    local schedRate = buildScheduleRateClause(fieldId, covered, members)
     local statusJoin = string.format(
         tr("cs_rf_pda_status_join", "%s  -  Status: %s"),
         schedRate,
@@ -2336,6 +2375,7 @@ local function updateAgronomistCard(container, fieldId)
 
     -- Recommendations: same compose as the certified consultant read.
     local recs = {}
+    recs[#recs + 1] = mgr ~= nil and mgr.getWinterStatusText ~= nil and mgr:getWinterStatusText() or nil
     if #top > 0 then
         local t1 = top[1]
         recs[#recs + 1] = string.format(
@@ -2690,7 +2730,8 @@ local function updateDetailBand(container)
             covered,
             entry.statusText,
             alertHint,
-            alertOnStatus
+            alertOnStatus,
+            members
         ))
         if entry.statusColor and statusEl.setTextColor then
             statusEl:setTextColor(unpack(entry.statusColor))

@@ -4,7 +4,7 @@
 -- The DIRECT result of one Irrigate Now act, sent once on the same ready
 -- connection that delivered the request. The lower-case result family is
 -- success | partial | no_ground | dry_source | no_source | wrong_farm |
--- stale_confirmation | master_disabled | system_locked.
+-- stale_confirmation | master_disabled | system_locked | hour_used.
 --
 -- Wire format:
 --   systemId           : Int32

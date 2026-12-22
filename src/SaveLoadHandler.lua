@@ -368,6 +368,12 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
         setInt(root .. "#moistureRevision", soilSystem.moistureRevision or 1)
         -- SCS-273: the values above are millimetre-model values.
         setString(root .. "#waterModel", SaveLoadHandler.WATER_MODEL)
+        -- Part C: the map's snow pack and frost index.
+        local winter = self.manager.winterWater
+        if winter ~= nil then
+            setFloat(root .. "#snowWaterMm", winter.snowWaterMm)
+            setFloat(root .. "#frostIndex", winter.frostIndex)
+        end
         if soilSystem._lastSettledDay ~= nil then
             setInt(root .. "#lastSettledDay", soilSystem._lastSettledDay)
         end
@@ -413,6 +419,11 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
             setBool(  key .. "#isActive",  system.isActive or false)
             -- [BUILD 00:33] Auto/Manual; absent on load = Auto.
             setBool(  key .. "#manualMode", system.manualMode == true)
+            -- #296: the last game hour this system watered, so a reload cannot
+            -- repeat an Irrigate Now in the same game hour.
+            if system.lastWaterHourKey ~= nil then
+                setInt(key .. "#lastWaterHour", math.floor(system.lastWaterHourKey))
+            end
             local dayStrs = {}
             for _, v in ipairs(system.schedule.activeDays) do
                 table.insert(dayStrs, v and "1" or "0")
@@ -603,6 +614,8 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
 
     snap.moistureRevision = getInt(root .. "#moistureRevision", nil)
     snap.waterModel       = getString(root .. "#waterModel", nil)
+    snap.snowWaterMm      = getFloat(root .. "#snowWaterMm", nil)
+    snap.frostIndex       = getFloat(root .. "#frostIndex", nil)
     snap.lastSettledDay   = getInt(root .. "#lastSettledDay", nil)
     snap.saveGeneration   = getInt(root .. "#saveGeneration", nil)
     local pendingPacked = getString(root .. "#mapWaterPending", nil)
@@ -627,6 +640,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
             isActive   = getBool(key .. "#isActive", false),
             manualMode = getBool(key .. "#manualMode", false) == true,
             uniqueId   = getString(key .. "#uniqueId", nil),
+            lastWaterHour = getInt(key .. "#lastWaterHour", nil),
         }
         local daysStr = getString(key .. "#activeDays", nil)
         if daysStr ~= nil then
@@ -716,6 +730,10 @@ function SaveLoadHandler:buildStateTable()
         -- carried only once seeded (nil otherwise, mirroring the XML path).
         out.moistureRevision = soilSystem.moistureRevision or 1
         out.waterModel = SaveLoadHandler.WATER_MODEL   -- SCS-273
+        local winter = self.manager.winterWater         -- part C
+        if winter ~= nil then
+            out.snowWaterMm, out.frostIndex = winter.snowWaterMm, winter.frostIndex
+        end
         if soilSystem._lastSettledDay ~= nil then
             out.lastSettledDay = soilSystem._lastSettledDay
         end
@@ -753,6 +771,7 @@ function SaveLoadHandler:buildStateTable()
                 manualMode = system.manualMode == true,
                 activeDays = days,
                 uniqueId   = SaveLoadHandler.systemUniqueId(system),
+                lastWaterHour = system.lastWaterHourKey,
             }
             -- SCS-046: carry a fitted pivot's rain-key latch and dial.
             if system.rainKeyFitted == true then
@@ -826,6 +845,9 @@ function SaveLoadHandler:stageSnapshot(data, source)
                 end
                 -- [BUILD 00:33] Absent flag = AUTO (false).
                 system.manualMode = s.manualMode == true
+                if type(s.lastWaterHour) == "number" then
+                    system.lastWaterHourKey = s.lastWaterHour
+                end
                 if s.isActive and not system.isActive then
                     irrMgr:activateSystem(liveId)
                 end
@@ -1694,6 +1716,10 @@ function SaveLoadHandler:restoreMissionWater(ctx)
         end
     end
     local snap = (source ~= nil and self._staged ~= nil) and self._staged[source] or {}
+    -- Part C: the snow pack and frost index of the same surface as the field rows.
+    if self.manager.winterWater ~= nil then
+        self.manager.winterWater:restore(source ~= nil and self._staged ~= nil and self._staged[source] or nil)
+    end
     result.source = source
 
     -- RSF-F245/F247: clear the per-load record, restored values and carrier record.

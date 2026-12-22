@@ -1084,6 +1084,21 @@ function HUDOverlay:draw()
         renderOverlay(self.fillOverlay, px + panelW - ehW / 2, ehY, ehW, ehH)
     end
 
+    -- Part C: snow water and frozen ground, on a strip above the panel (also
+    -- with no field rows: it is the map's state).
+    local winterLines = self.manager ~= nil and type(self.manager.getWinterStatusLines) == "function"
+        and self.manager:getWinterStatusLines() or nil
+    if winterLines ~= nil then
+        local th = HUDOverlay.TEXT_SIZE * s
+        local lineH = th + pad * 0.5
+        setOverlayColor(self.fillOverlay, 0, 0, 0, 0.6)
+        renderOverlay(self.fillOverlay, px, py + panelH, panelW, #winterLines * lineH + pad * 0.5)
+        setTextColor(unpack(HUDOverlay.COLOR_HEADER_TEXT))
+        for i, line in ipairs(winterLines) do
+            renderText(px + pad, py + panelH + pad * 0.6 + (#winterLines - i) * lineH, th, line)
+        end
+    end
+
     -- Empty state
     if showEmpty then
         setTextColor(unpack(HUDOverlay.COLOR_DIM_TEXT))
@@ -1193,7 +1208,7 @@ function HUDOverlay:drawFieldRow(row, px, rowY, s)
     local barY = rowY + (rowH - barH) * 0.5
     if hasMoisture then
         local renderer = getHUDRenderer()
-        local moistureColor = self:getMoistureColor(moisture)
+        local moistureColor = self:getRowMoistureColor(moisture, row.stressingNow)
         local renderedNativeBar = renderer ~= nil and type(renderer.renderProgressBar) == "function"
             and renderer:renderProgressBar(barX, barY, barW, barH, moisture, moistureColor)
         if not renderedNativeBar then
@@ -1382,10 +1397,36 @@ end
 -- MOISTURE COLOR
 -- ============================================================
 function HUDOverlay:getMoistureColor(moisture)
-    -- Thresholds match CropConsultant severity bands exactly so color = alert level
+    -- The soil bands, the same numbers as CropConsultant's WARNING and CRITICAL alert bands.
+    -- A field row also follows the crop (getRowMoistureColor), so on a row the colour is no
+    -- longer the consultant's alert level: a crop in its window below its own threshold shows
+    -- yellow while the consultant stays silent (#294). The forecast bars keep these bands.
     if moisture >= CropConsultant.SEVERITY_WARNING_MAX then return HUDOverlay.COLOR_HEALTHY   -- >= 0.40 green
     elseif moisture >= CropConsultant.SEVERITY_CRITICAL_MAX then return HUDOverlay.COLOR_WARNING  -- >= 0.25 yellow
     else return HUDOverlay.COLOR_CRITICAL end  -- < 0.25 red
+end
+
+--- #294: a field row's colour: the soil band, but never green while the mod is putting
+--- drought stress on the field (row.stressingNow). Warning only; Critical stays the soil
+--- band. The forecast bars call getMoistureColor and keep the soil band.
+function HUDOverlay:getRowMoistureColor(moisture, stressingNow)
+    local color = self:getMoistureColor(moisture)
+    if stressingNow == true and color == HUDOverlay.COLOR_HEALTHY then return HUDOverlay.COLOR_WARNING end
+    return color
+end
+
+--- #294: whether the mod is putting drought stress on the row's field now (any member
+--- of a block, each at its own moisture). One manager call per member.
+function HUDOverlay:isRowStressing(entry)
+    local mgr = self.manager
+    if mgr == nil or type(mgr.isFieldStressing) ~= "function" then return false end
+    if entry.memberIds ~= nil and #entry.memberIds > 1 then
+        for _, mid in ipairs(entry.memberIds) do
+            if mgr:isFieldStressing(mid, mgr:getMoisture(mid)) then return true end
+        end
+        return false
+    end
+    return mgr:isFieldStressing(entry.fieldId, entry.moisture)
 end
 
 function HUDOverlay:resolveCropName(field)
@@ -1535,6 +1576,12 @@ function HUDOverlay:rebuildDisplayRows()
     local startIndex = self.scrollOffset + 1
     local endIndex = math.min(startIndex + maxVisible - 1, totalFields)
 
+    -- #294: the row's crop is read once for the name and again for the status colour. In one
+    -- scope the second read is the first one (the ground cannot change inside a frame). A scope
+    -- another caller opened (the hourly tick) is left as it is.
+    local ownScope = CropStressModifier._cropReadScope == nil
+    if ownScope then CropStressModifier.beginCropReadScope() end
+
     for entryIndex = startIndex, endIndex do
         local entry = fieldsToDisplay[entryIndex]
         local stress      = 0
@@ -1618,10 +1665,13 @@ function HUDOverlay:rebuildDisplayRows()
             cropName       = cropName or "Fallow",
             growthStage    = growthStage,
             inStressWindow = inStressWindow,
+            stressingNow   = self:isRowStressing(entry),   -- #294: the colour follows the crop rule
             sfInfo         = sfInfo,   -- nil when SoilFertilizer is absent
             sfSettings     = sfSettings,   -- Soil's on/off switches, read with the info
         })
     end
+
+    if ownScope then CropStressModifier.endCropReadScope() end
 
     -- If selected field is no longer in the display list, mark forecast dirty
     if self.selectedFieldId ~= nil then
@@ -1701,6 +1751,7 @@ function HUDOverlay:toggle()
                     cropName       = cn or "Fallow",
                     growthStage    = gs,
                     inStressWindow = inSW,
+                    stressingNow   = false,   -- #294: no reading, no colour
                     sfInfo         = nil,
                 })
                 count = count + 1

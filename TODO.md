@@ -358,6 +358,22 @@
 - [ ] Known: part C (snow water) and part D (drought loss from the shortfall) are separate PRs; until D, yield loss still comes from the moisture thresholds.
 - [ ] Known: wind and humidity do not enter Kc max yet (eq. 72 is taken at its standard climate).
 
+## 2026-12-10: winter water, snow and frozen ground (#275, part C of #261)
+
+- [x] `src/WinterWater.lua` (new, sourced before `SoilMoistureSystem.lua`): pack, melt, pack loss, the exact frost-index step, the forecast slots for a sleep, the season table shares, state for console, load and sync.
+- [x] `CropStressManager:onHourlyTick` calls it once per live tick before the irrigation block (never from `hourlyUpdate`, so the heat simulation leaves it alone); `SoilMoistureSystem:setWinterTick` hands part B the water in, the snow cover and the frozen share; `applyWaterAtCell` turns water away on frozen ground and counts it as runoff; `settleDaily` moves nothing on frozen ground.
+- [x] `WeatherIntegration:getMoistureForecast` adds the season's snow water, melt and the frozen state; days of a season with no rain slots invent no rain.
+- [x] `SaveLoadHandler`: `snowWaterMm` and `frostIndex` on both surfaces; the part A reset clears them. `CropStressWinterStateEvent` (join and change). HUD strip and PDA line; `csSetSnow`, `csSetFrost`.
+- [x] Public getters `getSnowWater`, `isGroundFrozen`, `getFrostIndex` with the nil contract in the comment above them.
+- [~] Owed: multiplayer; a cold custom map.
+- [ ] Soil Fertilizer reads `isGroundFrozen()` (its own change). With wetter winter soil its winter leaching needs a check there.
+- [ ] The frost index is not sent to clients, so `getFrostIndex()` is nil on a client.
+
+## 2026-12-19: live owner on every irrigation path, one Irrigate Now per game hour (#296 PR 1)
+- [x] `IrrigationManager.liveOwnerOf`, `syncSystemOwner`: water, bill, pump binding and the field-owner test read the owner of the placeable now; NOBODY (15) and the spectator farm are no owner (not served, not billed). Pump rows keep their placeable. `lastWaterHourKey` per system, saved on both surfaces; a second Irrigate Now in one game hour (or in an hour the schedule watered, or while the system runs) answers `hour_used` and moves nothing.
+- [x] Bar `SCS-296-live_owner_irrigate_now_entry_test.lua`; battery `mutate_scs296_live_owner.py`.
+- [ ] Not in this change (PR 2 of #296): the pump-flow limit on Irrigate Now (needs the pump flow in m3 per hour), capacity, prices, water cost per m3, upkeep. The capacity change does not ship before On demand.
+- [ ] A multiplayer client's Irrigate Now still shows "Irrigation applied" before the server's answer; it does not show `hour_used`.
 ## 2026-12-13: irrigation dialog Performance labels
 - [x] `gui/IrrigationScheduleDialog.xml`: the label cells of flow rate, efficiency and cost removed; the value cells at 0 px (380 px wide) and 390 px (370 px wide).
 - [x] `tools/test/irrigation-performance-labels.mjs` (new, in `npm run all`), 203 of 203; battery 15 of 15 killed.
@@ -380,3 +396,14 @@
 ## 2026-12-12: missing translation keys
 - [x] Translations: `cs_irr_no_water_source`, `sf_pda_col_weeds`, `sf_pda_col_pests`, `sf_pda_col_disease` added to English; 36 keys (17 files) and 3 keys (8 files) added with the English text. `tools/test/l10n-check.mjs` added to `npm run all`.
 - [ ] Translate the English blocks (marked `English text, not yet translated` at the end of each file).
+## 2026-12-19: idle pivot schedule on the field row (#305)
+- [x] Field row Status line: an idle pivot with a standing schedule shows its hours and days instead of "Covered - no schedule" (`buildScheduleRateClause` in `CsRfPdaGuest.lua`).
+
+## 2026-12-19: the status follows the crop (#294)
+
+- [x] `src/CropStressModifier.lua`: `droughtRuleActive`, `isStressingCrop`, `isStressingNow`. `src/CropStressManager.lua`: `isFieldStressing` (switch, reading and map gates). Call sites: `HUDOverlay` (`stressingNow` on the row, `getRowMoistureColor`), `CsPDAScreen` (`stressing` on the row, `_rebuildStats`), `CsRfPdaGuest` (`buildFieldRows`, `computeGlanceStats`).
+- [ ] Part D (#276, PR #293): change `CropStressModifier.droughtRuleActive` to the shortfall rule. Nothing else. `CropStressModifier.lua`'s two `criticalMoisture` lines in the stress path change there too.
+- [ ] The consultant (CropConsultant alerts) stays silent where the screens now say Warning. Its in-window rules belong to part D.
+- [ ] A crop relative Critical band needs a new number: a separate decision.
+- [ ] A grass field mowed in parts (`ForageLedger`) keeps the soil band on the screens: its stress is per part. Reading the parts for the status is a separate change.
+- [~] Owed: multiplayer client; FarmTablet's own colours.

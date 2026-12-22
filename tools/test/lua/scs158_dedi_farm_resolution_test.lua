@@ -6,7 +6,7 @@
 -- charge time. This bar proves the per-system owner charge, the skip when no
 -- owner resolves, and the deduction charging the given farm and never the viewer.
 --
---!load: src/WaterBalance.lua, src/FinanceIntegration.lua
+--!load: src/WaterBalance.lua, src/IrrigationManager.lua, src/FinanceIntegration.lua
 
 -- 1. DEDI: NO LOCAL PLAYER, AND EACH SYSTEM'S OWNER IS CHARGED.
 do

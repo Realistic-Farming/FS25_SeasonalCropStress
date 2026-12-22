@@ -109,10 +109,8 @@ function FinanceIntegration:chargeHourlyCosts(elapsedHours, planOrServed)
             -- farmer paid for his neighbours' pivots. The placeable is the truth:
             -- a pivot belongs to whoever owns it (the base game charges water the
             -- same way, PlaceableHusbandryWater with self:getOwnerFarmId()).
-            local farmId = nil
-            if system.placeable ~= nil and type(system.placeable.getOwnerFarmId) == "function" then
-                farmId = system.placeable:getOwnerFarmId()
-            end
+            -- #296: a system with no live owner (NOBODY, spectator) is not billed.
+            local farmId = IrrigationManager.liveOwnerOf(system.placeable, system.ownerFarmId)
             -- SCS-273: the hourly price is per running REAL hour; a game hour runs
             -- f real hours, so the charge is x f (the same money per real month at
             -- every month length, and the same clock as the water).
