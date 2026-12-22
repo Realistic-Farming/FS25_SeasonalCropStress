@@ -426,6 +426,11 @@ function SaveLoadHandler:saveToXMLFile(xmlFile, rootKey, reason)
             setBool(  key .. "#isActive",  system.isActive or false)
             -- [BUILD 00:33] Auto/Manual; absent on load = Auto.
             setBool(  key .. "#manualMode", system.manualMode == true)
+            -- #296: the last game hour this system watered, so a reload cannot
+            -- repeat an Irrigate Now in the same game hour.
+            if system.lastWaterHourKey ~= nil then
+                setInt(key .. "#lastWaterHour", math.floor(system.lastWaterHourKey))
+            end
             local dayStrs = {}
             for _, v in ipairs(system.schedule.activeDays) do
                 table.insert(dayStrs, v and "1" or "0")
@@ -645,6 +650,7 @@ function SaveLoadHandler:loadFromXMLFile(xmlFile, rootKey)
             isActive   = getBool(key .. "#isActive", false),
             manualMode = getBool(key .. "#manualMode", false) == true,
             uniqueId   = getString(key .. "#uniqueId", nil),
+            lastWaterHour = getInt(key .. "#lastWaterHour", nil),
         }
         local daysStr = getString(key .. "#activeDays", nil)
         if daysStr ~= nil then
@@ -826,6 +832,7 @@ function SaveLoadHandler:buildStateTable()
                 manualMode = system.manualMode == true,
                 activeDays = days,
                 uniqueId   = SaveLoadHandler.systemUniqueId(system),
+                lastWaterHour = system.lastWaterHourKey,
             }
             -- SCS-046: carry a fitted pivot's rain-key latch and dial.
             if system.rainKeyFitted == true then
@@ -899,6 +906,9 @@ function SaveLoadHandler:stageSnapshot(data, source)
                 end
                 -- [BUILD 00:33] Absent flag = AUTO (false).
                 system.manualMode = s.manualMode == true
+                if type(s.lastWaterHour) == "number" then
+                    system.lastWaterHourKey = s.lastWaterHour
+                end
                 if s.isActive and not system.isActive then
                     irrMgr:activateSystem(liveId)
                 end

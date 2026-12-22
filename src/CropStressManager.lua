@@ -1302,6 +1302,22 @@ function CropStressManager:getStress(fieldId)
     return self.stressModifier:getStress(fieldId)
 end
 
+--- #294: whether the mod is putting drought stress on this field now, for the screens.
+--- False when the mod is switched off (the master setting, as onHourlyTick), the field has
+--- no current reading, the field is not mapped, or any gate of the stress path says no.
+--- `moisture` is the reading the screen shows (a block passes each member's own).
+--- Read only; the rule itself is CropStressModifier.droughtRuleActive.
+---@return boolean
+function CropStressManager:isFieldStressing(fieldId, moisture)
+    if self:isSwitchedOff() then return false end
+    if self.stressModifier == nil or type(moisture) ~= "number" then return false end
+    local data = self.soilSystem ~= nil and self.soilSystem.fieldData ~= nil and self.soilSystem.fieldData[fieldId] or nil
+    if data ~= nil and data.aggregateState == "UNAVAILABLE" then return false end
+    local field = self.fieldById ~= nil and self.fieldById[fieldId] or nil
+    if field == nil then return false end
+    return self.stressModifier:isStressingNow(field, fieldId, moisture) == true
+end
+
 -- #248: heat and frost stress (0.0-1.0), read-only, separate from getStress.
 -- Each builds up only in its own growth-stage span, from getMeasuredTemp (a weather
 -- reading, or the csSimulateHeat override after a real reading). nil while SCS is switched off, like getStress.
@@ -1454,10 +1470,11 @@ function CropStressManager:getIrrigationWaterSources(farmId)
 end
 
 -- Irrigation schedule covering a field: a COPY of
--- {startHour, endHour, activeDays} from the first scheduled system whose
--- coveredFields include the field, or nil when no scheduled system covers it.
--- A schedule is a standing window, not a running machine; an idle pivot that is
--- scheduled for tonight still has hours the Esc desk must show.
+-- {startHour, endHour, activeDays} from the first ACTIVE scheduled system whose
+-- coveredFields include the field, or nil when no active scheduled system covers it.
+-- An idle system answers nil here (a read contract the facade tests pin), so a
+-- screen that must show the standing window of an idle pivot reads the system's own
+-- schedule instead; the Esc field row and PIVOT card do.
 function CropStressManager:getIrrigationSchedule(fieldId)
     local irrMgr = self.irrigationManager
     if irrMgr == nil or irrMgr.systems == nil then return nil end

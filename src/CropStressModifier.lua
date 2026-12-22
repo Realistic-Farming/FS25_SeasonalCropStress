@@ -732,6 +732,18 @@ function CropStressModifier:stressOfSums(tp, d, forced)
     return math.min(1.0, self:lossOfSums(tp, d, forced) / cap)
 end
 
+--- Whether a farm owns the field's farmland (mission and NPC land has no owning farm).
+--- True when the farmland map is not there yet. Kept from development (#262, #294 read it);
+--- part D's own gate on the shown loss is showsLoss below.
+function CropStressModifier:isLandOwned(field, fieldId)
+    if self.manager ~= nil and self.manager.isFarmlandPlayerOwned ~= nil
+       and g_farmlandManager ~= nil and g_farmlandManager.farmlandMapping ~= nil then
+        local farmlandId = (field.farmland and field.farmland.id) or fieldId
+        return farmlandId ~= nil and self.manager.isFarmlandPlayerOwned(farmlandId) == true
+    end
+    return true
+end
+
 --- #263 with part D: false when the field's farmland has
 --- no owning farm (mission or NPC land, stored as farm 0). Such land shows no loss
 --- and takes no cut, but its sums still run, so a field sold in a drought and
@@ -915,6 +927,63 @@ function CropStressModifier:processFieldStress(field, fieldId, moisture, elapsed
             self:getDroughtLoss(fieldId) * 100, (tonumber(moisture) or 0) * 100
         ))
     end
+end
+
+-- ============================================================
+-- IS DROUGHT STRESS BUILDING ON THIS FIELD NOW (#294)
+-- ============================================================
+-- The screens call a field Warning when the mod is putting drought stress on it, so a
+-- field that takes stress never shows Healthy. Display only: nothing here writes stress.
+-- Three small functions, from the inside out:
+--   droughtRuleActive    the stress rule itself: the ONE function part D (#276) changes
+--                        when it replaces criticalMoisture with the transpiration
+--                        shortfall (stress this hour = shortfall above zero).
+--   isStressingCrop      the crop gates: a window, a growth state above 0, inside the window.
+--   isStressingNow       the field gates: owned land, a readable live crop.
+-- CropStressManager:isFieldStressing adds the switch and reading gates and is the one call
+-- every screen makes. The call sites never change when the rule does.
+
+--- Whether the drought rule puts stress on a crop that is inside its window at this
+--- moisture. Part D: the field's last hour of transpiration fell short (Tp above Ta).
+---@param window table      the crop's CROP_WINDOWS row
+---@param moisture number   0..1
+---@param fieldId any       unused today; part D reads the field's shortfall
+---@return boolean
+function CropStressModifier.droughtRuleActive(window, moisture, fieldId)
+    -- Part D (#276): stress this hour = the crop's transpiration is short of its potential
+    -- (Tp above Ta, part B's last hour) inside a window whose crop takes a loss (Ky above 0).
+    -- `moisture` no longer decides; it is kept for the call sites.
+    if window == nil or (tonumber(window.ky) or 0) <= 0 then return false end
+    local mgr = g_cropStressManager
+    local soil = mgr ~= nil and mgr.soilSystem or nil
+    local data = soil ~= nil and soil.fieldData ~= nil and soil.fieldData[fieldId] or nil
+    if data == nil then return false end
+    local tp = tonumber(data.lastTp) or 0
+    local ta = math.max(0, tonumber(data.lastTa) or 0)
+    return tp == tp and ta == ta and tp > 0 and tp - ta > 0
+end
+
+--- Crop gates of the stress path: a fruit with a window, a growth state above 0, that
+--- state inside the window, then the rule.
+---@return boolean
+function CropStressModifier.isStressingCrop(cropName, growthState, moisture, fieldId)
+    if type(cropName) ~= "string" or type(growthState) ~= "number" or growthState == 0 then return false end
+    local inWindow, window = CropStressModifier.isInCriticalWindow(cropName, growthState)
+    if not inWindow or window == nil then return false end
+    return CropStressModifier.droughtRuleActive(window, moisture, fieldId)
+end
+
+--- Field gates of the stress path: land the player owns (#263), the crop on the ground now
+--- (#256; an unreadable point is not stressed), then the crop gates. Read only.
+---@return boolean
+function CropStressModifier:isStressingNow(field, fieldId, moisture)
+    if type(field) ~= "table" or type(moisture) ~= "number" then return false end
+    if not self:isLandOwned(field, fieldId) then return false end
+    local fruitTypeIndex, growthState = CropStressModifier.readFieldCrop(field)
+    if fruitTypeIndex == nil or fruitTypeIndex == 0 then return false end
+    local fruitType = g_fruitTypeManager ~= nil and g_fruitTypeManager:getFruitTypeByIndex(fruitTypeIndex)
+    if not fruitType or type(fruitType.name) ~= "string" then return false end
+    return CropStressModifier.isStressingCrop(fruitType.name, growthState, moisture, fieldId)
 end
 
 --- Part D: what one drought hour adds to the sums of a crop part at `growthState` on this

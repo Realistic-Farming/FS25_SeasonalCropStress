@@ -450,6 +450,7 @@ function IrrigationScheduleDialog:onIrrigateNow()
     end
 
     local ok = false
+    local hourUsed = false
     if g_cropStressManager ~= nil and g_cropStressManager.irrigationManager ~= nil then
         if g_server == nil and g_client ~= nil and CropStressIrrigateNowEvent ~= nil then
             -- SCS-018 3.6 / SCS-023 v2.3 (SDS 6): a client routes the request to
@@ -464,6 +465,7 @@ function IrrigationScheduleDialog:onIrrigateNow()
             -- applyOneTimeIrrigation directly (F200).
             local result = g_cropStressManager.irrigationManager:runIrrigateNowHost(self.systemId)
             ok = result ~= nil and result.accepted == true
+            hourUsed = result ~= nil and result.resultCode == "hour_used"
         end
     end
 
@@ -471,6 +473,8 @@ function IrrigationScheduleDialog:onIrrigateNow()
         local msg
         if ok then
             msg = (g_i18n ~= nil and g_i18n:getText("cs_irr_started")) or "Irrigation applied."
+        elseif hourUsed then
+            msg = (g_i18n ~= nil and g_i18n:getText("cs_irr_hour_used")) or "This system has already watered in this game hour."
         else
             msg = (g_i18n ~= nil and g_i18n:getText("cs_irr_no_covered_fields")) or "No fields covered by this system."
         end

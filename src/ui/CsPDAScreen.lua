@@ -101,14 +101,17 @@ local function getCropName(fruitTypeIndex)
     return ":"
 end
 
-local function getMoistureColor(moisture)
-    if moisture >= 0.40 then return COLOR_HEALTHY
+-- #294: `stressing` is true when the mod is putting drought stress on the field now
+-- (CropStressManager:isFieldStressing). It lifts Healthy to Warning and nothing else:
+-- Critical stays the soil band.
+local function getMoistureColor(moisture, stressing)
+    if moisture >= 0.40 and stressing ~= true then return COLOR_HEALTHY
     elseif moisture >= 0.25 then return COLOR_WARNING
     else return COLOR_CRITICAL end
 end
 
-local function getMoistureStatus(moisture)
-    if moisture >= 0.40 then return tr("cs_pda_status_healthy", "Healthy")
+local function getMoistureStatus(moisture, stressing)
+    if moisture >= 0.40 and stressing ~= true then return tr("cs_pda_status_healthy", "Healthy")
     elseif moisture >= 0.25 then return tr("cs_pda_status_warning", "Warning")
     else return tr("cs_pda_status_critical", "Critical") end
 end
@@ -469,6 +472,9 @@ function CsPDAScreen:_rebuildData()
                 stress    = stress,
                 irrigated = irrigated,
                 systemId  = systemId,
+                -- #294: the mod puts drought stress on this field now (the colour and status follow it)
+                stressing = moisture ~= nil and type(mgr.isFieldStressing) == "function"
+                    and mgr:isFieldStressing(fid, moisture) == true or false,
             })
         end
     end
@@ -496,6 +502,7 @@ function CsPDAScreen:_rebuildData()
                         fieldId = g.fieldId, memberFieldIds = members,
                         cropName = lead.cropName, moisture = lead.moisture, stress = lead.stress,
                         irrigated = lead.irrigated, systemId = lead.systemId,
+                        stressing = lead.stressing,
                     }
                     -- A member that cannot be read does not make the block Mixed or empty.
                     -- The members include the lead.
@@ -509,6 +516,7 @@ function CsPDAScreen:_rebuildData()
                             end
                             if m.stress > row.stress then row.stress = m.stress end
                             if m.irrigated then row.irrigated = true end
+                            if m.stressing then row.stressing = true end
                             if row.systemId == nil then row.systemId = m.systemId end
                             if m.cropName == CropStressModifier.UNREAD_CROP then
                                 unread = true
@@ -611,7 +619,8 @@ function CsPDAScreen:_rebuildStats()
             local m = entry.moisture
             withReading = withReading + 1
             sumMoisture = sumMoisture + m
-            if m >= 0.40 then healthy = healthy + 1
+            local stressing = type(mgr.isFieldStressing) == "function" and mgr:isFieldStressing(fid, m) == true
+            if m >= 0.40 and not stressing then healthy = healthy + 1
             elseif m >= 0.25 then warning = warning + 1
             else critical = critical + 1 end
         end
@@ -733,11 +742,11 @@ function CsPDAScreen:_populateFieldCell(index, cell)
     local hasMoisture = type(row.moisture) == "number"
     if moistEl  then
         moistEl:setText(hasMoisture and string.format("%.0f%%", row.moisture * 100) or "")
-        if hasMoisture then moistEl:setTextColor(unpack(getMoistureColor(row.moisture))) end
+        if hasMoisture then moistEl:setTextColor(unpack(getMoistureColor(row.moisture, row.stressing))) end
     end
     if statusEl then
-        statusEl:setText(hasMoisture and getMoistureStatus(row.moisture) or "")
-        if hasMoisture then statusEl:setTextColor(unpack(getMoistureColor(row.moisture))) end
+        statusEl:setText(hasMoisture and getMoistureStatus(row.moisture, row.stressing) or "")
+        if hasMoisture then statusEl:setTextColor(unpack(getMoistureColor(row.moisture, row.stressing))) end
     end
 end
 
@@ -757,7 +766,7 @@ function CsPDAScreen:_populateIrrigationCell(index, cell)
     if moistEl then
         if type(row.moisture) == "number" then
             moistEl:setText(string.format("%.0f%%", row.moisture * 100))
-            moistEl:setTextColor(unpack(getMoistureColor(row.moisture)))
+            moistEl:setTextColor(unpack(getMoistureColor(row.moisture, row.stressing)))
         else
             moistEl:setText("")
         end

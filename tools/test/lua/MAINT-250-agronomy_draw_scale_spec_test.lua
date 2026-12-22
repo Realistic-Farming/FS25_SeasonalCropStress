@@ -66,7 +66,7 @@ local function drawn(hub)
     waterUnitsRefillPerRainHour = 2.0,
   })
   mgr.systems = {
-    [10] = { id = 10, waterSourceId = 1, pressureMultiplier = 1.0,
+    [10] = { id = 10, ownerFarmId = 1, waterSourceId = 1, pressureMultiplier = 1.0,
              schedule = { startHour = 0, endHour = 24, activeDays = {true,true,true,true,true,true,true} } },
   }
   local plan = mgr:planFiniteWater(6, 1 * 24 + 6, 0.0, false)
