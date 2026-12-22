@@ -313,6 +313,7 @@ group("B merged blocks", function()
     -- Soil's merge bridge: the fields pair up (order[1]+order[2], order[3]+order[4], ...),
     -- 20 blocks led by the driest member.
     local calls = 0
+    local mateOf = {}
     mission.RfPdaSoilMerge = { readGroups = function(ids)
         calls = calls + 1
         local seen, groups = {}, {}
@@ -322,6 +323,7 @@ group("B merged blocks", function()
                 for _, o in ipairs(order) do if not seen[o] and o ~= id then mate = o; break end end
                 seen[id] = true
                 if mate then seen[mate] = true end
+                mateOf[id] = mate
                 groups[#groups + 1] = { fieldId = id, memberIds = mate and { id, mate } or { id } }
             end
         end
@@ -339,6 +341,16 @@ group("B merged blocks", function()
             COUNT.groundReads <= 10 and COUNT.fieldInfo <= WIN and COUNT.stress <= 10,
             COUNT.groundReads .. "/" .. COUNT.fieldInfo .. "/" .. COUNT.stress)
         T.ok("B4 [the reference read all 40 members]", readsAll >= OWNED, tostring(readsAll))
+        -- the reference runs the same code, so the fold is also checked against the values set
+        local folded, raised = true, 0
+        for _, r in ipairs(got) do
+            local own, mate = (r.id % 10) / 20, mateOf[r.id]
+            local other = mate and (mate % 10) / 20 or 0
+            folded = folded and r.s == math.max(own, other)
+            if other > own then raised = raised + 1 end
+        end
+        T.ok("B5 NAMED: blocks, offset " .. off .. ": a block row carries its worst member's stress", folded)
+        if off == 0 then T.ok("B6 [at least one shown block has the worse stress on its other member]", raised > 0, tostring(raised)) end
     end
     mission.RfPdaSoilMerge = nil
     hud.scrollOffset = 0
