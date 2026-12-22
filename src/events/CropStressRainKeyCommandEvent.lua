@@ -66,9 +66,11 @@ function CropStressRainKeyCommandEvent:run(connection)
         end
         return
     end
+    -- #299: the owner is read now (the placeable's), never the id stored at registration; the
+    -- stored id is only the fallback when no placeable is attached. Farm 0 and "nobody" are no owner.
+    local ownerId = IrrigationManager.liveOwnerOf(system.placeable, system.ownerFarmId)
     if requesterFarmId == nil or requesterFarmId <= 0
-       or system.ownerFarmId == nil or system.ownerFarmId <= 0
-       or requesterFarmId ~= system.ownerFarmId then
+       or ownerId == nil or requesterFarmId ~= ownerId then
         if connection ~= nil then
             connection:sendEvent(CropStressRainKeyResultEvent.new(self.systemId, false, "NOT_AUTHORIZED", self.action,
                 system.rainKeyStateRevision or 0))

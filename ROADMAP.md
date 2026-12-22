@@ -412,3 +412,10 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-298-event_sender_farm_test.lua` (35 rows, 20 fail on development); battery `tools/test/mutate_scs298_event_sender_farm.py` 12 of 12 killed. `scs191_events_run_from_readstream_test.lua` models the sender with the engine's `getFarmId` in its pivot and schedule fixtures.
 - [~] Not proved: in game with a real spectator on a dedicated server.
 - [~] Not part of this change: `getLocalFarmId` still answers farm 1 for the HUD and menus of a spectator and of farm 2 and up (the second part of #298); the owner the events compare with is still the one stored at placement, and a row with no placeable has no owner compare in the pivot event (#299).
+
+## 2026-12-22: the schedule, rain key and pivot events compare the sender with the live owner (#299)
+
+- [x] Each irrigation system stores `ownerFarmId` once, when it is registered. The schedule event and the rain key command compared the sender with that stored value, so after a pivot changed hands with its land the old owner kept control of its schedule and rain key, the new owner was refused, and the bill went to the new owner. The pivot event had no owner compare at all for a row with no placeable behind it. All three now use `IrrigationManager.liveOwnerOf`, the helper Irrigate Now, the hourly plan and the billing already use: the placeable's owner now, the stored id only when no placeable is attached, and farm 0 or "nobody" counts as no owner (#299, item 1).
+- [x] Tests: new bar `SCS-299-live_owner_test.lua` (28 rows, 15 fail on development); battery `tools/test/mutate_scs299_live_owner.py` 12 of 12 killed.
+- [~] Not proved: in game, selling a field with a placed pivot in multiplayer.
+- [~] Not part of this change: the Irrigation Schedule dialog, which on a listen server edits the live schedule row as the hour and day buttons are pressed and opens the first system of any farm with Shift+I (item 2 of #299); `getLocalFarmId` for the HUD and menus (the second part of #298).

@@ -282,13 +282,13 @@ function CropStressPivotRemoteEvent:run(connection)
         local irr = mgr ~= nil and mgr.irrigationManager or nil
         local sys = irr ~= nil and irr.systems ~= nil and irr.systems[systemId] or nil
         if sys ~= nil then
-            if placeable ~= nil and type(placeable.getOwnerFarmId) == "function" then
-                local ownerId = placeable:getOwnerFarmId()
-                if ownerId == nil or ownerId ~= farmId then
-                    deny("ownership", "owner=%s farmId=%s systemId=%s action=%s",
-                        tostring(ownerId), tostring(farmId), tostring(systemId), tostring(action))
-                    return
-                end
+            -- #299: the owner is read now (the placeable's), the stored id only when no placeable
+            -- is attached. A row with no placeable used to get no owner compare at all.
+            local ownerId = IrrigationManager.liveOwnerOf(placeable, sys.ownerFarmId)
+            if ownerId == nil or ownerId ~= farmId then
+                deny("ownership", "owner=%s farmId=%s systemId=%s action=%s",
+                    tostring(ownerId), tostring(farmId), tostring(systemId), tostring(action))
+                return
             end
             if action == A.AUTO_START and type(irr.activateSystem) == "function" then
                 irr:activateSystem(systemId)
