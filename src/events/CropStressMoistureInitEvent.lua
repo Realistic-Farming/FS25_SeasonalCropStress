@@ -20,7 +20,7 @@
 --   heat/frost : Float32  (#248, after the part B values above)
 --   evapDepl   : Float32  (SCS-274: surface-layer depletion De, mm; -1 = none;
 --                          after heat/frost)
---   waterShort : Bool     (#276: the host's last hour fell short, Tp above Ta;
+--   waterShort : Bool     (#276: the host's last hour fell short, WaterBalance.isShort;
 --                          last in the row. No version byte: client and server
 --                          run the same mod files)
 -- ============================================================

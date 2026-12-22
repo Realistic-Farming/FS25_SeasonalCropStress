@@ -36,7 +36,7 @@
 --     stressPoint: Float32  (0..1; -1 = none)
 --     rootDeep   : Bool
 --     evapDepl   : Float32  (mm, 0..TEW; -1 = none)
---     waterShort : Bool     (the host's last hour fell short, Tp above Ta)
+--     waterShort : Bool     (the host's last hour fell short, WaterBalance.isShort)
 -- ============================================================
 
 CropStressFieldWaterEvent = CropStressFieldWaterEvent or {}

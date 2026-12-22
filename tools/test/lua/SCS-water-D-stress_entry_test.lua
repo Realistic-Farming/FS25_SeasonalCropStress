@@ -741,4 +741,26 @@ group("d25 alerts", function()
     T.eq("d25 no Ks yet: 0.60 is above it", mgr.consultant:windowAlert(7, 0.60), "NONE")
 end)
 
+-- ---- #276: the mean of a field's cells rounds; rounding is not a shortfall ------
+group("a well watered field of cells shows no Warning", function()
+    local demand, warned = 0, {}
+    for _, n in ipairs({ 7, 10, 25, 49, 333 }) do
+        for _ = 1, 12 do
+            freshDryMaize(100)
+            local v = W.mmToValue(100, LOAM)
+            local d = d7()
+            d.cells = { [1] = {} }
+            for i = 1, n do d.cells[1][i] = { moisture = v } end
+            d.cellSum, d.cellCount = n * v, n
+            d.lowerMm = 50
+            if tick(1) > 0 then
+                demand = demand + 1
+                if mgr:isFieldStressing(7, d.moisture) then warned[#warned + 1] = n end
+            end
+        end
+    end
+    T.ok("d40 the hours had a crop demand", demand > 10, tostring(demand))
+    T.eq("d41 no hour of a wet field reads as short, whatever the number of cells", #warned, 0)
+end)
+
 T.summary()

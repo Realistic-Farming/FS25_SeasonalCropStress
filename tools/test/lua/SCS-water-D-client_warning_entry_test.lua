@@ -246,7 +246,9 @@ group("R", function()
         return h .. " " .. shows(client)
     end
     T.eq("R1 a shortfall too small for Float32 reads the same on both sides",
-        both(0.1 * 3, 0.3), "true,false true,false")
+        both(0.5, 0.5 - 1e-8), "true,false true,false")
+    T.eq("R8 rounding noise (Ta one step under Tp) is not a shortfall, on either side",
+        both(0.1 * 3, 0.3), "false,false false,false")
     T.eq("R2 no Ta with a Tp: short", both(0.5, nil), "true,false true,false")
     T.eq("R3 a negative Ta counts as 0: short", both(0.5, -1), "true,false true,false")
     T.eq("R4 no demand (Tp 0): not short", both(0.0, 0.0), "false,false false,false")

@@ -16,7 +16,9 @@
   C10  client ignores the flag (the head before the fix)   every client row red
   C11  a stored flag overrides the host's own hour         R6 red
   C12  short when uptake only meets demand                 H0 red
-  C13  the no-demand guard dropped  R4 or R3 red
+  C13  the no-demand guard dropped                  R4 or R3 red
+  C14  no rounding tolerance (the head before)                R8 red
+  C15  a tolerance that swallows a real shortfall             R1 red
 
 The wrong builds of the short-of-water flag on both network paths and the join.
 
@@ -80,9 +82,13 @@ MUTATIONS = [
     ('C11', "a stored flag overrides the host's own hour", 'CSM',
      [('    if data.lastTp == nil then return data.waterShort == true end\n', '    if data.waterShort ~= nil or data.lastTp == nil then return data.waterShort == true end\n', 1)]),
     ('C12', 'short when uptake only meets demand', 'WB',
-     [('tp > 0 and tp - ta > 0', 'tp > 0 and tp - ta >= 0', 1)]),
+     [('tp > 0 and tp - ta > tp * WaterBalance.SHORT_TOLERANCE', 'tp > 0 and tp - ta >= 0', 1)]),
     ('C13', 'the no-demand guard dropped', 'WB',
-     [('tp > 0 and tp - ta > 0', 'tp - ta >= 0', 1)]),
+     [('tp > 0 and tp - ta > tp * WaterBalance.SHORT_TOLERANCE', 'tp - ta >= 0', 1)]),
+    ('C14', 'no rounding tolerance (the head before)', 'WB',
+     [('tp > 0 and tp - ta > tp * WaterBalance.SHORT_TOLERANCE', 'tp > 0 and tp - ta > 0', 1)]),
+    ('C15', 'a tolerance that swallows a real shortfall', 'WB',
+     [('WaterBalance.SHORT_TOLERANCE = 1e-9', 'WaterBalance.SHORT_TOLERANCE = 0.01', 1)]),
 ]
 
 

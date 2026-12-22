@@ -944,14 +944,15 @@ end
 -- every screen makes. The call sites never change when the rule does.
 
 --- Whether the drought rule puts stress on a crop that is inside its window at this
---- moisture. Part D: the field's last hour of transpiration fell short (Tp above Ta).
+--- moisture. Part D: the field's last hour of transpiration fell short (WaterBalance.isShort).
 ---@param window table      the crop's CROP_WINDOWS row
 ---@param moisture number   0..1
 ---@param fieldId any       unused today; part D reads the field's shortfall
 ---@return boolean
 function CropStressModifier.droughtRuleActive(window, moisture, fieldId)
     -- Part D (#276): stress this hour = the crop's transpiration is short of its potential
-    -- (Tp above Ta, part B's last hour) inside a window whose crop takes a loss (Ky above 0).
+    -- (Tp above Ta by more than rounding, WaterBalance.isShort; part B's last hour)
+    -- inside a window whose crop takes a loss (Ky above 0).
     -- `moisture` no longer decides; it is kept for the call sites.
     if window == nil or (tonumber(window.ky) or 0) <= 0 then return false end
     local mgr = g_cropStressManager

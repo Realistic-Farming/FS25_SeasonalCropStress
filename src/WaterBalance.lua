@@ -478,13 +478,21 @@ function WaterBalance.ks(aw, limit)
     return math.max(0, math.min(1, (aw or 0) / limit))
 end
 
---- #276: whether an hour's transpiration fell short of its potential (Tp above Ta).
+--- The share of Tp below which a gap between Tp and Ta is rounding, not water.
+--- The field's Ta is a mean over its cells: a well watered field gives each cell
+--- Ta = Tp, and summing n doubles and dividing by n can leave the mean a hair under
+--- Tp, by at most about n x 2^-53 of it (IEEE 754 double rounding). 1e-9 covers
+--- about 9 million cells; it is our choice above that bound, not a source value.
+WaterBalance.SHORT_TOLERANCE = 1e-9
+
+--- #276: whether an hour's transpiration fell short of its potential: Tp above Ta by
+--- more than SHORT_TOLERANCE of Tp.
 --- False with no demand or no reading. The host's drought Warning and the flag it
 --- sends to clients both come from here.
 function WaterBalance.isShort(tp, ta)
     tp = tonumber(tp) or 0
     ta = math.max(0, tonumber(ta) or 0)
-    return tp == tp and ta == ta and tp > 0 and tp - ta > 0
+    return tp == tp and ta == ta and tp > 0 and tp - ta > tp * WaterBalance.SHORT_TOLERANCE
 end
 
 --- Transpiration over a tick with Ks integrated: Ks 1 while the available
