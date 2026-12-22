@@ -958,9 +958,10 @@ function CropStressModifier.droughtRuleActive(window, moisture, fieldId)
     local soil = mgr ~= nil and mgr.soilSystem or nil
     local data = soil ~= nil and soil.fieldData ~= nil and soil.fieldData[fieldId] or nil
     if data == nil then return false end
-    local tp = tonumber(data.lastTp) or 0
-    local ta = math.max(0, tonumber(data.lastTa) or 0)
-    return tp == tp and ta == ta and tp > 0 and tp - ta > 0
+    -- A multiplayer client never computes part B: it has no lastTp and reads the host's
+    -- answer, sent with the field's water values.
+    if data.lastTp == nil then return data.waterShort == true end
+    return WaterBalance.isShort(data.lastTp, data.lastTa)
 end
 
 --- Crop gates of the stress path: a fruit with a window, a growth state above 0, that

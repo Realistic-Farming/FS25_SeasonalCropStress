@@ -60,6 +60,7 @@ SELECT = []
 BAR_RE = re.compile(re.escape(BAR) + r"([^\n(]*)\((\d+) passed, (\d+) failed")
 FILES = {
     "MOD": os.path.join(ROOT, *['src', 'CropStressModifier.lua']),
+    "WB": os.path.join(ROOT, *['src', 'WaterBalance.lua']),
     "MGR": os.path.join(ROOT, *['src', 'CropStressManager.lua']),
     "HUD": os.path.join(ROOT, *['src', 'HUDOverlay.lua']),
     "RF": os.path.join(ROOT, *['src', 'ui', 'CsRfPdaGuest.lua']),
@@ -70,9 +71,9 @@ FILES = {
 MUTATIONS = [
     ('M1', 'the helper ignores the growth window', 'MOD',
      [('    if not inWindow or window == nil then return false end\n    return CropStressModifier.droughtRuleActive', '    if window == nil then return false end\n    return CropStressModifier.droughtRuleActive', 1)]),
-    ('M2', 'an hour with no shortfall counts as stress', 'MOD',
+    ('M2', 'an hour with no shortfall counts as stress', 'WB',
      [('return tp == tp and ta == ta and tp > 0 and tp - ta > 0', 'return tp == tp and ta == ta and tp > 0 and tp - ta >= 0', 1)]),
-    ('M3', 'the rule is reversed', 'MOD',
+    ('M3', 'the rule is reversed', 'WB',
      [('return tp == tp and ta == ta and tp > 0 and tp - ta > 0', 'return tp == tp and ta == ta and tp > 0 and tp - ta <= 0', 1)]),
     ('M4', 'land no farm owns is judged', 'MOD',
      [('    if not self:isLandOwned(field, fieldId) then return false end\n    local fruitTypeIndex, growthState', '    local fruitTypeIndex, growthState', 1)]),

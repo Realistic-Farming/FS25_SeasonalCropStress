@@ -478,6 +478,15 @@ function WaterBalance.ks(aw, limit)
     return math.max(0, math.min(1, (aw or 0) / limit))
 end
 
+--- #276: whether an hour's transpiration fell short of its potential (Tp above Ta).
+--- False with no demand or no reading. The host's drought Warning and the flag it
+--- sends to clients both come from here.
+function WaterBalance.isShort(tp, ta)
+    tp = tonumber(tp) or 0
+    ta = math.max(0, tonumber(ta) or 0)
+    return tp == tp and ta == ta and tp > 0 and tp - ta > 0
+end
+
 --- Transpiration over a tick with Ks integrated: Ks 1 while the available
 --- water AW is above L; below it dAW = -AW / L x dTp, so AW falls
 --- exponentially with the tick's potential. Returns Ta (mm).
