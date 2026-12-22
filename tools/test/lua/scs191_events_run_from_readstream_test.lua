@@ -176,7 +176,8 @@ local function pivotFixture()
       { id = 11, getOwnerFarmId = function() return 7 end },
     },
   }
-  g_currentMission.getPlayerByConnection = function(_m, _c) return { farmId = 2 } end
+  -- #298: the sender is what the engine answers (FSBaseMission:getFarmId on the server), nothing else
+  g_currentMission.getFarmId = function(_m, _c) return 2 end
   return irr, seen
 end
 
@@ -245,7 +246,8 @@ local function scheduleFixture(isServer)
     end }
   end
   g_cropStressManager = { irrigationManager = irr }
-  g_currentMission.getPlayerByConnection = function(_m, _c) return { farmId = 2 } end
+  -- #298: the sender is what the engine answers (FSBaseMission:getFarmId on the server), nothing else
+  g_currentMission.getFarmId = function(_m, _c) return 2 end
   return irr, seen
 end
 

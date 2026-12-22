@@ -54,52 +54,6 @@ local function isReinkePlaceable(placeable)
         or type(placeable.toggleDoor) == "function"
 end
 
---- BUILD 16:44: this used to lead with connection:getFarmId(), which does not
---- exist anywhere in FS25 (zero definitions in the decompile), so on a real client
---- connection the first branch was dead and ownership fell through to the local
---- farm. Vanilla resolves the farm with getPlayerByConnection then player.farmId -
---- FarmlandStateEvent, RequestMoneyChangeEvent and SellHandToolEvent all do this.
-local function farmIdFromConnection(connection)
-    if connection ~= nil and type(connection.getIsServer) == "function" and not connection:getIsServer() then
-        if g_currentMission ~= nil and type(g_currentMission.getPlayerByConnection) == "function" then
-            local player = g_currentMission:getPlayerByConnection(connection)
-            if player ~= nil then
-                if type(player.getFarmId) == "function" then
-                    local id = player:getFarmId()
-                    if type(id) == "number" and id > 0 then
-                        return id
-                    end
-                end
-                if type(player.farmId) == "number" and player.farmId > 0 then
-                    return player.farmId
-                end
-            end
-        end
-        -- Kept as a second chance only; the player lookup above is the real path.
-        if g_currentMission ~= nil and g_currentMission.userManager ~= nil
-            and type(g_currentMission.userManager.getUserByConnection) == "function" then
-            local user = g_currentMission.userManager:getUserByConnection(connection)
-            if user ~= nil and type(user.farmId) == "number" and user.farmId > 0 then
-                return user.farmId
-            end
-        end
-    end
-    local mgr = g_cropStressManager or (g_currentMission and g_currentMission.cropStressManager)
-    if mgr ~= nil and type(mgr.getLocalFarmId) == "function" then
-        local id = mgr.getLocalFarmId()
-        if type(id) == "number" and id > 0 then
-            return id
-        end
-    end
-    if g_currentMission ~= nil and g_currentMission.player ~= nil then
-        local id = g_currentMission.player.farmId
-        if type(id) == "number" and id > 0 then
-            return id
-        end
-    end
-    return nil
-end
-
 --- BUILD 16:44: this returned nil whenever ReinkeIrrigationPivot was not visible
 --- in the Event's environment, and that nil is not harmless. applyAction derives
 --- doorOpen and powered from this spec, so a nil spec makes both false, which sends
@@ -310,7 +264,11 @@ function CropStressPivotRemoteEvent:run(connection)
     end
     local A = CropStressPivotRemoteEvent.ACTION
     local placeable = resolvePlaceable(systemId)
-    local farmId = farmIdFromConnection(connection)
+    -- #298: the sender is whoever the engine says it is, and nobody else: no player lookup, no
+    -- local farm, no farm 1. A spectator (farm 0) and a connection with no player are refused.
+    local senderMgr = g_cropStressManager or (g_currentMission and g_currentMission.cropStressManager)
+    local senderIrr = senderMgr ~= nil and senderMgr.irrigationManager or nil
+    local farmId = senderIrr ~= nil and senderIrr:resolveRequesterFarmId(connection) or nil
     if farmId == nil or farmId == 0 then
         deny("no farmId", "systemId=%s action=%s connection=%s",
             tostring(systemId), tostring(action), tostring(connection))

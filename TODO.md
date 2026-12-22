@@ -402,3 +402,9 @@
 - [ ] A crop relative Critical band needs a new number: a separate decision.
 - [ ] A grass field mowed in parts (`ForageLedger`) keeps the soil band on the screens: its stress is per part. Reading the parts for the status is a separate change.
 - [~] Owed: multiplayer client; FarmTablet's own colours.
+
+## 2026-12-22: pivot and schedule events resolve the sender through the engine (#298)
+
+- [x] `src/events/CropStressPivotRemoteEvent.lua` and `src/events/CropStressScheduleSyncEvent.lua`: the local `farmIdFromConnection` chains are gone; the sender is `IrrigationManager:resolveRequesterFarmId(connection)`, and nil or farm 0 is refused.
+- [~] In game (owed): a client that has just joined and sits on the spectator farm presses Start on a farm 1 pivot in the SCS PDA; expect no change and a `pivot Event DENIED (no farmId)` line in the server log.
+- [ ] Known gaps, not part of this change: `getLocalFarmId` for the HUD, the PDA, the consultant and the RF PDA page; the live owner and a row with no placeable (#299).
