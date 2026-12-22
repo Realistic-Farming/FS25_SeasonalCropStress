@@ -408,3 +408,9 @@
 - [x] `src/events/CropStressPivotRemoteEvent.lua` and `src/events/CropStressScheduleSyncEvent.lua`: the local `farmIdFromConnection` chains are gone; the sender is `IrrigationManager:resolveRequesterFarmId(connection)`, and nil or farm 0 is refused.
 - [~] In game (owed): a client that has just joined and sits on the spectator farm presses Start on a farm 1 pivot in the SCS PDA; expect no change and a `pivot Event DENIED (no farmId)` line in the server log.
 - [ ] Known gaps, not part of this change: `getLocalFarmId` for the HUD, the PDA, the consultant and the RF PDA page; the live owner and a row with no placeable (#299).
+
+## 2026-12-22: schedule, rain key and pivot events use the live owner (#299)
+
+- [x] `src/events/CropStressScheduleSyncEvent.lua`, `src/events/CropStressRainKeyCommandEvent.lua` and the AUTO branch of `src/events/CropStressPivotRemoteEvent.lua`: the owner is `IrrigationManager.liveOwnerOf(system.placeable, system.ownerFarmId)` and a nil owner is refused. The pivot event now compares the owner of a row with no placeable too.
+- [~] In game (owed): in multiplayer, sell a field that has a placed pivot to another farm; the new owner can save a schedule and fit the rain key, the old owner cannot, and the hourly bill follows the new owner.
+- [ ] Known gaps, not part of this change: the Irrigation Schedule dialog on a listen server (item 2 of #299); `getLocalFarmId` (second part of #298).

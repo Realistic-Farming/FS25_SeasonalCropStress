@@ -119,12 +119,10 @@ function CropStressScheduleSyncEvent:run(connection)
         -- #298: the sender is whoever the engine says it is (nil and the spectator farm 0 are
         -- refused); no player lookup, no local farm, no farm 1.
         local farmId = irr:resolveRequesterFarmId(connection)
-        local ownerId = system.ownerFarmId
-        if (type(ownerId) ~= "number" or ownerId <= 0) and system.placeable ~= nil
-            and type(system.placeable.getOwnerFarmId) == "function" then
-            ownerId = system.placeable:getOwnerFarmId()
-        end
-        if farmId == nil or farmId == 0 or type(ownerId) ~= "number" or ownerId ~= farmId then
+        -- #299: the owner is read now (the placeable's), never the id stored at registration;
+        -- the stored id is only the fallback when no placeable is attached.
+        local ownerId = IrrigationManager.liveOwnerOf(system.placeable, system.ownerFarmId)
+        if farmId == nil or farmId == 0 or ownerId == nil or ownerId ~= farmId then
             print(string.format("[CropStress] schedule sync DENIED (ownership): owner=%s farmId=%s systemId=%s",
                 tostring(ownerId), tostring(farmId), tostring(self.systemId)))
             return
