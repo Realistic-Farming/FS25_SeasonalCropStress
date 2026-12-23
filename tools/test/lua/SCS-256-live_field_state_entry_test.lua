@@ -211,6 +211,8 @@ group("S256 the screens read the crop on the ground", function()
 
     -- Merged block: lead 8 (ground wheat 1), member 7 (ground maize 4, stale wheat 1).
     g_farmlandManager.farmlandMapping = { [7] = 1, [8] = 1 }
+    -- The local farm is the engine's answer (a player of farm 1); the manager no longer assumes farm 1.
+    mission.getFarmId = function() return 1 end
     mission.soilFertilityManager = {}
     mission.RfPdaSoilMerge = { readGroups = function() return { { fieldId = 8, memberIds = { 8, 7 } } } end }
     quiet(function() mgr.soilSystem:setMoisture(8, 0.35) end)
@@ -218,6 +220,7 @@ group("S256 the screens read the crop on the ground", function()
     T.ok("S256 HUD block: member 7's maize makes the block Mixed", block ~= nil and block.cropName == "Mixed", tostring(block and block.cropName))
     T.ok("S256 HUD block: member 7 in its window flags the block", block ~= nil and block.inStressWindow == true)
     mission.soilFertilityManager, mission.RfPdaSoilMerge, g_farmlandManager.farmlandMapping = nil, nil, nil
+    mission.getFarmId = nil
 
     -- First open with no rows: toggle() builds stub rows from fieldById.
     local hud = mgr.hudOverlay
@@ -356,11 +359,13 @@ group("U256 an unreadable point shows as unread, not as no crop", function()
             if not used then groups[#groups + 1] = { fieldId = fid, memberIds = { fid } } end
         end
         g_farmlandManager.farmlandMapping = { [7] = 1, [8] = 1, [10] = 1 }
+        mission.getFarmId = function() return 1 end
         mission.soilFertilityManager = {}
         mission.RfPdaSoilMerge = { readGroups = function() return groups end, buildGroups = function() return groups end }
         for _, fid in ipairs({ 7, 8, 10 }) do quiet(function() mgr.soilSystem:setMoisture(fid, 0.35) end) end
         local h, s, gr = hudRow(lead), pdaRow(lead), guestRow(lead)
         mission.soilFertilityManager, mission.RfPdaSoilMerge, g_farmlandManager.farmlandMapping = nil, nil, nil
+        mission.getFarmId = nil
         return h and h.cropName, s and s.cropName, gr and gr.cropName
     end
     local function expect(label, members, whats, hudName, pdaName, guestName)

@@ -631,7 +631,10 @@ function CsPDAScreen:_rebuildStats()
         if coveredFields[fid] then irrigatedCount = irrigatedCount + 1 end
 
         local field = fieldById[fid]
-        if field and field.farmland and field.farmland.ownerFarmId == localFarmId then
+        -- #298: the farmland's id against the manager's owner table, the same compare the field
+        -- list above uses. The Farmland object has no ownerFarmId, so the count read nil for
+        -- everyone, and with a local farm of nil it would have counted every field.
+        if field and field.farmland and mgr.isFarmlandOwnedByFarm(field.farmland.id, localFarmId) then
             totalOwned = totalOwned + 1
         end
     end

@@ -116,8 +116,9 @@ end)
 -- the named crop. The block row takes the "!" from any member in its window.
 group("G merged block", function()
     -- The merge runs on owned fields only (CropStressManager isFarmlandOwnedByFarm reads
-    -- farmlandMapping); singleplayer's local farm is 1.
+    -- farmlandMapping); the local farm is the engine's answer, a player of farm 1.
     g_farmlandManager.farmlandMapping = { [7] = 1, [8] = 1 }
+    mission.getFarmId = function() return 1 end
     mission.soilFertilityManager = {}
     local reads = 0
     mission.RfPdaSoilMerge = { readGroups = function(_ids)
@@ -146,6 +147,7 @@ group("G merged block", function()
     T.ok("G a member outside its window does not flag the block", r ~= nil and r.inStressWindow == false)
     mission.soilFertilityManager, mission.RfPdaSoilMerge = nil, nil
     g_farmlandManager.farmlandMapping = nil
+    mission.getFarmId = nil
     FRUIT8.name, FIELD8.fieldState.growthState = "WHEAT", 1
 end)
 

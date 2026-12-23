@@ -414,3 +414,9 @@
 - [x] `src/events/CropStressScheduleSyncEvent.lua`, `src/events/CropStressRainKeyCommandEvent.lua` and the AUTO branch of `src/events/CropStressPivotRemoteEvent.lua`: the owner is `IrrigationManager.liveOwnerOf(system.placeable, system.ownerFarmId)` and a nil owner is refused. The pivot event now compares the owner of a row with no placeable too.
 - [~] In game (owed): in multiplayer, sell a field that has a placed pivot to another farm; the new owner can save a schedule and fit the rain key, the old owner cannot, and the hourly bill follows the new owner.
 - [ ] Known gaps, not part of this change: the Irrigation Schedule dialog on a listen server (item 2 of #299); `getLocalFarmId` (second part of #298).
+
+## 2026-12-22: the HUD and the PDA read the local farm from the engine (#298)
+
+- [x] `src/CropStressManager.lua`: `getLocalFarmId` answers `g_currentMission:getFarmId()`, and nil for farm 0 or no answer; `isFarmlandOwnedByFarm` is false for a nil farm. `src/ui/CsPDAScreen.lua`: the owned-fields count is `isFarmlandOwnedByFarm(field.farmland.id, localFarmId)`.
+- [~] In game (owed): a spectator on a host or a dedicated server opens the PDA with the owned-only filter on; expect no field in the list and 0 fields owned. A player of farm 2 sees only farm 2's fields and a true owned count. The HUD of a farm with no tracked field still shows the tracked list.
+- [ ] Known gaps, not part of this change: `CropConsultant`'s own `getLocalFarmId` copy; the HUD fallback for a farm with no tracked field; the Irrigation Schedule dialog on a listen server (item 2 of #299).
