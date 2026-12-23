@@ -1564,9 +1564,21 @@ function HUDOverlay:rebuildDisplayRows()
         end
     end
 
-    -- BUG FIX: allValidFields was never declared : table.insert into nil silently
-    -- errored and fields were lost, causing the HUD to show fewer rows than expected.
-    local allValidFields = {}
+    -- Every entry of fieldsToDisplay is one row, in order, so the count and the visible
+    -- window are known before any field is read. Only the rows inside the window need the
+    -- crop, stress and Soil reads: the rest of the list is never shown.
+    local totalFields = #fieldsToDisplay
+    self.totalValidFields = totalFields   -- cache for scroll() and drawScrollIndicator()
+    local maxVisible = self.maxVisibleFields
+
+    -- Ensure scroll offset is valid
+    if self.scrollOffset < 0 then self.scrollOffset = 0 end
+    if self.scrollOffset > math.max(0, totalFields - maxVisible) then
+        self.scrollOffset = math.max(0, totalFields - maxVisible)
+    end
+
+    local startIndex = self.scrollOffset + 1
+    local endIndex = math.min(startIndex + maxVisible - 1, totalFields)
 
     -- #294: the row's crop is read once for the name and again for the status colour. In one
     -- scope the second read is the first one (the ground cannot change inside a frame). A scope
@@ -1574,7 +1586,8 @@ function HUDOverlay:rebuildDisplayRows()
     local ownScope = CropStressModifier._cropReadScope == nil
     if ownScope then CropStressModifier.beginCropReadScope() end
 
-    for _, entry in ipairs(fieldsToDisplay) do
+    for entryIndex = startIndex, endIndex do
+        local entry = fieldsToDisplay[entryIndex]
         local stress      = 0
         local cropName    = nil
         local growthStage = nil
@@ -1649,7 +1662,7 @@ function HUDOverlay:rebuildDisplayRows()
             end
         end
 
-        table.insert(allValidFields, {
+        table.insert(self.displayRows, {
             fieldId        = entry.fieldId,
             moisture       = entry.moisture,
             stress         = stress,
@@ -1663,25 +1676,6 @@ function HUDOverlay:rebuildDisplayRows()
     end
 
     if ownScope then CropStressModifier.endCropReadScope() end
-
-    -- Apply scrolling: show only visible fields based on scroll offset
-    local totalFields = #allValidFields
-    self.totalValidFields = totalFields   -- cache for scroll() and drawScrollIndicator()
-    local maxVisible = self.maxVisibleFields
-    
-    -- Ensure scroll offset is valid
-    if self.scrollOffset < 0 then self.scrollOffset = 0 end
-    if self.scrollOffset > math.max(0, totalFields - maxVisible) then
-        self.scrollOffset = math.max(0, totalFields - maxVisible)
-    end
-
-    -- Copy visible fields to displayRows
-    local startIndex = self.scrollOffset + 1
-    local endIndex = math.min(startIndex + maxVisible - 1, totalFields)
-    
-    for i = startIndex, endIndex do
-        table.insert(self.displayRows, allValidFields[i])
-    end
 
     -- If selected field is no longer in the display list, mark forecast dirty
     if self.selectedFieldId ~= nil then
