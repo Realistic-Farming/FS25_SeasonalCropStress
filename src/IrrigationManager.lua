@@ -167,6 +167,14 @@ function IrrigationManager.liveOwnerOf(placeable, retained)
     return nil
 end
 
+--- True when `system` belongs to `farmId` NOW: its placeable's live owner, never the id kept at
+--- registration (#299). A nil farm (a spectator, no player yet) owns nothing.
+function IrrigationManager.isOwnedByFarm(system, farmId)
+    if system == nil or farmId == nil then return false end
+    local owner = IrrigationManager.liveOwnerOf(system.placeable, system.ownerFarmId)
+    return owner ~= nil and owner == farmId
+end
+
 --- The live owner farm of a water source row (its pump placeable).
 function IrrigationManager.sourceOwner(source)
     if source == nil then return nil end

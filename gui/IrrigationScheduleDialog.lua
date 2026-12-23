@@ -43,6 +43,7 @@ IrrigationScheduleDialog.COLORS = {
 function IrrigationScheduleDialog.new(target, customMt)
     local self = MessageDialog.new(target, customMt or IrrigationScheduleDialog_mt)
     self.systemId    = nil
+    self.draft       = nil   -- the copy the buttons edit (#299); only Save sends it
     self.daySelected = {false, false, false, false, false, false, false}
     return self
 end
@@ -66,6 +67,20 @@ end
 -- Data setter: called by CsDialogLoader BEFORE g_gui:showDialog() fires onOpen().
 function IrrigationScheduleDialog:setSystemId(systemId)
     self.systemId = systemId
+    self.draft = nil
+end
+
+-- The dialog edits a COPY of the schedule (#299). Before, the hour and day buttons wrote into the
+-- system's live row, so on a listen server (where that row is the server's own) a button press
+-- changed the schedule at once, before and without Save, and the ownership check of Save did not
+-- undo it. Now the live row changes only through the schedule event, which checks the sender.
+function IrrigationScheduleDialog:loadDraft(system)
+    local s = system ~= nil and system.schedule or nil
+    if s == nil then self.draft = nil return nil end
+    local days = {}
+    for i = 1, 7 do days[i] = s.activeDays ~= nil and s.activeDays[i] == true end
+    self.draft = { startHour = s.startHour, endHour = s.endHour, activeDays = days }
+    return self.draft
 end
 
 -- Called by FS25 GUI system each time the dialog becomes visible.
@@ -99,6 +114,7 @@ end
 
 -- Called by FS25 GUI system after the dialog has fully closed (cleanup only).
 function IrrigationScheduleDialog:onClose()
+    self.draft = nil   -- an unsaved edit is dropped
     IrrigationScheduleDialog:superClass().onClose(self)
 end
 
@@ -215,10 +231,14 @@ function IrrigationScheduleDialog:onBtnSaveLeave()        self:applyHover("Save"
 
 function IrrigationScheduleDialog:populateDisplay()
     local system = self:getCurrentSystem()
-    if system == nil then
+    -- Only a system of the local farm is shown (#299); the entry point checks this too.
+    local mgr = g_cropStressManager
+    local localFarm = (mgr ~= nil and type(mgr.getLocalFarmId) == "function") and mgr.getLocalFarmId() or nil
+    if system == nil or not IrrigationManager.isOwnedByFarm(system, localFarm) then
         self:close()
         return
     end
+    self:loadDraft(system)
 
     local function t(key) return (g_i18n ~= nil and g_i18n:getText(key)) or key end
 
@@ -250,7 +270,7 @@ end
 -- Sync all day button colors from system schedule (called on dialog open).
 function IrrigationScheduleDialog:syncDayButtons(system)
     for i = 1, 7 do
-        self.daySelected[i] = system.schedule.activeDays[i] == true
+        self.daySelected[i] = self.draft ~= nil and self.draft.activeDays[i] == true
         -- Color-based selected state (no setSelected : 3-layer emptyPanel hit target)
         local bgElem  = self["btnDay" .. i .. "Bg"]
         local txtElem = self["btnDay" .. i .. "Text"]
@@ -276,11 +296,10 @@ function IrrigationScheduleDialog:onDayToggle7() self:_toggleDay(7) end
 
 function IrrigationScheduleDialog:_toggleDay(idx)
     if idx == nil or idx < 1 or idx > 7 then return end
-    local system = self:getCurrentSystem()
-    if system == nil then return end
+    if self.draft == nil then return end
 
     self.daySelected[idx] = not self.daySelected[idx]
-    system.schedule.activeDays[idx] = self.daySelected[idx]
+    self.draft.activeDays[idx] = self.daySelected[idx]
 
     -- Update colors immediately (hover state resets to non-hovered after click)
     local bgElem  = self["btnDay" .. idx .. "Bg"]
@@ -300,52 +319,52 @@ end
 -- ============================================================
 
 function IrrigationScheduleDialog:updateTimeDisplays(system)
-    if system == nil then return end
+    if system == nil or self.draft == nil then return end
     if self.startHourText ~= nil then
-        self.startHourText:setText(string.format("%02d:00", system.schedule.startHour))
+        self.startHourText:setText(string.format("%02d:00", self.draft.startHour))
     end
     if self.endHourText ~= nil then
-        self.endHourText:setText(string.format("%02d:00", system.schedule.endHour))
+        self.endHourText:setText(string.format("%02d:00", self.draft.endHour))
     end
 end
 
 function IrrigationScheduleDialog:onStartHourMinus()
     local system = self:getCurrentSystem()
-    if system == nil then return end
-    local prev = (system.schedule.startHour - 1 + 24) % 24
+    if system == nil or self.draft == nil then return end
+    local prev = (self.draft.startHour - 1 + 24) % 24
     -- Guard: startHour must not equal endHour (zero-duration schedule)
-    if prev ~= system.schedule.endHour then
-        system.schedule.startHour = prev
+    if prev ~= self.draft.endHour then
+        self.draft.startHour = prev
     end
     self:updateTimeDisplays(system)
 end
 
 function IrrigationScheduleDialog:onStartHourPlus()
     local system = self:getCurrentSystem()
-    if system == nil then return end
-    local next = (system.schedule.startHour + 1) % 24
-    if next ~= system.schedule.endHour then
-        system.schedule.startHour = next
+    if system == nil or self.draft == nil then return end
+    local next = (self.draft.startHour + 1) % 24
+    if next ~= self.draft.endHour then
+        self.draft.startHour = next
     end
     self:updateTimeDisplays(system)
 end
 
 function IrrigationScheduleDialog:onEndHourMinus()
     local system = self:getCurrentSystem()
-    if system == nil then return end
-    local prev = (system.schedule.endHour - 1 + 24) % 24
-    if prev ~= system.schedule.startHour then
-        system.schedule.endHour = prev
+    if system == nil or self.draft == nil then return end
+    local prev = (self.draft.endHour - 1 + 24) % 24
+    if prev ~= self.draft.startHour then
+        self.draft.endHour = prev
     end
     self:updateTimeDisplays(system)
 end
 
 function IrrigationScheduleDialog:onEndHourPlus()
     local system = self:getCurrentSystem()
-    if system == nil then return end
-    local next = (system.schedule.endHour + 1) % 24
-    if next ~= system.schedule.startHour then
-        system.schedule.endHour = next
+    if system == nil or self.draft == nil then return end
+    local next = (self.draft.endHour + 1) % 24
+    if next ~= self.draft.startHour then
+        self.draft.endHour = next
     end
     self:updateTimeDisplays(system)
 end
@@ -487,13 +506,13 @@ function IrrigationScheduleDialog:onSaveSchedule()
     local system = self:getCurrentSystem()
     if system ~= nil and CropStressScheduleSyncEvent ~= nil
         and type(CropStressScheduleSyncEvent.sendToServer) == "function"
-        and system.schedule ~= nil then
+        and self.draft ~= nil then
         CropStressScheduleSyncEvent.sendToServer(
             system.id,
             system.manualMode == true,
-            system.schedule.startHour,
-            system.schedule.endHour,
-            system.schedule.activeDays)
+            self.draft.startHour,
+            self.draft.endHour,
+            self.draft.activeDays)
     end
     if g_currentMission ~= nil then
         g_currentMission:showBlinkingWarning(
