@@ -25,31 +25,26 @@ end
 -- OWNERSHIP HELPERS
 -- ============================================================
 
---- Returns the farmId of the local player.
+--- Returns the farmId of the local player, or nil when there is none.
+-- The engine answers it (FSBaseMission:getFarmId): the local player's farm, 0 on the spectator
+-- farm and before a client's player exists, nil on a server with no local player. Farm 0 and nil
+-- are no farm, never farm 1 (#298), so a spectator or a player of farm 2 does not get farm 1's
+-- fields in the HUD and the PDA. The game never sets g_currentMission.player, and the engine's
+-- User has no farmId, so neither is asked.
 local function getLocalFarmId()
-    if g_currentMission == nil then return 1 end
-
-    -- Multiplayer: use the local player's farmId
-    if g_currentMission.player ~= nil then
-        local id = g_currentMission.player.farmId
-        if id ~= nil and id > 0 then return id end
-    end
-
-    -- Fallback: lookup via userManager for early join state
-    if g_currentMission.userManager ~= nil and g_currentMission.playerUserId ~= nil then
-        local user = g_currentMission.userManager:getUserByUserId(g_currentMission.playerUserId)
-        if user ~= nil and user.farmId ~= nil and user.farmId > 0 then
-            return user.farmId
-        end
-    end
-
-    -- Singleplayer (or early MP): default to farm 1
-    return 1
+    local mission = g_currentMission
+    if mission == nil or type(mission.getFarmId) ~= "function" then return nil end
+    local farmId = mission:getFarmId()
+    if type(farmId) ~= "number" or farmId <= 0 then return nil end
+    return farmId
 end
 
 --- Returns true if the farmland is owned by the given farmId.
 -- Uses g_farmlandManager.farmlandMapping : the authoritative FS25 ownership table.
 local function isFarmlandOwnedByFarm(farmlandId, farmId)
+    -- No farm owns nothing. Without this, nil == nil made every farmland the table does not hold
+    -- "owned" by a local player with no farm.
+    if farmId == nil then return false end
     if g_farmlandManager == nil or g_farmlandManager.farmlandMapping == nil then
         return false
     end

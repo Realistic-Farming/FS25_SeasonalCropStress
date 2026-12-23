@@ -419,3 +419,12 @@ Issue #69 was the GitHub tracker for the v1.2.0 gaps. Every track is compared wi
 - [x] Tests: new bar `SCS-299-live_owner_test.lua` (28 rows, 15 fail on development); battery `tools/test/mutate_scs299_live_owner.py` 12 of 12 killed.
 - [~] Not proved: in game, selling a field with a placed pivot in multiplayer.
 - [~] Not part of this change: the Irrigation Schedule dialog, which on a listen server edits the live schedule row as the hour and day buttons are pressed and opens the first system of any farm with Shift+I (item 2 of #299); `getLocalFarmId` for the HUD and menus (the second part of #298).
+
+## 2026-12-22: the HUD and the PDA read the local farm from the engine (#298)
+
+- [x] The manager's `getLocalFarmId` looked for `g_currentMission.player` (the game never sets it), then for a farm on the user (the engine's user has none), and then answered farm 1. A spectator and every player of farm 2 and up got farm 1's fields in the HUD and the PDA. It now answers the engine's `g_currentMission:getFarmId()` and nothing else; farm 0 and no answer are no farm (nil).
+- [x] `isFarmlandOwnedByFarm(id, nil)` is false. It was true for any farmland the owner table does not hold, because nil == nil.
+- [x] The PDA's "fields owned" count compared a field `ownerFarmId` that the game's Farmland class does not have (it names it `farmId`), so the count was 0 for everyone. It now uses the manager's owner check with the farmland's id, the same compare the field list uses.
+- [x] Tests: new bar `SCS-298-local_farm_id_test.lua` (41 rows, 23 fail on development), started from main.lua's own load and driving the real manager, HUD rows and PDA; battery `tools/test/mutate_scs298_local_farm_id.py` 13 of 13 killed. `SCS-256-live_field_state_entry_test.lua` and `SCS-T1-crop_window_readers_entry_test.lua` give their HUD fixtures a local player farm, the way the engine answers it.
+- [~] Not proved: in game as a spectator and as a player of farm 2.
+- [~] Not part of this change: the HUD's existing fallback (a farm that owns no tracked field gets the whole tracked list, so a spectator sees that list); `CropConsultant`'s own copy of the helper (it answers farm 1 in single player and reads the same unset player in multiplayer); the Irrigation Schedule dialog (item 2 of #299).
