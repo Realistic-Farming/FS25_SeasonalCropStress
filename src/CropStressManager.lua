@@ -1738,14 +1738,26 @@ function CropStressManager:onOpenIrrigationDialog(systemId)
     -- via g_currentMission.cropStressManager) can pass their own system id so the
     -- dialog opens for THAT pivot. A bare CsDialogLoader global is only visible
     -- inside this mod's environment, so external mods must route through here.
-    -- When systemId is nil/unknown, fall back to the first registered system
-    -- (existing in-mod callers pass nothing, so their behaviour is unchanged).
-    local firstId = systemId
-    if firstId == nil or irrMgr.systems[firstId] == nil then
-        firstId = nil
-        for id, _ in pairs(irrMgr.systems) do
-            firstId = id
-            break
+    --
+    -- Only the local farm's systems open (#299): before, an id the caller did not know
+    -- fell back to the first system of ANY farm, so the hosting player could open and
+    -- edit another farm's schedule. A known id of another farm's system opens nothing.
+    -- With no id (the key) or an unknown id: the first system of the local farm, the
+    -- lowest id, so it is the same one every time.
+    local localFarm = self.getLocalFarmId()
+    local firstId = nil
+    local asked = systemId ~= nil and irrMgr.systems[systemId] or nil
+    if asked ~= nil then
+        if IrrigationManager.isOwnedByFarm(asked, localFarm) then firstId = systemId end
+    else
+        for id, system in pairs(irrMgr.systems) do
+            if IrrigationManager.isOwnedByFarm(system, localFarm) then
+                local a, b = tonumber(id), tonumber(firstId)
+                if firstId == nil or (a ~= nil and b ~= nil and a < b)
+                    or ((a == nil or b == nil) and tostring(id) < tostring(firstId)) then
+                    firstId = id
+                end
+            end
         end
     end
 

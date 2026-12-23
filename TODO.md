@@ -420,3 +420,9 @@
 - [x] `src/CropStressManager.lua`: `getLocalFarmId` answers `g_currentMission:getFarmId()`, and nil for farm 0 or no answer; `isFarmlandOwnedByFarm` is false for a nil farm. `src/ui/CsPDAScreen.lua`: the owned-fields count is `isFarmlandOwnedByFarm(field.farmland.id, localFarmId)`.
 - [~] In game (owed): a spectator on a host or a dedicated server opens the PDA with the owned-only filter on; expect no field in the list and 0 fields owned. A player of farm 2 sees only farm 2's fields and a true owned count. The HUD of a farm with no tracked field still shows the tracked list.
 - [ ] Known gaps, not part of this change: `CropConsultant`'s own `getLocalFarmId` copy; the HUD fallback for a farm with no tracked field; the Irrigation Schedule dialog on a listen server (item 2 of #299).
+
+## The Irrigation Schedule dialog edits a copy (2026-12-23)
+
+- [x] `gui/IrrigationScheduleDialog.lua`: `loadDraft` copies the schedule when the dialog populates; the day and hour handlers and Save use `self.draft`; `onClose` and `setSystemId` drop it; `populateDisplay` closes the dialog for a system that is not the local farm's. `src/CropStressManager.lua` `onOpenIrrigationDialog` and `src/IrrigationManager.lua` `isOwnedByFarm` (the live owner, never the id kept at registration).
+- [~] In game (owed): on a listen server with two farms, press the hour and day buttons and close without Save, then open the dialog again: the schedule is unchanged. Press the key as the host: only the host farm's pivot opens; with no pivot of its own it says so.
+- [ ] Known gaps, not part of this change: `getLocalFarmId` of `CropConsultant` (second part of #298); the HUD fallback for a farm with no tracked field.
